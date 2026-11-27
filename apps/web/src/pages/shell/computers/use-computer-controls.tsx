@@ -554,6 +554,51 @@ export function useComputerControls({
   // Retrying cannot help once the hours are spent; only a plan change can.
   const allowanceUsed =
     ownedComputer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
+  // Local change (David, 2026-11-26): a docked screen that lost its connection while the phone was
+  // asleep reconnects by itself when the app comes back, the network returns, or on a short backoff,
+  // instead of waiting for Retry. Only a RUNNING computer is retried; a stopped one is never woken.
+  const autoReconnectLatest = useRef({ refresh: refreshDockedComputer, docked });
+  autoReconnectLatest.current = { refresh: refreshDockedComputer, docked };
+  const autoReconnectBotId = computerBot?.id;
+  const autoReconnectWanted =
+    Boolean(computerFailure) && !allowanceUsed && ownedComputer?.state === "running";
+  // Counts across the error clearing and returning on each attempt, so a dead server cannot loop;
+  // the app coming back to the foreground or the network returning starts it over.
+  const autoReconnectAttempts = useRef({ botId: autoReconnectBotId, count: 0 });
+  if (autoReconnectAttempts.current.botId !== autoReconnectBotId)
+    autoReconnectAttempts.current = { botId: autoReconnectBotId, count: 0 };
+  useEffect(() => {
+    if (!autoReconnectWanted || !autoReconnectBotId) return;
+    const tries = autoReconnectAttempts.current;
+    let timer: number | undefined;
+    const retry = () => {
+      const latest = autoReconnectLatest.current;
+      if (document.visibilityState !== "visible" || !latest.docked) return;
+      void latest.refresh().catch(() => undefined);
+    };
+    const schedule = () => {
+      if (tries.count >= 5) return;
+      const delay = 2_000 * 2 ** tries.count;
+      tries.count += 1;
+      timer = window.setTimeout(retry, delay);
+    };
+    const resume = () => {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(timer);
+      tries.count = 0;
+      retry();
+    };
+    schedule();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, [autoReconnectWanted, autoReconnectBotId]);
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (

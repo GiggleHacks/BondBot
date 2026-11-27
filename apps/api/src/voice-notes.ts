@@ -300,7 +300,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
   ): Promise<string> {
     const audio = new Uint8Array(await readFile(file));
     // A slow self-hosted server is still progressing; allow several times real time.
-    const seconds = Math.max(30, audio.byteLength / 3_000);
+    const seconds = Math.max(30, Math.ceil(audio.byteLength / 3_000));
     let lastError: unknown = new Error(
       "Voice transcription is unavailable. Check the local speech server.",
     );

@@ -222,7 +222,13 @@ function asRpcError(status: number, text: string): RpcError {
   let message = `Upload failed (${status}).`;
   let data: { reason?: unknown } | undefined;
   try {
-    const body = JSON.parse(text) as { message?: string; data?: { reason?: unknown } };
+    // oRPC wraps both requests and replies as { json, meta }; read the error from inside it.
+    const parsed = JSON.parse(text) as {
+      json?: { message?: string; data?: { reason?: unknown } };
+      message?: string;
+      data?: { reason?: unknown };
+    };
+    const body = parsed.json ?? parsed;
     if (body.message) message = body.message;
     data = body.data;
   } catch {
@@ -617,12 +623,16 @@ class SendQueue {
     const prepared = await prepareImage(new File([file.blob], file.name, { type: file.mimeType }));
     const mimeType = inferAttachmentMimeType(prepared.name, prepared.type) || file.mimeType;
     const contentBase64 = await readFileAsBase64(prepared);
+    // RPC wire format: the call input goes inside { json, meta }, as the app's RPC client sends it.
     const body = JSON.stringify({
-      ...target,
-      name: file.name,
-      mimeType,
-      contentBase64,
-      clientNonce: file.uploadNonce,
+      json: {
+        ...target,
+        name: file.name,
+        mimeType,
+        contentBase64,
+        clientNonce: file.uploadNonce,
+      },
+      meta: [],
     });
     const headers = withSpaceHeaders({ "content-type": "application/json" }, spaceId ?? selectedSpaceId());
     const controller = new AbortController();
@@ -640,7 +650,8 @@ class SendQueue {
         onProgress,
       });
       if (!res.ok) throw asRpcError(res.status, await res.text());
-      const artifact = (await res.json()) as { id?: string };
+      const reply = (await res.json()) as { json?: { id?: string }; id?: string };
+      const artifact = reply.json ?? reply;
       if (!artifact.id) throw new Error("Upload failed.");
       return artifact.id;
     } finally {
