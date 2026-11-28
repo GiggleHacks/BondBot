@@ -320,6 +320,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Not checked while signed in: the new view on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v090-20261128/rollback.sh (0.8.0 app image and compose file; the database stays).
 
+## v0.11.0 / 1.16.0 (2026-11-29)
+
+- Settings > Chat colors picks a palette: Off, Quiet (the earlier muted colours; anyone who had Colorful chat on gets it), Midnight, Belge or Monokai. The vivid palettes colour thinking, each kind of tool step, headings, bold and italic words, inline code, links and numbers, and are darkened in the light theme. They never change the chat's background.
+- Replies type out in a quick burst (about half a second for a long one) while they stream, and once when a finished reply arrives while the chat is open. Older messages never animate. Settings > Typing effect turns it off, and reduced motion shows text at once.
+- The reasoning block has its own copy button.
+
 ## v0.10.3 / 1.15.3 (2026-11-29)
 
 - Phones and other narrow windows: the model button in the message box shows only the model's icon and arrow, so the text field keeps its room.
