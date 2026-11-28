@@ -132,6 +132,15 @@ test("the chat's model can be changed from the message box once turned on", asyn
     thinkingLevel: null,
   });
 
+  // On a phone the name folds away, and the button still says which model it is.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(picker.getByText("e2e-smart")).toBeHidden();
+  await expect(picker).toHaveAccessibleName(/e2e-smart/);
+  await captureScreenshot(page, testInfo, "composer-model-picker-narrow");
+  await page.setViewportSize(wide);
+  await expect(picker.getByText("e2e-smart")).toBeVisible();
+
   // A write outside the settings UI reaches the open chat through the live stream.
   await rpc(page, "preferences/update", { chatPreferences: { composerModelPicker: false } });
   await expect(picker).toHaveCount(0);
