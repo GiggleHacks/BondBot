@@ -1,6 +1,7 @@
-/* Optional looks, chosen in Settings > General: quiet colour in the chat, and the app's typeface.
-   The colours stay muted and close to the text so they hint at a part's kind without shouting. */
-html[data-chat-colors="on"] {
+/* Optional looks, chosen in Settings > General: colour in the chat, and the app's typeface.
+   Quiet keeps the colours muted and close to the text; the other palettes are vivid terminal
+   themes. Each only colours parts of the chat, never its surfaces. */
+html[data-chat-colors="quiet"] {
   --cc-think: oklch(0.5 0.06 295);
   --cc-shell: oklch(0.5 0.05 75);
   --cc-web: oklch(0.5 0.06 250);
@@ -10,10 +11,13 @@ html[data-chat-colors="on"] {
   --cc-other: oklch(0.5 0.04 220);
   --cc-heading: oklch(0.42 0.05 250);
   --cc-strong: oklch(0.42 0.05 60);
+  --cc-em: oklch(0.45 0.05 320);
   --cc-code: oklch(0.46 0.05 165);
+  --cc-number: oklch(0.45 0.06 270);
+  --cc-link: var(--cc-web);
 }
 
-html[data-theme="dark"][data-chat-colors="on"] {
+html[data-theme="dark"][data-chat-colors="quiet"] {
   --cc-think: oklch(0.72 0.05 300);
   --cc-shell: oklch(0.74 0.045 80);
   --cc-web: oklch(0.72 0.05 240);
@@ -23,55 +27,152 @@ html[data-theme="dark"][data-chat-colors="on"] {
   --cc-other: oklch(0.72 0.035 215);
   --cc-heading: oklch(0.86 0.035 235);
   --cc-strong: oklch(0.88 0.035 75);
+  --cc-em: oklch(0.82 0.04 320);
   --cc-code: oklch(0.8 0.045 160);
+  --cc-number: oklch(0.8 0.05 270);
 }
 
-html[data-chat-colors="on"] {
+/* The vivid palettes name their source colours (--ccs-*); the theme decides how they are used. */
+html[data-chat-colors="midnight"] {
+  --ccs-think: #c088e0;
+  --ccs-shell: #fefc7f;
+  --ccs-web: #349bf0;
+  --ccs-computer: #e87878;
+  --ccs-files: #00ff92;
+  --ccs-memory: #00cadb;
+  --ccs-other: #798aa7;
+  --ccs-heading: #00eeff;
+  --ccs-strong: #fefc7f;
+  --ccs-em: #d97bff;
+  --ccs-code: #95ffbb;
+  --ccs-number: #ff6e6e;
+  --ccs-link: #2e9cfb;
+}
+
+html[data-chat-colors="belge"] {
+  --ccs-think: #deb887;
+  --ccs-shell: #fd971f;
+  --ccs-web: #6495ed;
+  --ccs-computer: #ef6769;
+  --ccs-files: #a6e22e;
+  --ccs-memory: #87ceeb;
+  --ccs-other: #b0c4de;
+  --ccs-heading: #87ceeb;
+  --ccs-strong: #fd971f;
+  --ccs-em: #deb887;
+  --ccs-code: #b6e354;
+  --ccs-number: #fc7ca5;
+  --ccs-link: #6495ed;
+}
+
+html[data-chat-colors="monokai"] {
+  --ccs-think: #9d65ff;
+  --ccs-shell: #fa8419;
+  --ccs-web: #58d1eb;
+  --ccs-computer: #f4005f;
+  --ccs-files: #98e024;
+  --ccs-memory: #e0d561;
+  --ccs-other: #c4c5b5;
+  --ccs-heading: #58d1eb;
+  --ccs-strong: #e0d561;
+  --ccs-em: #f4005f;
+  --ccs-code: #98e024;
+  --ccs-number: #9d65ff;
+  --ccs-link: #58d1eb;
+}
+
+/* Dark themes use the colours as they are; light keeps their hue but darkens them to read on white. */
+html:is([data-chat-colors="midnight"], [data-chat-colors="belge"], [data-chat-colors="monokai"]) {
+  --cc-think: var(--ccs-think);
+  --cc-shell: var(--ccs-shell);
+  --cc-web: var(--ccs-web);
+  --cc-computer: var(--ccs-computer);
+  --cc-files: var(--ccs-files);
+  --cc-memory: var(--ccs-memory);
+  --cc-other: var(--ccs-other);
+  --cc-heading: var(--ccs-heading);
+  --cc-strong: var(--ccs-strong);
+  --cc-em: var(--ccs-em);
+  --cc-code: var(--ccs-code);
+  --cc-number: var(--ccs-number);
+  --cc-link: var(--ccs-link);
+}
+
+html[data-theme="light"]:is(
+  [data-chat-colors="midnight"],
+  [data-chat-colors="belge"],
+  [data-chat-colors="monokai"]
+) {
+  --cc-think: oklch(from var(--ccs-think) min(l, 0.5) c h);
+  --cc-shell: oklch(from var(--ccs-shell) min(l, 0.5) c h);
+  --cc-web: oklch(from var(--ccs-web) min(l, 0.5) c h);
+  --cc-computer: oklch(from var(--ccs-computer) min(l, 0.5) c h);
+  --cc-files: oklch(from var(--ccs-files) min(l, 0.5) c h);
+  --cc-memory: oklch(from var(--ccs-memory) min(l, 0.5) c h);
+  --cc-other: oklch(from var(--ccs-other) min(l, 0.5) c h);
+  --cc-heading: oklch(from var(--ccs-heading) min(l, 0.45) c h);
+  --cc-strong: oklch(from var(--ccs-strong) min(l, 0.45) c h);
+  --cc-em: oklch(from var(--ccs-em) min(l, 0.45) c h);
+  --cc-code: oklch(from var(--ccs-code) min(l, 0.45) c h);
+  --cc-number: oklch(from var(--ccs-number) min(l, 0.45) c h);
+  --cc-link: oklch(from var(--ccs-link) min(l, 0.5) c h);
+}
+
+html[data-chat-colors] {
   /* Thinking */
-  [data-chat-part="reasoning"] > button,
-  [data-chat-part="reasoning"] > div {
+  [data-chat-part="reasoning"] [data-chat-part-toggle],
+  [data-chat-part="reasoning"] [data-chat-part-body] {
     color: var(--cc-think);
   }
 
-  [data-chat-part="reasoning"] > div {
-    border-color: color-mix(in oklab, var(--cc-think) 50%, transparent);
-    background: color-mix(in oklab, var(--cc-think) 5%, transparent);
+  [data-chat-part="reasoning"] [data-chat-part-body] {
+    border-color: color-mix(in oklab, var(--cc-think) 70%, transparent);
+    background: color-mix(in oklab, var(--cc-think) 8%, transparent);
   }
 
-  /* Actions, by what they touch */
+  /* Actions, by what they touch: the label and its tick take the kind's colour. */
   [data-testid="tool-activity"] > button {
     color: var(--cc-other);
   }
 
-  [data-tool-kind="shell"] > :last-child {
-    color: var(--cc-shell);
+  [data-testid="tool-activity"] :has(> [data-testid="tool-rows"]) {
+    border-color: color-mix(in oklab, var(--cc-think) 40%, transparent);
   }
 
-  [data-tool-kind="web"] > :last-child {
-    color: var(--cc-web);
+  [data-tool-kind="shell"] {
+    --cc-kind: var(--cc-shell);
   }
 
-  [data-tool-kind="computer"] > :last-child {
-    color: var(--cc-computer);
+  [data-tool-kind="web"] {
+    --cc-kind: var(--cc-web);
   }
 
-  [data-tool-kind="files"] > :last-child {
-    color: var(--cc-files);
+  [data-tool-kind="computer"] {
+    --cc-kind: var(--cc-computer);
   }
 
-  [data-tool-kind="memory"] > :last-child {
-    color: var(--cc-memory);
+  [data-tool-kind="files"] {
+    --cc-kind: var(--cc-files);
   }
 
-  [data-tool-kind="other"] > :last-child {
-    color: var(--cc-other);
+  [data-tool-kind="memory"] {
+    --cc-kind: var(--cc-memory);
+  }
+
+  [data-tool-kind="other"] {
+    --cc-kind: var(--cc-other);
+  }
+
+  [data-tool-kind] > :last-child,
+  [data-tool-kind]:not([data-tool-current]) > :first-child {
+    color: var(--cc-kind);
   }
 
   [data-tool-failed] > * {
     color: var(--destructive) !important;
   }
 
-  /* Replies: headings, the words the bot stressed, code, links, lists and quotes */
+  /* Replies: headings, the words the bot stressed, numbers, code, links, lists and quotes */
   [data-testid="message-bot-bubble"] {
     :is(h1, h2, h3, h4) {
       color: var(--cc-heading);
@@ -81,12 +182,20 @@ html[data-chat-colors="on"] {
       color: var(--cc-strong);
     }
 
+    em {
+      color: var(--cc-em);
+    }
+
+    .rk-chat-number {
+      color: var(--cc-number);
+    }
+
     :not(pre) > code {
       color: var(--cc-code);
     }
 
     a {
-      color: var(--cc-web);
+      color: var(--cc-link);
     }
 
     li::marker {

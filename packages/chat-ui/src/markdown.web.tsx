@@ -81,6 +81,44 @@ function preserveSkippedTableText() {
   };
 }
 
+// A whole number, maybe with a short unit ("3.5s", "4GB"), but not part of a name like "v2" or "gpt-4".
+const NUMBER_PATTERN =
+  /(?<![\p{L}\p{N}_]-?)\d+(?:[.,:/-]\d+)*%?(?=\p{L}{0,3}(?![\p{L}\p{N}_]))(?![.,:/-]\d)/gu;
+const NUMBER_SKIPPED_TAGS = new Set(["a", "code", "pre", "table", "svg"]);
+
+/** Wraps numbers in prose in `rk-chat-number`, which the app's chat colours can tint. */
+function markNumbers() {
+  const split = (value: string): HastNode[] => {
+    const parts: HastNode[] = [];
+    let last = 0;
+    for (const match of value.matchAll(NUMBER_PATTERN)) {
+      const start = match.index;
+      if (start > last) parts.push({ type: "text", value: value.slice(last, start) });
+      parts.push({
+        type: "element",
+        tagName: "span",
+        properties: { className: ["rk-chat-number"] },
+        children: [{ type: "text", value: match[0] }],
+      });
+      last = start + match[0].length;
+    }
+    if (parts.length === 0) return [{ type: "text", value }];
+    if (last < value.length) parts.push({ type: "text", value: value.slice(last) });
+    return parts;
+  };
+  return (tree: HastNode) => {
+    const walk = (node: HastNode) => {
+      if (!node.children || NUMBER_SKIPPED_TAGS.has(node.tagName ?? "")) return;
+      node.children = node.children.flatMap((child) => {
+        if (child.type === "text") return split(child.value ?? "");
+        walk(child);
+        return child;
+      });
+    };
+    walk(tree);
+  };
+}
+
 function CopyButton({ read, label }: { read: () => string; label: string }) {
   const copy = useMarkdownCopy();
   const [copied, copyText, copyFailed, resetCopy, failedText] = useCopyText();
@@ -744,7 +782,7 @@ export function LinkifiedText({
 }
 
 const remarkPlugins = [remarkGfm, remarkBreaks];
-const rehypePlugins = [preserveSkippedTableText];
+const rehypePlugins = [preserveSkippedTableText, markNumbers];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
 function urlTransform(url: string, key: string) {

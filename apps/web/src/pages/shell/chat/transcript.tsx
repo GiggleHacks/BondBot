@@ -66,6 +66,7 @@ import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useLiveArrivals } from "./use-live-arrivals";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
@@ -217,6 +218,7 @@ export const Transcript = memo(function Transcript({
     () => expandPeerReplies(transcript, expandedPeerMarkers),
     [transcript, expandedPeerMarkers],
   );
+  const liveArrivals = useLiveArrivals(messages);
   const announcement = useReplyAnnouncement(
     messages,
     (message) =>
@@ -778,6 +780,7 @@ export const Transcript = memo(function Transcript({
                       <MessageView
                         artifactTarget={artifactTarget}
                         message={message}
+                        arrivedLive={liveArrivals.has(message.id)}
                         separateAnswers={separateAnswers.get(message.id)}
                         meId={meId}
                         markedUnread={message.id === markedUnreadMessageId}

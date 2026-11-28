@@ -66,11 +66,10 @@ import {
   mutedChatSoundsPreference,
   setChatSoundMuted,
 } from "../../lib/preferences/chat-sound-mutes-pref";
-import type { AppFont } from "../../lib/preferences/chat-style-prefs";
 import {
-  APP_FONTS,
   appFontPreference,
-  chatColorsPreference,
+  chatPalettePreference,
+  typingEffectPreference,
 } from "../../lib/preferences/chat-style-prefs";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
@@ -80,6 +79,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
 import { reasoningPreference } from "../../lib/reasoning-preference";
 import { AppIconPicker } from "./AppIconPicker";
+import { AppearancePicker, AppFontPicker, ChatPalettePicker } from "./appearance-pickers";
 import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
 
 export type SettingsGeneralProps = {
@@ -155,7 +155,8 @@ export function GeneralSettingsPanels({
     getUiAppearancePreference(),
   );
   const sidebarDensity = botsSidebarDensityPreference.use();
-  const chatColors = chatColorsPreference.use();
+  const chatPalette = chatPalettePreference.use();
+  const typingEffect = typingEffectPreference.use();
   const appFont = appFontPreference.use();
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
@@ -357,17 +358,11 @@ export function GeneralSettingsPanels({
           }
         />
         <SettingsRow
-          label={
-            <Label htmlFor="colorful-chat" className="text-body font-normal text-foreground">
-              <Trans>Colorful chat</Trans>
-            </Label>
-          }
+          label={<Trans>Chat colors</Trans>}
           control={
-            <Switch
-              id="colorful-chat"
-              data-testid="colorful-chat-toggle"
-              checked={chatColors}
-              onCheckedChange={(next) => chatColorsPreference.set(next)}
+            <ChatPalettePicker
+              value={chatPalette}
+              onChange={(next) => chatPalettePreference.set(next)}
             />
           }
         />
@@ -582,6 +577,21 @@ export function GeneralSettingsPanels({
               data-testid="model-glow-toggle"
               checked={modelGlow}
               onCheckedChange={(checked) => modelGlowPreference.set(checked)}
+            />
+          }
+        />
+        <SettingsRow
+          label={
+            <Label htmlFor="typing-effect-toggle" className="text-body font-normal text-foreground">
+              <Trans>Typing effect</Trans>
+            </Label>
+          }
+          control={
+            <Switch
+              id="typing-effect-toggle"
+              data-testid="typing-effect-toggle"
+              checked={typingEffect}
+              onCheckedChange={(checked) => typingEffectPreference.set(checked)}
             />
           }
         />
@@ -873,55 +883,6 @@ function SettingsPasswordInput({
         onChange={(event) => onChange(event.target.value)}
       />
     </Field>
-  );
-}
-
-function AppearancePicker({
-  value,
-  onChange,
-}: {
-  value: AppearancePreference;
-  onChange: (next: AppearancePreference) => void;
-}) {
-  const { t } = useLingui();
-  const options: { value: AppearancePreference; label: string }[] = [
-    { value: "system", label: t`System` },
-    { value: "light", label: t`Light` },
-    { value: "dark", label: t`Dark` },
-    { value: "dark-blue", label: "Dark blue" },
-    { value: "dark-purple", label: "Dark purple" },
-  ];
-  return (
-    <OptionSelect
-      className="w-56 max-w-full"
-      data-testid="ui-appearance-select"
-      aria-label={t`Appearance`}
-      options={options}
-      value={value}
-      onValueChange={onChange}
-    />
-  );
-}
-
-function AppFontPicker({ value, onChange }: { value: AppFont; onChange: (font: AppFont) => void }) {
-  const { t } = useLingui();
-  const labels: Record<AppFont, string> = {
-    system: t`System`,
-    inter: "Inter",
-    geist: "Geist",
-    serif: t`Serif`,
-    rounded: t`Rounded`,
-    mono: t`Mono`,
-  };
-  return (
-    <OptionSelect
-      className="w-56 max-w-full"
-      data-testid="app-font-select"
-      aria-label={t`Font`}
-      options={APP_FONTS.map((font) => ({ value: font, label: labels[font] }))}
-      value={value}
-      onValueChange={onChange}
-    />
   );
 }
 

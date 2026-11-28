@@ -761,6 +761,22 @@ describe("web markdown line breaks", () => {
   });
 });
 
+describe("web markdown numbers", () => {
+  it("marks numbers in prose, not in names, code or links", () => {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(
+      <ChatMarkdown>
+        {
+          "Took 3.5s for 1,200 rows (40%) with gpt-4 and v2, `port 8080`, [step 9](https://example.test/9)"
+        }
+      </ChatMarkdown>,
+    );
+    const marked = [...holder.querySelectorAll(".rk-chat-number")].map((node) => node.textContent);
+    expect(marked).toEqual(["3.5", "1,200", "40%"]);
+    expect(holder.textContent).toContain("Took 3.5s for 1,200 rows (40%) with gpt-4 and v2");
+  });
+});
+
 describe("web markdown prose fences", () => {
   const draft =
     "Dear team, this line of prose is far wider than a bubble, so it wraps instead of scrolling.";

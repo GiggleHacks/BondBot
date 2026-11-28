@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout } from "./hooks";
+import { useNow, useTimeout, useTypedText } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -98,4 +98,25 @@ it("stops ticking after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(seen).toHaveLength(renders);
   root = createRoot(container);
+});
+
+function Typed(props: { text: string; enabled: boolean; seen: string[] }) {
+  props.seen.push(useTypedText(props.text, props.enabled));
+  return null;
+}
+
+it("types text out over a few frames and shows it whole when disabled", () => {
+  const text = "A reply that types out in a quick burst.";
+  const typed: string[] = [];
+  act(() => root.render(<Typed text={text} enabled seen={typed} />));
+  expect(typed.at(-1)).toBe("");
+  act(() => vi.advanceTimersByTime(16));
+  expect(typed.at(-1)?.length).toBeGreaterThan(0);
+  expect(typed.at(-1)?.length).toBeLessThan(text.length);
+  act(() => vi.advanceTimersByTime(500));
+  expect(typed.at(-1)).toBe(text);
+
+  const whole: string[] = [];
+  act(() => root.render(<Typed key="off" text={text} enabled={false} seen={whole} />));
+  expect(whole).toEqual([text]);
 });

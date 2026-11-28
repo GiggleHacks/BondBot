@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useTypedText } from "@rakazo/chat-ui/hooks";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -12,8 +13,15 @@ import type {
 import { consecutiveImageRun, isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@rakazo/core";
-import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { ChevronRight, UserRound } from "lucide-react";
+import {
+  BotAvatar,
+  CopyTextFallback,
+  cn,
+  resolvePersonaColorDef,
+  useCopyText,
+} from "@rakazo/ui-web";
+import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
+import type { ComponentProps } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -44,6 +52,7 @@ import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
 import { useOpenPage } from "../../../lib/pages/pages";
+import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { reasoningPreference } from "../../../lib/reasoning-preference";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
@@ -99,6 +108,7 @@ export const MessageView = memo(function MessageView({
   onMarkUnread,
   markedUnread = false,
   onReact,
+  arrivedLive = false,
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
@@ -156,6 +166,8 @@ export const MessageView = memo(function MessageView({
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  /** A finished reply that arrived while the chat was open and was not streamed, so it types in. */
+  arrivedLive?: boolean;
 }) {
   const { t } = useLingui();
   const isNarration =
@@ -329,13 +341,13 @@ export const MessageView = memo(function MessageView({
                       key={i}
                       data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
                     >
-                      <ChatMarkdown
+                      <TypedMarkdown
+                        text={block.text}
                         streaming={block.kind === "progress"}
+                        typeIn={arrivedLive}
                         renderMention={renderMention}
                         onOpenPage={openPage}
-                      >
-                        {block.text}
-                      </ChatMarkdown>
+                      />
                     </div>
                   );
                 }
@@ -469,9 +481,12 @@ export const MessageView = memo(function MessageView({
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
-                  <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
-                    {block.text}
-                  </ChatMarkdown>
+                  <TypedMarkdown
+                    text={block.text}
+                    streaming
+                    renderMention={renderMention}
+                    onOpenPage={openPage}
+                  />
                 </div>
               </div>
             );
@@ -660,9 +675,12 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
-                      {block.text}
-                    </ChatMarkdown>
+                    <TypedMarkdown
+                      text={block.text}
+                      typeIn={arrivedLive}
+                      renderMention={renderMention}
+                      onOpenPage={openPage}
+                    />
                   </div>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
@@ -787,36 +805,92 @@ function BotMention({
   );
 }
 
+/**
+ * Reply text, typed out in a quick burst while it streams in, or once when a finished reply
+ * arrives while the chat is open. Whether to type in is fixed when it first shows, so a reply
+ * that has typed out never types again.
+ */
+function TypedMarkdown({
+  text,
+  streaming = false,
+  typeIn = false,
+  renderMention,
+  onOpenPage,
+}: {
+  text: string;
+  streaming?: boolean;
+  typeIn?: boolean;
+} & Pick<ComponentProps<typeof ChatMarkdown>, "renderMention" | "onOpenPage">) {
+  const typingEffect = typingEffectPreference.use();
+  const [typesIn] = useState(typeIn);
+  const shown = useTypedText(text, typingEffect && (streaming || typesIn));
+  return (
+    <ChatMarkdown
+      streaming={streaming || shown.length < text.length}
+      renderMention={renderMention}
+      onOpenPage={onOpenPage}
+    >
+      {shown}
+    </ChatMarkdown>
+  );
+}
+
 /** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
 export function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
+  const { t } = useLingui();
   const show = reasoningPreference.use();
+  const typingEffect = typingEffectPreference.use();
+  const shown = useTypedText(reasoning, typingEffect && live);
   const [open, setOpen] = useState(true);
+  const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const box = useRef<HTMLDivElement>(null);
   // While it streams, follow the newest line.
   useEffect(() => {
     if (live && open && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [reasoning, live, open]);
+  }, [shown, live, open]);
   if (!show) return null;
   return (
-    <div className="w-full max-w-full" data-chat-part="reasoning">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-1 rounded-md py-0.5 text-body-sm font-medium text-muted-foreground hover:text-foreground"
-      >
-        <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-        <span>{live ? "Thinking…" : "Reasoning"}</span>
-      </button>
+    <div className="group/reasoning w-full max-w-full" data-chat-part="reasoning">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          data-chat-part-toggle
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex items-center gap-1 rounded-md py-0.5 text-body-sm font-medium text-muted-foreground hover:text-foreground"
+        >
+          <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
+          <span>{live ? "Thinking…" : "Reasoning"}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="reasoning-copy-button"
+          aria-label={copied ? t`Copied` : t`Copy reasoning`}
+          onClick={() => void copy(reasoning)}
+          className="grid size-7 place-items-center rounded-md text-muted-foreground transition-opacity hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/reasoning:opacity-100"
+        >
+          {copied ? <Check size={15} strokeWidth={1.7} /> : <Copy size={15} strokeWidth={1.7} />}
+        </button>
+        <span role="status" className="sr-only">
+          {copied ? t`Copied` : null}
+        </span>
+      </div>
       {open ? (
         <div
           ref={box}
           dir="auto"
+          data-chat-part-body
           className="mt-0.5 max-h-[50vh] overflow-y-auto whitespace-pre-wrap border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
         >
-          {reasoning}
+          {shown}
         </div>
       ) : null}
+      <CopyTextFallback
+        open={copyFailed}
+        onOpenChange={resetCopy}
+        text={copyFailedText}
+        label={t`Copy reasoning`}
+      />
     </div>
   );
 }

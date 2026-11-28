@@ -51,6 +51,7 @@ export function ToolSteps({
               className="flex min-w-0 items-center gap-2 leading-5"
               data-tool-kind={toolKind(step.label)}
               data-tool-failed={step.outcomes?.failed ? true : undefined}
+              data-tool-current={isCurrent || undefined}
             >
               <span
                 className={`text-label ${

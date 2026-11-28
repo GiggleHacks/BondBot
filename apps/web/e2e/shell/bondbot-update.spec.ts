@@ -117,11 +117,12 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
   await signup(page, `chat-style-${Date.now()}@rakazo.test`, "password12", "Style");
   await completeOnboarding(page);
   const html = page.locator("html");
-  await expect(html).not.toHaveAttribute("data-chat-colors", "on");
+  await expect(html).not.toHaveAttribute("data-chat-colors");
   await expect(html).not.toHaveAttribute("data-font");
 
   const settings = await openUserSettings(page);
-  await settings.getByTestId("colorful-chat-toggle").click();
+  await settings.getByTestId("chat-palette-select").click();
+  await page.getByRole("option", { name: "Midnight", exact: true }).click();
   await settings.getByTestId("app-font-select").click();
   await page.getByRole("option", { name: "Mono", exact: true }).click();
   await page.evaluate(() => {
@@ -130,7 +131,7 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
     localStorage.setItem("rakazo.showToolActivity", "on");
   });
   await page.reload();
-  await expect(html).toHaveAttribute("data-chat-colors", "on");
+  await expect(html).toHaveAttribute("data-chat-colors", "midnight");
   await expect(html).toHaveAttribute("data-font", "mono");
   const reopened = page.getByTestId("user-settings");
   await reopened.getByRole("button", { name: /close/i }).click();
@@ -164,7 +165,7 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
         },
         {
           kind: "text",
-          text: "## Backup report\n\n**Important:** one disk is nearly full.\n\n- Copied `notes.txt`\n- See [the log](https://example.test/log)\n\n> Free some space before tonight.",
+          text: "## Backup report\n\n**Important:** one disk is *nearly* full at 92%.\n\n- Copied `notes.txt`\n- See [the log](https://example.test/log)\n\n> Free some space before tonight.",
         },
       ],
     });
@@ -178,6 +179,7 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
   await page.getByTestId("tool-activity").last().locator("button").first().click();
   await expect(page.locator('[data-tool-kind="shell"]')).toBeVisible();
   await expect(page.locator("[data-tool-failed]")).toBeVisible();
+  await expect(page.locator(".rk-chat-number").first()).toHaveText("92%");
   await expect(page.locator("body")).toHaveCSS("font-family", /JetBrains Mono/);
   await captureScreenshot(page, testInfo, "chat-colours-mono-font");
 });

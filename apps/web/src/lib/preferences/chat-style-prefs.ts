@@ -1,24 +1,41 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { createStoredPreference } from "./stored-preference";
 
-/** Read by public/theme.js too, so a reload paints in the chosen style from the start. */
-function stylePreference(key: string, attribute: "chatColors") {
-  const preference = createStoredPreference<boolean>({
-    key,
-    parse: (raw) => raw === "on",
-    serialize: (enabled) => (enabled ? "on" : null),
-  });
-  const apply = () => {
-    if (typeof document === "undefined") return;
-    if (preference.get()) document.documentElement.dataset[attribute] = "on";
-    else delete document.documentElement.dataset[attribute];
-  };
-  preference.subscribe(apply);
-  return preference;
+export const CHAT_PALETTES = ["off", "quiet", "midnight", "belge", "monokai"] as const;
+
+export type ChatPalette = (typeof CHAT_PALETTES)[number];
+
+/** The earlier on/off switch saved "on" for what is now the quiet palette. */
+export function parseChatPalette(raw: string | null): ChatPalette {
+  if (raw === "on") return "quiet";
+  return CHAT_PALETTES.includes(raw as ChatPalette) ? (raw as ChatPalette) : "off";
 }
 
-/** Off by default: the app stays monochrome unless someone asks for colour. */
-export const chatColorsPreference = stylePreference("bondbot.chatColors", "chatColors");
+/**
+ * Off by default: the app stays monochrome unless someone asks for colour. Sets `data-chat-colors`,
+ * which chat-style.css reads; public/theme.js sets it too, so a reload paints in it from the start.
+ */
+export const chatPalettePreference = createStoredPreference<ChatPalette>({
+  key: "bondbot.chatColors",
+  parse: parseChatPalette,
+  serialize: (palette) => (palette === "off" ? null : palette),
+});
+
+export function applyChatPalette(): void {
+  if (typeof document === "undefined") return;
+  const palette = chatPalettePreference.get();
+  if (palette === "off") delete document.documentElement.dataset.chatColors;
+  else document.documentElement.dataset.chatColors = palette;
+}
+
+chatPalettePreference.subscribe(applyChatPalette);
+
+/** On by default: replies run out in a quick burst of typing instead of appearing at once. */
+export const typingEffectPreference = createStoredPreference<boolean>({
+  key: "bondbot.typingEffect",
+  parse: (raw) => raw !== "off",
+  serialize: (enabled) => (enabled ? null : "off"),
+});
 
 /** Each typeface ships with the app and downloads only once someone picks it. */
 const FONT_FACES = {
