@@ -3,7 +3,12 @@
   style.id = "bb-host-stats-style";
   style.textContent =
     "#bb-host-stats{margin:0 12px 0;padding:0 2px 1px;color:color-mix(in srgb,currentColor 48%,transparent);font:500 9px/1.15 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}" +
+    "#bb-host-stats .meters{max-width:120px}" +
     "#bb-host-stats .row{display:flex;justify-content:space-between;gap:6px}" +
+    "#bb-host-stats .server{display:flex;align-items:center;white-space:pre}" +
+    "#bb-host-stats .dot{flex:none;margin-right:4px;width:6px;height:6px;border-radius:99px;background:currentColor}" +
+    "#bb-host-stats .dot.ok{background:#3dba6a}#bb-host-stats .dot.warn{background:#e0a100}#bb-host-stats .dot.hot{background:#e5484d}" +
+    "#bb-host-stats .host{overflow:hidden;text-overflow:ellipsis}" +
     "#bb-host-stats .track{height:2px;margin:1px 0 4px;border-radius:99px;background:color-mix(in srgb,currentColor 12%,transparent);overflow:hidden}" +
     "#bb-host-stats .fill{height:100%;width:0;border-radius:99px;background:#3dba6a}" +
     "#bb-host-stats .v{color:color-mix(in srgb,currentColor 72%,transparent)}" +
@@ -14,7 +19,8 @@
   el.id = "bb-host-stats";
   el.setAttribute("aria-label", "Server stats");
   el.innerHTML =
-    '<div class="row"><span>CPU</span><span class="v" data-k="cpu">\u2014</span></div><div class="track"><div class="fill" data-k="cpu-bar"></div></div><div class="row"><span>RAM</span><span class="v" data-k="ram">\u2014</span></div><div class="track"><div class="fill" data-k="ram-bar"></div></div>';
+    '<div class="meters"><div class="row"><span>CPU</span><span class="v" data-k="cpu">\u2014</span></div><div class="track"><div class="fill" data-k="cpu-bar"></div></div><div class="row"><span>RAM</span><span class="v" data-k="ram">\u2014</span></div><div class="track"><div class="fill" data-k="ram-bar"></div></div></div><div class="server"><span class="dot" data-k="dot"></span><span class="host" data-k="host"></span><span data-k="sep"> - </span><span data-k="ping"></span></div>';
+  el.querySelector('[data-k="host"]').textContent = location.host;
   function gb(n) {
     return (n / 1073741824).toFixed(1);
   }
@@ -31,6 +37,17 @@
     bar.classList.add(level);
     bar.style.width = Math.min(100, pct) + "%";
   }
+  // A null time means the server did not answer.
+  function connection(ms) {
+    var level = ms === null || ms >= 400 ? "hot" : ms >= 150 ? "warn" : "ok";
+    var dot = el.querySelector('[data-k="dot"]');
+    var ping = el.querySelector('[data-k="ping"]');
+    dot.classList.remove("ok", "warn", "hot");
+    dot.classList.add(level);
+    ping.classList.remove("ok", "warn", "hot");
+    ping.classList.add(level);
+    ping.textContent = ms === null ? "offline" : ms + "ms";
+  }
   function place() {
     var footer = document.querySelector('[data-testid="sidebar-footer"]');
     if (!footer || footer.className.indexOf("flex-col") !== -1) {
@@ -42,8 +59,12 @@
   function tick() {
     place();
     if (!el.isConnected) return;
-    fetch("/host-stats", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
+    var sent = performance.now();
+    fetch("/host-stats", { cache: "no-store", signal: AbortSignal.timeout(5000) })
+      .then((r) => {
+        connection(r.ok ? Math.round(performance.now() - sent) : null);
+        return r.ok ? r.json() : null;
+      })
       .then((s) => {
         if (!s) return;
         var cpu = el.querySelector('[data-k="cpu"]');
@@ -62,7 +83,7 @@
           el.title = "Available " + gb(s.ramAvailable) + " GB";
         }
       })
-      .catch(() => {});
+      .catch(() => connection(null));
   }
   function calmThinking() {
     var buttons = document.querySelectorAll('button[aria-expanded="true"]');

@@ -320,6 +320,18 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Not checked while signed in: the new view on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v090-20261128/rollback.sh (0.8.0 app image and compose file; the database stays).
 
+## v0.10.2 / 1.15.2 (2026-11-29)
+
+- Sidebar stats: narrower CPU and RAM bars, and a new line under them with the server's address and ping. The dot and ping are green under 150ms, amber from 150ms, red from 400ms or when the server does not answer.
+
+## Deployed to cccbox: 0.10.2 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0102-20261129 built from what 0.10.1 ran (c158b7c57 plus the auto-pay fix) plus only the sidebar stats change and version bump. It still does not include the fix/main-ci merge (f23646e6d), including its VPN manager and compose changes. The compose file on cccbox was not changed. No schema change.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0102-20261129/ first (with .env and the compose files). Not rehearsed.
+- Verified live: services healthy, API reports 1.15.2, no API, worker, web or supervisor error lines, web serves the new host-stats.js.
+- Not checked: the sidebar while signed in.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0102-20261129/rollback.sh (0.10.1 app image; the database stays).
+
 ## v0.10.1 / 1.15.1 (2026-11-29)
 
 - Auto-pay: a pay click now asks first, even within the spending limit, when a rule requires approval for the tool, when you did not start the run (webhook, email, another bot, a ticket, someone else in a shared chat), or when someone else's message joined it. A space set to Never ask still pays without asking.
