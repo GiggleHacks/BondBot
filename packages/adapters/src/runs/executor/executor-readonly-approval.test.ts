@@ -5745,6 +5745,30 @@ describe("a click that completes a purchase on a website", () => {
       ]);
     });
 
+    it.each([
+      [
+        "a Space rule requires approval",
+        {
+          rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "browser_act" }],
+          confirmationsOverride: true,
+        },
+      ],
+      ["a webhook started the run", { trigger: "webhook" }],
+    ] as const)("still asks when %s", async (_case, options) => {
+      const page = pageBrowser();
+      const f = fixture({
+        builtin: true,
+        browser: page.provider,
+        spendingLimit: limit,
+        ...options,
+      } as never);
+      f.setCalls([payCall()]);
+      await f.run();
+      expect(page.acts).toEqual([]);
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(f.spending.payments).toEqual([]);
+    });
+
     it("refuses a payment that would go over before asking", async () => {
       const page = pageBrowser();
       const f = fixture({ builtin: true, browser: page.provider, spendingLimit: limit });

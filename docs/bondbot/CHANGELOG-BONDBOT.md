@@ -5,6 +5,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## Unreleased
 
+- Auto-pay: a pay click now asks first when a rule requires approval for the tool, or when a webhook, email or other inbound event started the run, even within the spending limit.
 - Desktop app: if your server cannot be reached at launch (for example during an update), the setup window now keeps retrying it every 5 seconds and opens by itself, and Existing instance shows the address instead of an empty field. Needs a rebuilt desktop app.
 
 ## Server-side (2026-11-21, no UI version bump)
