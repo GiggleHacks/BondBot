@@ -5,7 +5,6 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## Unreleased
 
-- Auto-pay: a pay click now asks first, even within the spending limit, when a rule requires approval for the tool, when you did not start the run (webhook, email, another bot, a ticket, someone else in a shared chat), or when someone else's message joined it. A space set to Never ask still pays without asking.
 - Desktop app: if your server cannot be reached at launch (for example during an update), the setup window now keeps retrying it every 5 seconds and opens by itself, and Existing instance shows the address instead of an empty field. Needs a rebuilt desktop app.
 
 ## Server-side (2026-11-21, no UI version bump)
@@ -320,6 +319,10 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Verified live: services healthy, API reports 1.14.0, web answers 200 and carries the new view, speech server reachable. One expected "run.queue_delayed": a run in progress at the restart resumed about a minute later.
 - Not checked while signed in: the new view on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v090-20261128/rollback.sh (0.8.0 app image and compose file; the database stays).
+
+## v0.10.1 / 1.15.1 (2026-11-29)
+
+- Auto-pay: a pay click now asks first, even within the spending limit, when a rule requires approval for the tool, when you did not start the run (webhook, email, another bot, a ticket, someone else in a shared chat), or when someone else's message joined it. A space set to Never ask still pays without asking.
 
 ## v0.10.0 / 1.15.0 (2026-11-28)
 
