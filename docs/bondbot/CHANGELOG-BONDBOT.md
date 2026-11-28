@@ -326,6 +326,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Replies type out in a quick burst (about half a second for a long one) while they stream, and once when a finished reply arrives while the chat is open. Older messages never animate. Settings > Typing effect turns it off, and reduced motion shows text at once.
 - The reasoning block has its own copy button.
 
+## Deployed to cccbox: 0.11.0 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0110-20261129 built from what 0.10.3 ran plus only the chat colour, typing and reasoning copy change and version bump (GIT_SHA label left at c158b7c57 as before). It still does not include the fix/main-ci merge (f23646e6d), including its VPN manager and compose changes. The compose file on cccbox was not changed. No schema change, so not rehearsed.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0110-20261129/ first (with .env and the compose files).
+- Verified live: services healthy, API reports 1.16.0, no API, worker, web or supervisor error lines, web carries 0.11.0, the palettes and the new theme.js.
+- Not checked while signed in: the palettes, typing and copy button on live chats.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0110-20261129/rollback.sh (0.10.3 app image; the database stays).
+
 ## v0.10.3 / 1.15.3 (2026-11-29)
 
 - Phones and other narrow windows: the model button in the message box shows only the model's icon and arrow, so the text field keeps its room.
