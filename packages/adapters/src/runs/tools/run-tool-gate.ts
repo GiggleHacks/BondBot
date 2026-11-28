@@ -416,8 +416,8 @@ export async function gateToolCall(
   // Local change (David, 2026-11-21): with a spending limit set, a pay click the limit allows needs no
   // approval. The limit still refuses anything over it, in another currency, or whose price cannot be read,
   // and the click is counted against it just before the press. With no limit, paying still asks every time.
-  // A rule that requires approval wins over the limit, and a webhook run, whose text someone else may
-  // have written, asks too.
+  // A rule that requires approval wins over the limit. A run the owner did not start, or one that took in
+  // someone else's message, asks too: the request to pay may not be the owner's.
   let autoPaid = false;
   if (spends && nextApprovedTool !== name) {
     const spender = {
@@ -431,7 +431,10 @@ export async function gateToolCall(
       await auditToolCall(ctx, name, "denied", { reason: "spending_limit" });
       return { result: refusal("spending_limit", refused) };
     }
-    const mustAsk = approvalResolved.decision === "ask" || run.trigger === "webhook";
+    const mustAsk =
+      approvalResolved.decision === "ask" ||
+      !ctx.source.ownerStartedRun ||
+      (await ctx.trust.receivedOutsideMessage());
     if (!cardUse && !loginUse && !mustAsk) {
       const limitRow = await deps.prisma.spendingLimit.findUnique({
         where: { userId: run.userId },

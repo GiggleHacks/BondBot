@@ -5769,6 +5769,32 @@ describe("a click that completes a purchase on a website", () => {
       expect(f.spending.payments).toEqual([]);
     });
 
+    it.each([
+      ["someone else in a shared chat started the run", "channel"],
+      ["an outside message joined the run", "steering"],
+    ] as const)("still asks when %s", async (_case, source) => {
+      const page = pageBrowser();
+      const f = fixture({
+        builtin: true,
+        browser: page.provider,
+        spendingLimit: limit,
+        ...(source === "channel" ? { trigger: "messaging", sourceRole: "user" } : {}),
+      });
+      if (source === "channel") {
+        f.prisma.message.findUnique.mockResolvedValue({
+          role: "user",
+          blocks: [{ kind: "channel_message", channelId: "channel-1" }],
+        } as never);
+      } else {
+        f.claimedOutsideSteering(true);
+      }
+      f.setCalls([payCall()]);
+      await f.run();
+      expect(page.acts).toEqual([]);
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(f.spending.payments).toEqual([]);
+    });
+
     it("refuses a payment that would go over before asking", async () => {
       const page = pageBrowser();
       const f = fixture({ builtin: true, browser: page.provider, spendingLimit: limit });
