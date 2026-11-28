@@ -324,6 +324,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Auto-pay: a pay click now asks first, even within the spending limit, when a rule requires approval for the tool, when you did not start the run (webhook, email, another bot, a ticket, someone else in a shared chat), or when someone else's message joined it. A space set to Never ask still pays without asking.
 
+## Deployed to cccbox: 0.10.1 (2026-11-29 about 06:00, by hand)
+
+- Image rakazo-voice:v0101-20261129 built from c158b7c57 (the 0.10.0 image's source) plus only the auto-pay fix and version bump. It still does not include the fix/main-ci merge (f23646e6d), including its VPN manager and compose changes. No schema change.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0101-20261129/ first (with .env and the compose files). Not rehearsed.
+- Verified live: services healthy, API reports 1.15.1, no API, worker, web or supervisor error lines, the new approval check is in the image, web carries 0.10.1.
+- Not checked: a real payment, or the app while signed in.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0101-20261129/rollback.sh (0.10.0 app image; the database stays).
+
 ## v0.10.0 / 1.15.0 (2026-11-28)
 
 - Quieter chat colours: your messages in a bot's chat sit on a dark bubble faintly tinted with the bot's colour instead of the full bright colour (web and mobile). Colorful chat uses muted tints.
