@@ -209,6 +209,8 @@ def validate_config(text: object) -> str:
         key, value = (part.strip() for part in s.split("=", 1))
         if key.lower() in HOOK_KEYS:
             raise ValueError("This file runs commands (PreUp, PostUp, PreDown or PostDown). Remove those lines and upload it again.")
+        if key.lower() == "fwmark":
+            raise ValueError("This file sets FwMark, which would mix its traffic with other VPNs. Remove that line and upload it again.")
         (interfaces if section == "interface" else peers)[-1][key.lower()] = value
 
     if len(interfaces) != 1:

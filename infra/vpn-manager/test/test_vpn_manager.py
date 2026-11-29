@@ -654,6 +654,13 @@ class ProbeTests(Base):
         self.assertEqual(run("<b>"), ("9.9.9.9", None))
         self.assertEqual(run("th"), ("9.9.9.9", None))
 
+    def test_failed_host_lookup_is_not_repeated_on_every_read(self):
+        mgr.HOST_IP_CACHE.update(ip=None, country=None, at=0.0)
+        with mock.patch.object(mgr, "sh", return_value=(28, "", "timeout")) as sh:
+            mgr.refresh_host_ip()
+            mgr.refresh_host_ip()
+        self.assertEqual(sh.call_count, 1)
+
     def test_docker_ps_failure_preserves_probe_cache_and_running(self):
         mgr.PROBE_CACHE[BR_A] = {
             "containerName": "rakazo-bot-a",
@@ -718,6 +725,28 @@ class ProbeTests(Base):
         with mock.patch.object(mgr, "sh", fail_route):
             with self.assertRaises(RuntimeError):
                 mgr.ensure_tunnel_up(p1)
+
+    def test_tunnel_address_never_adds_a_range_route(self):
+        p1 = dict(profile("p1", 0x7101), addrV4="172.20.5.2/24")
+        with mock.patch.object(mgr, "sh", self.host):
+            mgr.ensure_tunnel_up(p1)
+        adds = [args for args, _ in self.host.calls if args[:3] == ["ip", "addr", "add"]]
+        self.assertEqual(adds, [["ip", "addr", "add", "172.20.5.2/32", "dev", p1["iface"]]])
+
+    def test_monitor_retries_a_tunnel_that_failed_and_backs_off(self):
+        p1 = profile("p1", 0x7101)
+        mgr.PROFILES = {"p1": p1}
+        mgr.TUNNEL_RETRY.clear()
+        link_missing = lambda args, timeout=12, input_text=None: (1, "", "") if args[:3] == ["ip", "link", "show"] else (0, "", "")
+        with mock.patch.object(mgr, "sh", link_missing), mock.patch.object(mgr, "ensure_tunnel_up", side_effect=RuntimeError("dns")) as up:
+            mgr.retry_missing_tunnels(1000.0)
+            mgr.retry_missing_tunnels(1001.0)
+            self.assertEqual(up.call_count, 1)
+            mgr.retry_missing_tunnels(1016.0)
+            self.assertEqual(up.call_count, 2)
+        with mock.patch.object(mgr, "sh", link_missing), mock.patch.object(mgr, "ensure_tunnel_up") as up:
+            self.assertTrue(mgr.retry_missing_tunnels(2000.0))
+        self.assertNotIn("p1", mgr.TUNNEL_RETRY)
 
 
 class DashboardTests(unittest.TestCase):
@@ -788,6 +817,7 @@ class UploadValidationTests(unittest.TestCase):
         self.rejects("just some text", "not a WireGuard file")
         self.rejects(UPLOAD.replace("PrivateKey = " + KEY_A, "PrivateKey = short"), "private key")
         self.rejects(UPLOAD.replace("Address = 10.2.0.2/32", "Address = fd00::2/128"), "IPv4")
+        self.rejects(UPLOAD.replace("DNS = 10.2.0.1", "FwMark = 0x7101"), "FwMark")
         self.rejects(UPLOAD.split("[Peer]")[0], "no server")
         self.rejects(UPLOAD.replace("Endpoint = 203.0.113.9:51820\n", ""), "Endpoint")
         self.rejects(UPLOAD.replace("0.0.0.0/0, ::/0", "10.0.0.0/8"), "AllowedIPs")

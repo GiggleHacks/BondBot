@@ -1401,14 +1401,8 @@ app.delete("/computers/:id", async (c) => {
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
       }
-      if (vpnSocketPath()) {
-        await setHomeVpnPolicy(botId, { profile: null, locked: false }).catch((error) => {
-          getLogger().warn("vpn cleanup on computer delete failed", {
-            botId,
-            error: String(error),
-          });
-        });
-      }
+      // The VPN policy stays: a replaced computer comes back on the same home's bridge and must
+      // keep its kill switch. Removing the bot clears it (apps/api/src/bots/bot-removal.ts).
       return c.json({ ok: true });
     });
   } catch (error) {
