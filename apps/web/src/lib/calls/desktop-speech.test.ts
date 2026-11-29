@@ -1,4 +1,5 @@
 import type { RakazoDesktopSpeechEvent } from "@rakazo/contracts";
+import { rebrand } from "@rakazo/core/brand";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
 import { Dictation } from "./dictation.js";
@@ -147,8 +148,10 @@ describe("Dictation on the desktop app", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", transcribe: false, onFinal: () => undefined });
     desktop.emit({ session: desktop.session(), type: "error", error: "not-allowed" });
-    expect(dictation.state.error).toBe(
-      "Allow Rakazo to use Speech Recognition and the microphone in System Settings.",
+    // The product name reads BondBot once the renamed catalog is loaded, which depends on what
+    // else ran in this worker first.
+    expect(rebrand(dictation.state.error ?? "")).toBe(
+      "Allow BondBot to use Speech Recognition and the microphone in System Settings.",
     );
   });
 });
