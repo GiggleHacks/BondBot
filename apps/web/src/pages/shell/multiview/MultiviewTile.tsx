@@ -71,6 +71,7 @@ export function MultiviewTile({
   maximizedHere,
   isMobile,
   layout = "screens",
+  screenOnTop = false,
   screenClosed = false,
   onToggleScreen,
   chatHeight,
@@ -101,6 +102,9 @@ export function MultiviewTile({
   maximizedHere: boolean;
   isMobile: boolean;
   layout?: MultiviewLayout;
+  /** In a column: the screen keeps its shape at the top and the chat takes the rest, until the
+   * divider is moved. */
+  screenOnTop?: boolean;
   screenClosed?: boolean;
   /** Absent where the layout shows no screens at all. */
   onToggleScreen?: () => void;
@@ -223,6 +227,8 @@ export function MultiviewTile({
     movingHeight,
   );
   const effectiveChatHeight = movingHeight ?? chatHeight ?? defaultChatHeight;
+  // A tall, narrow tile would letterbox its screen; until a height is chosen the chat grows.
+  const chatGrows = screenOnTop && !fillChat && chatHeight === undefined && movingHeight === null;
   function resizeChat(delta: number) {
     const height =
       effectiveChatHeight === 0 ? 0 : drawerRef.current?.offsetHeight || effectiveChatHeight;
@@ -531,7 +537,9 @@ export function MultiviewTile({
               "flex items-center justify-center overflow-hidden",
               chats
                 ? "absolute end-2 top-2 aspect-[16/10] w-2/5 max-w-72 min-w-36 rounded-lg border border-border bg-muted shadow-md"
-                : "relative min-h-24 flex-1 bg-muted/50",
+                : chatGrows
+                  ? "relative aspect-[16/10] max-h-[70%] w-full shrink-0 bg-muted/50"
+                  : "relative min-h-24 flex-1 bg-muted/50",
             )}
           >
             {maximizedHere ? (
@@ -679,6 +687,7 @@ export function MultiviewTile({
         followRequest={tile.followRequest}
         scrollRef={tile.thread.messageScroll}
         fill={fillChat}
+        grow={chatGrows}
         chatHeight={effectiveChatHeight}
         drawerRef={drawerRef}
         onChangeChatHeight={onChangeChatHeight}

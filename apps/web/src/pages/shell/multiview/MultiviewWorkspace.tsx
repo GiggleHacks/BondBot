@@ -3,6 +3,7 @@ import type { Bot, Me } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
 import {
   Columns3,
+  Columns4,
   LayoutGrid,
   Menu,
   MessageSquareText,
@@ -32,6 +33,10 @@ import {
 } from "./multiview-state";
 import type { MultiviewTiles } from "./use-multiview-tiles";
 import "./multiview.css";
+
+/** Four tiles in a row once the workspace is wide enough, two by two below that. */
+const FOUR_COLUMNS =
+  "md:grid-cols-2 md:grid-rows-2 @min-[60rem]/multiview:grid-cols-4 @min-[60rem]/multiview:grid-rows-1";
 
 /**
  * Workspace mode showing 2-4 bot computers simultaneously on desktop (and max 2 at once on mobile)
@@ -140,7 +145,7 @@ export function MultiviewWorkspace({
   // A container query, not a viewport breakpoint: crossing one restyles the whole app mid-resize.
   const desktopGridClass = chats
     ? visibleBots.length >= 4
-      ? "md:grid-cols-2 md:grid-rows-2 @min-[60rem]/multiview:grid-cols-4 @min-[60rem]/multiview:grid-rows-1"
+      ? FOUR_COLUMNS
       : visibleBots.length === 3
         ? "md:grid-cols-3"
         : visibleBots.length === 2
@@ -154,7 +159,15 @@ export function MultiviewWorkspace({
           ? config.threeLayout === "featured"
             ? "md:grid-cols-2 md:grid-rows-2"
             : "md:grid-cols-3"
-          : "md:grid-cols-2 md:grid-rows-2";
+          : config.fourLayout === "columns"
+            ? FOUR_COLUMNS
+            : "md:grid-cols-2 md:grid-rows-2";
+  // Tiles side by side in columns: each screen sits at the top at its own shape, chat below.
+  const screensInColumns =
+    !chats &&
+    !isMobile &&
+    ((visibleBots.length === 3 && config.threeLayout === "columns") ||
+      (visibleBots.length === 4 && config.fourLayout === "columns"));
 
   return (
     <main
@@ -234,6 +247,29 @@ export function MultiviewWorkspace({
                     <PanelLeft size={13} aria-hidden="true" />
                   ) : (
                     <Columns3 size={13} aria-hidden="true" />
+                  )}
+                </Button>
+              ) : null}
+              {tileIds.length === 4 && !chats ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={
+                    config.fourLayout === "columns" ? t`Switch to 2 by 2` : t`Switch to 4 columns`
+                  }
+                  onClick={() =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      fourLayout: prev.fourLayout === "columns" ? "grid" : "columns",
+                    }))
+                  }
+                  className="rounded-full text-muted-foreground"
+                >
+                  {config.fourLayout === "columns" ? (
+                    <LayoutGrid size={13} aria-hidden="true" />
+                  ) : (
+                    <Columns4 size={13} aria-hidden="true" />
                   )}
                 </Button>
               ) : null}
@@ -378,6 +414,7 @@ export function MultiviewWorkspace({
                   maximizedHere={maximizedBotId === bot.id}
                   isMobile={isMobile}
                   layout={config.layout}
+                  screenOnTop={screensInColumns}
                   screenClosed={config.closedScreens.includes(bot.id)}
                   onToggleScreen={
                     config.layout === "text"

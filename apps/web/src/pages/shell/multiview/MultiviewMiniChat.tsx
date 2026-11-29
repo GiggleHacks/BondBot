@@ -42,6 +42,7 @@ export function MultiviewMiniChat({
   followRequest,
   scrollRef,
   fill = false,
+  grow = false,
   chatHeight,
   drawerRef,
   onChangeChatHeight,
@@ -72,6 +73,8 @@ export function MultiviewMiniChat({
   followRequest: number;
   scrollRef: RefObject<HTMLDivElement | null>;
   fill?: boolean;
+  /** Takes the tile's leftover height, divider kept, until a height is chosen by moving it. */
+  grow?: boolean;
   chatHeight: number;
   drawerRef: RefObject<HTMLDivElement | null>;
   onChangeChatHeight: (height: number) => void;
@@ -198,6 +201,7 @@ export function MultiviewMiniChat({
       className={cn(
         "flex min-h-0 flex-col bg-background/95",
         fill ? "flex-1" : "border-t border-border/70",
+        grow && "flex-1",
       )}
     >
       {fill ? null : (
@@ -268,8 +272,11 @@ export function MultiviewMiniChat({
       <div
         ref={drawerRef}
         data-animate={animate || undefined}
-        className={cn("mv-chat-drawer flex min-h-0 flex-col overflow-hidden", fill && "flex-1")}
-        style={fill ? undefined : { height: collapsed ? 0 : chatHeight }}
+        className={cn(
+          "mv-chat-drawer flex min-h-0 flex-col overflow-hidden",
+          (fill || grow) && "flex-1",
+        )}
+        style={fill || grow ? undefined : { height: collapsed ? 0 : chatHeight }}
         aria-hidden={collapsed || undefined}
         inert={collapsed || undefined}
       >

@@ -93,3 +93,52 @@ test("Multiview resizes its chats and offers chat columns without reloading scre
   await workspace.getByRole("button", { name: "Show screen of Chief" }).click();
   await expect(frame).toBeVisible({ timeout: 30_000 });
 });
+
+test("four large screens sit in columns, each above a chat that sets how much screen shows", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await signup(page, `multiview-columns-${Date.now()}@rakazo.test`, "password12", "Multi View");
+  await completeOnboarding(page);
+  const chiefId = activeBotId(page);
+  for (const name of ["Scout", "Pilot", "Atlas"]) await createNamedBot(page, name);
+  await rpc(page, "computer/boot", { botId: chiefId });
+  await page.goto(`/app/${chiefId}`);
+
+  await page.getByTestId("multiview-toggle").click();
+  const workspace = page.getByTestId("multiview-workspace");
+  await workspace.getByRole("button", { name: "4", exact: true }).click();
+  await workspace.getByRole("button", { name: "Switch to 4 columns" }).click();
+
+  const tile = workspace.getByTestId(`multiview-tile-${chiefId}`);
+  const screen = workspace.getByTestId(`multiview-screen-${chiefId}`);
+  await expect(screen.locator("iframe")).toBeVisible({ timeout: 30_000 });
+  const tileBox = (await tile.boundingBox())!;
+  const screenBox = (await screen.boundingBox())!;
+  // Four across, the screen spans its column at the top at the screen's own shape.
+  expect(tileBox.width).toBeLessThan(1600 / 3);
+  expect(Math.abs(screenBox.width - tileBox.width)).toBeLessThan(4);
+  expect(Math.abs(screenBox.height - screenBox.width / 1.6)).toBeLessThan(4);
+  await expect(workspace.getByRole("textbox", { name: "Message Chief" })).toBeInViewport();
+  await captureScreenshot(page, testInfo, "multiview-four-columns");
+
+  // Pulling the divider up leaves less screen and more chat.
+  const grip = workspace.getByTestId(`multiview-divider-${chiefId}`).getByRole("separator");
+  const box = (await grip.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 120, { steps: 6 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await screen.boundingBox())!.height)
+    .toBeLessThan(screenBox.height - 80);
+  await captureScreenshot(page, testInfo, "multiview-four-columns-small-screens");
+
+  // It is remembered with the Space's layout.
+  const stored = await page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("bondbot.multiview:"))
+      .map((key) => JSON.parse(localStorage.getItem(key)!).fourLayout),
+  );
+  expect(stored).toContain("columns");
+});

@@ -3,6 +3,7 @@ import { readStoredString, writeStoredString } from "../../../lib/preferences/st
 
 export type MultiviewCount = 2 | 3 | 4;
 export type MultiviewThreeLayout = "columns" | "featured";
+export type MultiviewFourLayout = "grid" | "columns";
 /** Large screens over chat drawers, chat columns with a small screen each, or chat columns alone. */
 export type MultiviewLayout = "screens" | "chats" | "text";
 
@@ -10,6 +11,8 @@ export type MultiviewSpaceConfig = {
   tileBotIds: string[];
   layout: MultiviewLayout;
   threeLayout: MultiviewThreeLayout;
+  /** Four large screens as a 2 by 2 grid, or as four columns with each screen above its chat. */
+  fourLayout: MultiviewFourLayout;
   /** Per-bot mini-chat height in px; 0 means collapsed. Missing entries use the default height. */
   chatHeights: Record<string, number>;
   /** Bots whose screen was closed, leaving their tile to the chat. */
@@ -33,6 +36,7 @@ export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
     tileBotIds: [],
     layout: "screens",
     threeLayout: "columns",
+    fourLayout: "grid",
     chatHeights: {},
     closedScreens: [],
   };
@@ -45,6 +49,7 @@ export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
     const tileBotIds = storedIds(record.tileBotIds);
     const threeLayout: MultiviewThreeLayout =
       record.threeLayout === "featured" ? "featured" : "columns";
+    const fourLayout: MultiviewFourLayout = record.fourLayout === "columns" ? "columns" : "grid";
     const layout: MultiviewLayout =
       record.layout === "chats" || record.layout === "text" ? record.layout : "screens";
     const chatHeights: Record<string, number> = {};
@@ -56,7 +61,7 @@ export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
       }
     }
     const closedScreens = storedIds(record.closedScreens);
-    return { tileBotIds, layout, threeLayout, chatHeights, closedScreens };
+    return { tileBotIds, layout, threeLayout, fourLayout, chatHeights, closedScreens };
   } catch {
     return empty;
   }

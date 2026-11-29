@@ -27,8 +27,16 @@ vi.mock("../../../components/ConnectionBars", () => ({
 }));
 
 vi.mock("./MultiviewTile", () => ({
-  MultiviewTile: ({ bot, onSwapBot }: { bot: Bot; onSwapBot: (next: string) => void }) => (
-    <div data-testid={`tile-${bot.id}`}>
+  MultiviewTile: ({
+    bot,
+    onSwapBot,
+    screenOnTop,
+  }: {
+    bot: Bot;
+    onSwapBot: (next: string) => void;
+    screenOnTop?: boolean;
+  }) => (
+    <div data-testid={`tile-${bot.id}`} data-screen-on-top={screenOnTop || undefined}>
       <span>{bot.name}</span>
       <button type="button" onClick={() => onSwapBot("b4")}>
         swap-{bot.id}
@@ -128,6 +136,21 @@ it("switches between 2, 3, and 4 tiles on desktop and exits cleanly", () => {
   const exit = container.querySelector<HTMLButtonElement>('[data-testid="exit-multiview"]')!;
   act(() => exit.click());
   expect(onExit).toHaveBeenCalledTimes(1);
+});
+
+it("puts four large screens in columns, each above its chat, and remembers it", () => {
+  renderWorkspace(false);
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "4")!.click());
+  expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(0);
+
+  act(() => button("Switch to 4 columns")!.click());
+  expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(4);
+  expect(JSON.parse(localStorage.getItem("bondbot.multiview:space-1")!).fourLayout).toBe("columns");
+
+  act(() => button("Switch to 2 by 2")!.click());
+  expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(0);
 });
 
 it("caps mobile at 2 simultaneous screens and pages to screens 3 and 4", () => {
