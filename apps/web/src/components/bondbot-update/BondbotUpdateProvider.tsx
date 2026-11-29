@@ -46,9 +46,6 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     input: { uiVersion: BONDBOT_VERSION },
   });
 
-  const [forcedAvailability, setForcedAvailability] = useState<BondbotUpdateAvailability | null>(
-    null,
-  );
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<BondbotUpdateJob | null>(null);
   const [pollingProgress, setPollingProgress] = useState(false);
@@ -66,7 +63,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     retry: false,
   });
 
-  const availability = forcedAvailability ?? statusQuery.data ?? null;
+  const availability = statusQuery.data ?? null;
   const targetVersion = availability?.latestUiVersion ?? availability?.latestApiVersion ?? null;
   const updateAvailable = Boolean(availability?.canManage && availability.updateAvailable);
   const isSkipped = Boolean(targetVersion && skippedVersion && targetVersion === skippedVersion);
@@ -187,7 +184,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         }),
         staleTime: 0,
       });
-      setForcedAvailability(fresh);
+      // Into the query itself, so a later refetch (window focus) can still replace it.
       queryClient.setQueryData(statusQueryKey, fresh);
     } catch {
       // Handled gracefully in popover if manual check fails.

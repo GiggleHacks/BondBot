@@ -1,5 +1,6 @@
 import type { Messages } from "@lingui/core";
 import { i18n } from "@lingui/core";
+import { rebrandCatalog } from "@rakazo/core/brand";
 import { messages as de } from "@rakazo/i18n/locales/de/messages.po";
 import { messages as en } from "@rakazo/i18n/locales/en/messages.po";
 import { messages as es } from "@rakazo/i18n/locales/es/messages.po";
@@ -42,7 +43,8 @@ const catalogs: Record<UiLocale, Messages> = {
 };
 
 installPluralRules();
-i18n.load(catalogs);
+// The catalogs say the upstream product name; people see BondBot, as on web.
+i18n.load(rebrandCatalog(catalogs));
 i18n.activate("en");
 
 let activeLocale: UiLocale = "en";
