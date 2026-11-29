@@ -70,6 +70,10 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ToggleGroup: (await importOriginal<typeof UiWeb>()).ToggleGroup,
   ToggleGroupItem: (await importOriginal<typeof UiWeb>()).ToggleGroupItem,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
+  Dialog: (await importOriginal<typeof UiWeb>()).Dialog,
+  DialogContent: (await importOriginal<typeof UiWeb>()).DialogContent,
+  DialogHeader: (await importOriginal<typeof UiWeb>()).DialogHeader,
+  DialogTitle: (await importOriginal<typeof UiWeb>()).DialogTitle,
   cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
 }));
 
@@ -617,8 +621,8 @@ it("keeps bot style available without a saved value and saves any style", async 
     const picker = container.querySelector<HTMLElement>('[data-testid="bot-style-select"]');
     expect(picker?.textContent).toContain("Original");
     await act(async () => picker!.click());
-    const wraith = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (option) => option.textContent === "Ghosts: Wraith",
+    const wraith = document.querySelector<HTMLElement>(
+      '[data-testid="bot-style-gallery"] button[aria-label="Wraith"]',
     );
     await act(async () => wraith!.click());
     expect(onChange).toHaveBeenCalledWith("wraith");
