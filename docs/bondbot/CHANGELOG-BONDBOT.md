@@ -324,6 +324,10 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Settings > Bot style opens a gallery of all 20 avatars with their names, grouped by family, instead of a list of names. Mobile keeps its native menu.
 
+## v0.13.3 / 1.18.3 (2026-11-29)
+
+- Multiview: with four bots on Large screens, a new button beside 2 3 4 puts them in four columns. Each screen sits at the top of its column at its own shape, the chat fills the rest, and dragging the Chat bar sets how much screen shows. The button switches back to 2 by 2. Remembered per Space.
+
 ## Deployed to cccbox: 0.13.2 (2026-11-29, by hand)
 
 - Image rakazo-voice:v0132-20261129 built from main 93816255d; api, web, worker and supervisor recreated. The updater image was rebuilt too (rakazo-updater:v0132-20261129), its first replacement since 0.5.1, for the shorter log fix. No schema or compose change, so not rehearsed.
