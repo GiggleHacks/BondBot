@@ -57,11 +57,11 @@ export function PendingOutbox({
             key={item.clientNonce}
             ref={at === items.length - 1 ? last : undefined}
             data-testid="pending-outbox-item"
-            className="flex flex-col items-end gap-1"
+            className="flex flex-col items-start gap-1"
           >
-            <div className="flex max-w-[min(100%,280px)] flex-col items-end gap-1">
+            <div className="flex max-w-[min(100%,280px)] flex-col items-start gap-1">
               {previews.length > 0 ? (
-                <div className="flex flex-wrap justify-end gap-1">
+                <div className="flex flex-wrap gap-1">
                   {previews.map((url, index) => (
                     <img
                       key={url}
@@ -75,7 +75,7 @@ export function PendingOutbox({
                 </div>
               ) : null}
               {otherFiles.length > 0 ? (
-                <div className="flex flex-wrap justify-end gap-1">
+                <div className="flex flex-wrap gap-1">
                   {otherFiles.map((file) => (
                     <span
                       key={file.id}

@@ -25,7 +25,7 @@ import {
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, cn, Spinner } from "@rakazo/ui-web";
+import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
@@ -745,13 +745,7 @@ export const Transcript = memo(function Transcript({
                   data-message-id={message.id}
                   className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                 >
-                  <div
-                    className={
-                      peerReceipt
-                        ? undefined
-                        : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
-                    }
-                  >
+                  <div className={peerReceipt ? undefined : "relative flex"}>
                     <div
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
@@ -829,13 +823,7 @@ export const Transcript = memo(function Transcript({
                     </div>
                   </div>
                   {!peerReceipt && messageReactions ? (
-                    <div
-                      data-testid="message-reactions"
-                      className={cn(
-                        "mt-1 flex flex-wrap gap-1",
-                        message.role === "user" && "justify-end",
-                      )}
-                    >
+                    <div data-testid="message-reactions" className="mt-1 flex flex-wrap gap-1">
                       {[...messageReactions].map(([emoji, count]) => (
                         <span
                           key={emoji}

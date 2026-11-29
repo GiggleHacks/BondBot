@@ -56,7 +56,6 @@ beforeEach(() => {
     root.render(
       <MessageHoverActions
         message={message}
-        side="start"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
         onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
@@ -126,7 +125,6 @@ it("offers the text from the click when the message changes before the failure",
     root.render(
       <MessageHoverActions
         message={changed}
-        side="start"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
         onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
@@ -153,7 +151,6 @@ it("drops the copied confirmation when the message changes before it ends", asyn
     root.render(
       <MessageHoverActions
         message={changed}
-        side="start"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
         onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
@@ -179,7 +176,6 @@ it("names the action group after the message so each message's buttons are told 
     otherRoot.render(
       <MessageHoverActions
         message={{ ...message, id: "m2", createdAt: "2020-01-02T15:04:00.000Z" }}
-        side="start"
         speakerName="Ada"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
@@ -199,7 +195,6 @@ it.each([undefined, "Ada"])("omits a missing time from the action label for %s",
     root.render(
       <MessageHoverActions
         message={{ ...message, createdAt: "invalid" }}
-        side="start"
         speakerName={speakerName}
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}

@@ -85,11 +85,7 @@ export function VoiceChatCard({
     <BuiCard
       data-testid="voice-chat-card"
       data-call-status={request?.status}
-      className={cn(
-        "w-full max-w-[min(74%,calc(100%_-_6rem))]",
-        // The user's own call sits on their side; the bot's call on the bot's.
-        request ? "me-auto" : "ms-auto",
-      )}
+      className="me-auto w-full max-w-[min(74%,calc(100%_-_6rem))]"
     >
       <div className="flex items-center gap-2 px-3 py-2">
         <button
@@ -152,7 +148,7 @@ export function VoiceChatCard({
                   dir="auto"
                   className={cn(
                     line.role === "user"
-                      ? "text-end text-muted-foreground"
+                      ? "text-muted-foreground"
                       : "rounded-md bg-muted/60 px-3 py-2 text-foreground",
                   )}
                 >

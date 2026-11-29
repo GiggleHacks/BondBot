@@ -59,6 +59,7 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import { FoldableText } from "./foldable-text";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -251,7 +252,7 @@ export const MessageView = memo(function MessageView({
         </div>
       ) : author ? (
         <div
-          className="mb-1.5 text-end text-body-sm font-semibold tracking-tight text-muted-foreground"
+          className="mb-1.5 text-body-sm font-semibold tracking-tight text-muted-foreground"
           dir="auto"
         >
           {author.name}
@@ -282,7 +283,6 @@ export const MessageView = memo(function MessageView({
   const hoverActions = peerReceipt ? null : (
     <MessageHoverActions
       message={message}
-      side={message.role === "user" ? "start" : "end"}
       speakerName={speakerName ?? author?.name}
       onReply={onReply}
       onMarkUnread={onMarkUnread}
@@ -367,12 +367,7 @@ export const MessageView = memo(function MessageView({
   return (
     <>
       {messageContext}
-      <div
-        className={cn(
-          "relative flex flex-col gap-2",
-          message.role === "user" && !peerReceipt && "items-end",
-        )}
-      >
+      <div className="relative flex flex-col gap-2">
         {blocks.map((block, i) => {
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
@@ -604,10 +599,7 @@ export const MessageView = memo(function MessageView({
               target: artifactTarget,
             }));
             return (
-              <div
-                key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
+              <div key={i} className="flex justify-start">
                 {pictures.length === 1 ? (
                   <ArtifactImage
                     target={artifactTarget}
@@ -622,10 +614,7 @@ export const MessageView = memo(function MessageView({
           }
           if (block.kind === "file") {
             return (
-              <div
-                key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
+              <div key={i} className="flex justify-start">
                 <ArtifactFileCard
                   target={artifactTarget}
                   artifactId={block.artifactId}
@@ -644,7 +633,7 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
                 <div
                   data-testid="message-user-bubble"
@@ -657,7 +646,9 @@ export const MessageView = memo(function MessageView({
                   )}
                   dir="auto"
                 >
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  <FoldableText text={block.text}>
+                    <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  </FoldableText>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>

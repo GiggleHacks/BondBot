@@ -33,7 +33,6 @@ const SHOW_REACTION_BUTTON = false;
 
 export function MessageHoverActions({
   message,
-  side,
   speakerName,
   onReply,
   onMarkUnread,
@@ -42,7 +41,6 @@ export function MessageHoverActions({
   speech,
 }: {
   message: ThreadMessage;
-  side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
   speakerName?: string;
   onReply: (message: ThreadMessage) => void;
@@ -89,10 +87,7 @@ export function MessageHoverActions({
     "grid h-11 w-11 place-items-center text-muted-foreground transition-colors hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7";
 
   return (
-    <MessageHoverMetadata
-      pinned={moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}
-      side={side}
-    >
+    <MessageHoverMetadata pinned={moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}>
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling the rail does not want */}
       <div
         data-testid="message-hover-actions"
@@ -106,7 +101,7 @@ export function MessageHoverActions({
               <Smile size={15} strokeWidth={1.7} />
             </PopoverTrigger>
             <PopoverContent
-              align={side === "end" ? "start" : "end"}
+              align="start"
               className="w-auto flex-row gap-0 rounded-2xl p-1.5"
               aria-label={t`Reactions`}
             >
@@ -161,7 +156,7 @@ export function MessageHoverActions({
           <DropdownMenuTrigger aria-label={t`More`} className={iconButtonClass}>
             <MoreHorizontal size={15} strokeWidth={1.7} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
+          <DropdownMenuContent align="start" className="w-auto">
             <DropdownMenuItem
               onClick={() => {
                 setMoreOpen(false);

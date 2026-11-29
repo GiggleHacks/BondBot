@@ -107,7 +107,7 @@ export function FailedSendBubble({
         attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
       }
       onLongPress={() => showActions()}
-      style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}
+      style={{ alignSelf: "flex-start", maxWidth: "90%", marginTop: 12, gap: 4 }}
     >
       <View
         style={{
@@ -152,9 +152,7 @@ export function FailedSendBubble({
           </View>
         ))}
       </View>
-      <View
-        style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}
-      >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         {!sending ? (
           <NativeSymbol
             ios="exclamationmark.circle.fill"

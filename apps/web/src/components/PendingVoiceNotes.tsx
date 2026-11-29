@@ -126,7 +126,7 @@ export function PendingVoiceNotes({ target }: { target: ArtifactTarget }) {
             ref={at === rows.length - 1 ? last : undefined}
             data-testid="pending-voice-note"
             data-phase={row.phase}
-            className="flex flex-col items-end gap-0.5"
+            className="flex flex-col items-start gap-0.5"
           >
             <div className="flex w-[260px] max-w-full select-none items-center gap-2.5 rounded-2xl bg-chat-user px-2.5 py-1.5 text-chat-user-foreground">
               <span

@@ -476,3 +476,8 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Checked before deploying: unit tests (only the two known local-only failures), the affected browser tests (five page-helper tests failed on this computer in code this release does not touch), and a big paste on a wide screen in a local copy of the app.
 - Not checked: the live app while signed in, or the Linux app itself.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0134-20261129/rollback.sh (0.13.3 app image; the database stays).
+
+## v0.13.5 / 1.18.5 (2026-11-29)
+
+- Chat: your messages now sit on the left with the bot's, told apart by their color (web and mobile).
+- Chat: a long message you sent folds to its first eight lines, with Show more (web).

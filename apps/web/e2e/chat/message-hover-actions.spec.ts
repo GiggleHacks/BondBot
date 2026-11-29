@@ -222,8 +222,8 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
       const railMid = railBox.y + railBox.height / 2;
       const frameMid = frameBox.y + frameBox.height / 2;
       return {
-        beside: railBox.x + railBox.width <= frameBox.x + 2,
-        flush: frameBox.x - (railBox.x + railBox.width) < 8,
+        beside: railBox.x >= frameBox.x + frameBox.width - 2,
+        flush: railBox.x - (frameBox.x + frameBox.width) < 8,
         centered: Math.abs(railMid - frameMid) <= 12,
         notBelow: railBox.y >= frameBox.y - 12,
       };
@@ -250,7 +250,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
       const railBox = await longRail.boundingBox();
       const frameBox = await longFrame.boundingBox();
       if (!railBox || !frameBox) return null;
-      return Math.abs(frameBox.x - (railBox.x + railBox.width));
+      return Math.abs(railBox.x - (frameBox.x + frameBox.width));
     })
     .toBeLessThan(8);
   await captureScreenshot(page, testInfo, "message-bubble-wide-desktop");

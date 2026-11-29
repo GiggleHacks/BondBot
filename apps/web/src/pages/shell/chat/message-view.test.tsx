@@ -114,16 +114,34 @@ function renderMessage(
   return { mention, onOpenBot };
 }
 
-it("keeps a received peer marker off the user's side while user replies align to the end", () => {
+it("keeps my messages on the left with the bot's", () => {
   renderView("user", [
     { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Atlas", text: "Done." },
   ]);
-  const chip = container.querySelector('[data-testid="peer-receipt-chip"]');
-  expect(chip?.textContent).toBe("Message from Atlas");
-  expect(chip?.closest(".items-end")).toBeNull();
+  expect(container.querySelector('[data-testid="peer-receipt-chip"]')?.textContent).toBe(
+    "Message from Atlas",
+  );
 
   renderView("user", [{ kind: "text", text: "Thanks." }]);
-  expect(container.querySelector(".items-end")?.textContent).toContain("Thanks.");
+  expect(container.textContent).toContain("Thanks.");
+  expect(container.querySelector(".items-end, .justify-end, .text-end")).toBeNull();
+});
+
+it("folds a long sent message until asked for the rest", () => {
+  const text = Array.from({ length: 30 }, (_, line) => `Step ${line + 1}`).join("\n");
+  renderView("user", [{ kind: "text", text }]);
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const toggle = bubble.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  expect(toggle.textContent).toBe("Show more");
+  expect(bubble.querySelector(".line-clamp-8")?.textContent).toBe(text);
+
+  act(() => toggle.click());
+  expect(toggle.textContent).toBe("Show less");
+  expect(bubble.querySelector(".line-clamp-8")).toBeNull();
+
+  renderView("user", [{ kind: "text", text: "Short one." }]);
+  const short = container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(short.querySelector("button")).toBeNull();
 });
 
 it("names a new bot inline in the reply, in its color", () => {
@@ -282,11 +300,11 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message and keeps it on the people side", () => {
+it("names someone else's message in a muted bubble", () => {
   const { bubble, row } = renderAuthored(authored);
 
   expect(container.textContent).toBe("AnaBook the table");
-  expect(row.className).toContain("justify-end");
+  expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-muted");
   expect(bubble.className).not.toContain("bg-chat-user");
 });
@@ -310,11 +328,11 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed on the right", () => {
+it("keeps my own message unnamed in its own color", () => {
   const { bubble, row } = renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
-  expect(row.className).toContain("justify-end");
+  expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-chat-user");
 });
 
