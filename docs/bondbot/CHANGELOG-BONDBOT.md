@@ -324,6 +324,15 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Settings > Bot style opens a gallery of all 20 avatars with their names, grouped by family, instead of a list of names. Mobile keeps its native menu.
 
+## Deployed to cccbox: 0.13.2 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0132-20261129 built from main 93816255d; api, web, worker and supervisor recreated. The updater image was rebuilt too (rakazo-updater:v0132-20261129), its first replacement since 0.5.1, for the shorter log fix. No schema or compose change, so not rehearsed.
+- Host VPN manager: all three files replaced in /boot/config/ and the manager restarted. 8 of 8 tunnels up before and after, every tunnel address is now a single host address, and a dummy upload and removal worked.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0132-20261129/ first (with .env, the compose files and the old VPN manager files).
+- Verified live: services healthy, API reports 1.18.2, no api, worker, web, supervisor or updater error lines, web carries 0.13.2, updater answers.
+- Not checked: the live app while signed in, a computer replacement keeping its kill switch, or a real phone.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0132-20261129/rollback.sh (0.13.1 app and updater images and VPN manager; the database stays).
+
 ## v0.13.2 / 1.18.2 (2026-11-29)
 
 - VPN: replacing a bot's computer (image update, reset, recover) no longer drops its kill switch. An uploaded file's address can no longer pull other traffic into its tunnel, files that set FwMark are refused, and a tunnel that failed to come up at boot is retried.
