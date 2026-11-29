@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Actor } from "@rakazo/contracts";
+import { BondbotUpdateJobSchema } from "@rakazo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import {
@@ -35,7 +36,11 @@ describe("bondbot-update-service", () => {
     return dir;
   }
 
-  function makeDeps(overrides: Partial<RouterDeps["env"]> = {}, role = "owner"): RouterDeps {
+  /** `firstUserId` is the server's first account, which owns updates. */
+  function makeDeps(
+    overrides: Partial<RouterDeps["env"]> = {},
+    firstUserId = "user-1",
+  ): RouterDeps {
     return {
       env: {
         adminEmails: [],
@@ -43,9 +48,10 @@ describe("bondbot-update-service", () => {
         ...overrides,
       },
       prisma: {
-        user: { findUnique: vi.fn().mockResolvedValue(null) },
-        spaceMember: { findFirst: vi.fn().mockResolvedValue({ role }) },
-        member: { findFirst: vi.fn().mockResolvedValue(null) },
+        user: {
+          findUnique: vi.fn().mockResolvedValue(null),
+          findFirst: vi.fn().mockResolvedValue({ id: firstUserId }),
+        },
       },
     } as unknown as RouterDeps;
   }
@@ -57,7 +63,7 @@ describe("bondbot-update-service", () => {
     isDeploymentOwner: false,
   };
 
-  it("detects newer GitHub versions for space owners and caches checks", async () => {
+  it("detects newer GitHub versions for the server owner and caches checks", async () => {
     const fetchMock = vi.fn(async (url: string | URL | Request) => {
       const target = String(url);
       if (target.includes("apps/web/src/lib/bondbot-version.ts")) {
@@ -101,9 +107,9 @@ describe("bondbot-update-service", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("hides update availability from non-admin members unless enabled by env", async () => {
+  it("hides update availability from other accounts unless enabled by env", async () => {
     const fetchMock = vi.fn();
-    const restrictedDeps = makeDeps({}, "member");
+    const restrictedDeps = makeDeps({}, "someone-else");
     const hidden = await getBondbotUpdateAvailability(
       restrictedDeps,
       actor,
@@ -114,7 +120,7 @@ describe("bondbot-update-service", () => {
     expect(hidden.updateAvailable).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    const openDeps = makeDeps({ bondbotAnyMemberUpdate: true }, "member");
+    const openDeps = makeDeps({ bondbotAnyMemberUpdate: true }, "someone-else");
     fetchMock.mockResolvedValue(
       new Response('export const BONDBOT_VERSION = "0.3.0";', { status: 200 }),
     );
@@ -129,7 +135,7 @@ describe("bondbot-update-service", () => {
 
   it("runs source checkout updates cleanly when no updater sidecar is configured", async () => {
     const repoDir = makeRepoCheckout();
-    const deps = makeDeps({}, "owner");
+    const deps = makeDeps();
     const run = vi.fn(async (cmd: string, args: string[]) => {
       if (cmd === "git" && args[0] === "status") {
         return { ok: true, stdout: "", output: "" };
@@ -154,6 +160,26 @@ describe("bondbot-update-service", () => {
       expect(progress.phase).toBe("succeeded");
       expect(progress.progress).toBe(100);
       expect(progress.restartRequired).toBe(true);
+    });
+  });
+
+  it("keeps a failed build's long output within the progress shape", async () => {
+    const repoDir = makeRepoCheckout();
+    const deps = makeDeps();
+    const run = vi.fn(async (cmd: string, args: string[]) => {
+      if (cmd === "pnpm" && args[0] === "build") {
+        return { ok: false, stdout: "", output: "error TS2339\n".repeat(800) };
+      }
+      return { ok: true, stdout: "", output: "" };
+    });
+
+    await applyBondbotUpdate(deps, actor, { expectedVersion: "0.4.0" }, { run, startDir: repoDir });
+
+    await vi.waitFor(async () => {
+      const progress = await getBondbotUpdateProgress(deps, actor, { startDir: repoDir });
+      expect(progress.phase).toBe("failed");
+      expect(progress.error).toBe("Workspace build failed.");
+      expect(BondbotUpdateJobSchema.safeParse(progress).success).toBe(true);
     });
   });
 });

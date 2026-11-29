@@ -20,8 +20,31 @@ import {
   parseBondbotVersionFile,
 } from "@rakazo/core";
 
+export class BondbotUpdateBusyError extends ClientError {
+  constructor(message = "Another update is already in progress.") {
+    super("CONFLICT", message, "BONDBOT_UPDATE_BUSY");
+    this.name = "BondbotUpdateBusyError";
+  }
+}
+
+/** A failed step: a short message to show, and the end of its output for the log. */
+class SourceUpdateFailure extends Error {
+  readonly logTail: string | null;
+  constructor(message: string, output: string) {
+    super(message);
+    this.name = "SourceUpdateFailure";
+    this.logTail = outputTail(output);
+  }
+}
+
+/** The end of a command's output, short enough for the job's logTail. */
+export function outputTail(output: string): string | null {
+  const trimmed = output.trim();
+  return trimmed.length > 3500 ? trimmed.slice(-3500) : trimmed || null;
+}
+
 export class BondbotUpdateForbiddenError extends ClientError {
-  constructor(message = "Only workspace owners or admins can update BondBot.") {
+  constructor(message = "Only this server's owner can update BondBot.") {
     super("FORBIDDEN", message, "BONDBOT_UPDATE_FORBIDDEN");
     this.name = "BondbotUpdateForbiddenError";
   }
@@ -119,40 +142,20 @@ export function resetBondbotUpdateStateForTests() {
   };
 }
 
-function hasOwnerOrAdminRole(role: string | null | undefined): boolean {
-  if (!role) return false;
-  return role
-    .split(",")
-    .map((part) => part.trim().toLowerCase())
-    .some((part) => part === "owner" || part === "admin");
-}
-
+/**
+ * Updating rebuilds and restarts the server for everyone, so it is the server's: an admin
+ * (RAKAZO_ADMIN_EMAILS), or the first account made on it. Owning a Space is not enough, since
+ * every member owns the Spaces they create.
+ */
 export async function canManageBondbotUpdate(deps: RouterDeps, actor: Actor): Promise<boolean> {
   if (deps.env?.bondbotAnyMemberUpdate === true) return true;
   if (actor.isDeploymentOwner === true) return true;
   if (await isAdmin(deps, actor.userId)) return true;
-
-  try {
-    if (typeof deps.prisma?.spaceMember?.findFirst === "function") {
-      const spaceMembership = await deps.prisma.spaceMember.findFirst({
-        where: { spaceId: actor.spaceId, userId: actor.userId },
-        select: { role: true },
-      });
-      if (hasOwnerOrAdminRole(spaceMembership?.role)) return true;
-    }
-    if (typeof deps.prisma?.member?.findFirst === "function") {
-      const orgMemberships = await deps.prisma.member.findFirst({
-        where: { userId: actor.userId },
-        select: { role: true },
-      });
-      if (hasOwnerOrAdminRole(orgMemberships?.role)) return true;
-    }
-  } catch (error) {
-    getLogger().warn("failed checking workspace role for BondBot updates", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-  return false;
+  const first = await deps.prisma.user.findFirst({
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  return first?.id === actor.userId;
 }
 
 export async function findSourceRepoRoot(startDir = process.cwd()): Promise<string | null> {
@@ -397,7 +400,7 @@ export async function applyBondbotUpdate(
   options?: { fetch?: typeof fetch; run?: BondbotCommandRunner; startDir?: string },
 ): Promise<BondbotUpdateJob> {
   if (!(await canManageBondbotUpdate(deps, actor))) {
-    throw new BondbotUpdateForbiddenError("Only workspace owners or admins can update BondBot.");
+    throw new BondbotUpdateForbiddenError("Only this server's owner can update BondBot.");
   }
 
   const repoRoot = await findSourceRepoRoot(options?.startDir);
@@ -455,9 +458,7 @@ export async function getBondbotUpdateProgress(
   options?: { fetch?: typeof fetch; startDir?: string },
 ): Promise<BondbotUpdateJob> {
   if (!(await canManageBondbotUpdate(deps, actor))) {
-    throw new BondbotUpdateForbiddenError(
-      "Only workspace owners or admins can inspect update progress.",
-    );
+    throw new BondbotUpdateForbiddenError("Only this server's owner can see update progress.");
   }
   const repoRoot = await findSourceRepoRoot(options?.startDir);
   const mode = await resolveUpdateMode(deps, repoRoot);
@@ -494,6 +495,7 @@ async function proxyUpdaterSidecar(
     });
     if (!res.ok) {
       const text = (await bestEffort("read updater error body", res.text())) ?? "";
+      if (res.status === 409) throw new BondbotUpdateBusyError();
       throw new Error(text || `Updater sidecar returned ${res.status}.`);
     }
     return (await res.json()) as BondbotUpdateJob;
@@ -514,7 +516,8 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       cwd: repoRoot,
       timeoutMs: 15_000,
     });
-    if (!status.ok) throw new Error(status.output || "Could not inspect git working tree.");
+    if (!status.ok)
+      throw new SourceUpdateFailure("Could not inspect git working tree.", status.output);
     if (status.stdout.trim().length > 0) {
       throw new Error(
         "Local git working tree has uncommitted changes. Commit or stash them first.",
@@ -531,7 +534,8 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       cwd: repoRoot,
       timeoutMs: 120_000,
     });
-    if (!pull.ok) throw new Error(pull.output || "Could not fast-forward pull from GitHub.");
+    if (!pull.ok)
+      throw new SourceUpdateFailure("Could not fast-forward pull from GitHub.", pull.output);
 
     const rev = await run("git", ["rev-parse", "--short=10", "HEAD"], {
       cwd: repoRoot,
@@ -549,7 +553,7 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       cwd: repoRoot,
       timeoutMs: 300_000,
     });
-    if (!install.ok) throw new Error(install.output || "pnpm install failed.");
+    if (!install.ok) throw new SourceUpdateFailure("pnpm install failed.", install.output);
 
     sourceJob = {
       ...sourceJob,
@@ -560,7 +564,7 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       cwd: repoRoot,
       timeoutMs: 600_000,
     });
-    if (!build.ok) throw new Error(build.output || "Workspace build failed.");
+    if (!build.ok) throw new SourceUpdateFailure("Workspace build failed.", build.output);
 
     await bestEffort(
       "run optional source migration",
@@ -578,7 +582,7 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       message: "Updated local checkout! Restart the server process and reload.",
       restartRequired: true,
       finishedAt: new Date().toISOString(),
-      logTail: build.output || null,
+      logTail: outputTail(build.output),
     };
   } catch (error) {
     sourceJob = {
@@ -586,7 +590,8 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       running: false,
       phase: "failed",
       message: "Local update failed.",
-      error: error instanceof Error ? error.message : String(error),
+      error: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
+      logTail: error instanceof SourceUpdateFailure ? error.logTail : sourceJob.logTail,
       finishedAt: new Date().toISOString(),
     };
   }

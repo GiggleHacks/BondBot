@@ -279,7 +279,7 @@ export function mountBondbotRoutes(
           progress: 100,
           message: targetUiVersion ? `Updated to BondBot v${targetUiVersion}.` : "Update complete.",
           finishedAt: new Date().toISOString(),
-          logTail: upResult.output || null,
+          logTail: outputTail(upResult.output),
         };
         const durationSeconds = Math.max(
           1,
@@ -383,9 +383,14 @@ class UpdateFailure extends Error {
   constructor(message: string, output: string) {
     super(message);
     this.name = "UpdateFailure";
-    const trimmed = output.trim();
-    this.logTail = trimmed.length > 3500 ? trimmed.slice(-3500) : trimmed || null;
+    this.logTail = outputTail(output);
   }
+}
+
+/** The end of a command's output, short enough for the job's logTail (4,000 at most). */
+function outputTail(output: string): string | null {
+  const trimmed = output.trim();
+  return trimmed.length > 3500 ? trimmed.slice(-3500) : trimmed || null;
 }
 
 async function pathExists(target: string): Promise<boolean> {
