@@ -495,3 +495,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Merged upstream Rakazo main (43 commits, up to a4bd5113e). BondBot names, PIN sign-in, Stop all and the chat layout are kept.
 - New from upstream, among others: a page can be installed as its own app from the browser or the desktop app, a page can ask its bot and show the answer, cards for connecting apps continue the chat once connected, gallery photos can be enlarged and stepped through, a bot's Team Computer desktop closes after 30 idle minutes, clearer messages for content filters and image limits, Stop now reaches a quiet turn through a database signal instead of a once-a-second check, and lower API and worker memory use. Five migrations, all additive (one index drop is deferred to the next deploy).
 - Stop all: chats are now stopped one database transaction at a time, so stopping many busy chats at once no longer holds every database connection and slows the rest of the app. Open screens get one refresh signal instead of one per chat.
+
+## Deployed to cccbox: 0.14.0 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0140-20261129 built on cccbox itself from main fe9c458f2 (pushed first to the release-0.14.0 branch), because uploads from the build computer to cccbox ran at about 25 KB/s. api, web, worker and supervisor recreated. No compose, updater or VPN manager change.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0140-20261129/ first (with .env and the compose files).
+- Rehearsed on a copy of that dump in a throwaway Postgres with no internet: the four new migrations applied (the deferred index drop waits for the next deploy), and the new API booted on it with health 1.19.0 and no error lines.
+- Verified live: services healthy, API reports 1.19.0, the four migrations recorded, no api, worker, web or supervisor error lines, web serves 0.14.0, 9 of 9 VPN tunnels up.
+- Checked before deploying: full typecheck, repo checks, unit tests (only the known local-only compose smoke failure), the Stop all Postgres suite, and 40 browser tests for sign-in, Stop all, Multiview, chat, composer and billing. Not checked: the live app while signed in.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0140-20261129/rollback.sh (0.13.5 app image; the additive migrations stay).
