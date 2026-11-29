@@ -289,3 +289,17 @@ html[data-font="mono"] {
 html[data-font] body {
   font-family: var(--font-sans);
 }
+
+/* Larger text, chosen in Settings: the small and body sizes go up a step, headings stay. */
+html[data-text-size="large"] {
+  --text-caption: 12px;
+  --text-caption--line-height: 17px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+}

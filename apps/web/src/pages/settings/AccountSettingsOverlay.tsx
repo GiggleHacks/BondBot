@@ -51,7 +51,6 @@ import { keepTimezone } from "../../lib/locale/kept-timezone";
 import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
-import { modelGlowPreference } from "../../lib/model-glow-pref";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
@@ -70,6 +69,7 @@ import type { ChatPalette } from "../../lib/preferences/chat-style-prefs";
 import {
   appFontPreference,
   chatPalettePreference,
+  textSizePreference,
   typingEffectPreference,
 } from "../../lib/preferences/chat-style-prefs";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
@@ -80,7 +80,12 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
 import { reasoningPreference } from "../../lib/reasoning-preference";
 import { AppIconPicker } from "./AppIconPicker";
-import { AppearancePicker, AppFontPicker, ChatPalettePicker } from "./appearance-pickers";
+import {
+  AppearancePicker,
+  AppFontPicker,
+  ChatPalettePicker,
+  TextSizePicker,
+} from "./appearance-pickers";
 import { ChatStylePreview } from "./ChatStylePreview";
 import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
 
@@ -159,6 +164,7 @@ export function GeneralSettingsPanels({
   const sidebarDensity = botsSidebarDensityPreference.use();
   const chatPalette = chatPalettePreference.use();
   const typingEffect = typingEffectPreference.use();
+  const textSize = textSizePreference.use();
   const appFont = appFontPreference.use();
   // A colour hovered or focused in the picker, shown in the sample only until it is left or chosen.
   const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
@@ -169,7 +175,6 @@ export function GeneralSettingsPanels({
   const showToolActivity = toolActivityPreference.use();
   const showToolActivityId = useId();
   const showReasoning = reasoningPreference.use();
-  const modelGlow = modelGlowPreference.use();
   const showReasoningId = useId();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
@@ -359,6 +364,12 @@ export function GeneralSettingsPanels({
           label={<Trans>Font</Trans>}
           control={
             <AppFontPicker value={appFont} onChange={(next) => appFontPreference.set(next)} />
+          }
+        />
+        <SettingsRow
+          label={<Trans>Text size</Trans>}
+          control={
+            <TextSizePicker value={textSize} onChange={(next) => textSizePreference.set(next)} />
           }
         />
         <SettingsRow
@@ -568,21 +579,6 @@ export function GeneralSettingsPanels({
               data-testid="reasoning-toggle"
               checked={showReasoning}
               onCheckedChange={(checked) => reasoningPreference.set(checked)}
-            />
-          }
-        />
-        <SettingsRow
-          label={
-            <Label htmlFor="model-glow-toggle" className="text-body font-normal text-foreground">
-              Model colour around the chat
-            </Label>
-          }
-          control={
-            <Switch
-              id="model-glow-toggle"
-              data-testid="model-glow-toggle"
-              checked={modelGlow}
-              onCheckedChange={(checked) => modelGlowPreference.set(checked)}
             />
           }
         />

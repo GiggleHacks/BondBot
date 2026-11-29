@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { OptionSelect, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
-import type { AppFont, ChatPalette } from "../../lib/preferences/chat-style-prefs";
-import { APP_FONTS, CHAT_PALETTES } from "../../lib/preferences/chat-style-prefs";
+import type { AppFont, ChatPalette, TextSize } from "../../lib/preferences/chat-style-prefs";
+import { APP_FONTS, CHAT_PALETTES, TEXT_SIZES } from "../../lib/preferences/chat-style-prefs";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 
 export function AppearancePicker({
@@ -16,6 +16,7 @@ export function AppearancePicker({
     { value: "system", label: t`System` },
     { value: "light", label: t`Light` },
     { value: "dark", label: t`Dark` },
+    { value: "dark-gray", label: "Dark gray" },
     { value: "dark-blue", label: "Dark blue" },
     { value: "dark-purple", label: "Dark purple" },
   ];
@@ -110,5 +111,26 @@ export function ChatPalettePicker({
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  );
+}
+
+export function TextSizePicker({
+  value,
+  onChange,
+}: {
+  value: TextSize;
+  onChange: (size: TextSize) => void;
+}) {
+  const { t } = useLingui();
+  const labels: Record<TextSize, string> = { default: t`Default`, large: t`Large` };
+  return (
+    <OptionSelect
+      className="w-56 max-w-full"
+      data-testid="text-size-select"
+      aria-label={t`Text size`}
+      options={TEXT_SIZES.map((size) => ({ value: size, label: labels[size] }))}
+      value={value}
+      onValueChange={onChange}
+    />
   );
 }
