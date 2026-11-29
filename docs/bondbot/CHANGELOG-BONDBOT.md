@@ -324,6 +324,15 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Settings > Bot style opens a gallery of all 20 avatars with their names, grouped by family, instead of a list of names. Mobile keeps its native menu.
 
+## v0.13.2 / 1.18.2 (2026-11-29)
+
+- VPN: replacing a bot's computer (image update, reset, recover) no longer drops its kill switch. An uploaded file's address can no longer pull other traffic into its tunnel, files that set FwMark are refused, and a tunnel that failed to come up at boot is retried.
+- Updates: only the server's first account (or an admin) can update BondBot. A long build or compose log no longer breaks the progress view, and an update found after a manual check now shows without a reload.
+- Voice notes: deleting one mid-upload removes it from the server too (twenty leftovers blocked new notes for a week), a failed note no longer keeps large copies on disk, a discarded recording can no longer come back and send, and play works again after an error. Notes play as soon as they download.
+- Multiview: smoother typing and divider dragging, a lighter control glow, and the chat behind Multiview is no longer marked read unseen. Status marks use the theme colours, so they read in light mode.
+- Long chats stream and scroll more smoothly (typing effect steps half as often; a costly chat colour rule removed). The sign-in backdrop draws less, and hidden tabs stop polling server stats.
+- Mobile says BondBot instead of Rakazo.
+
 ## Deployed to cccbox: 0.13.1 (2026-11-29, by hand)
 
 - Image rakazo-voice:v0131-20261129 built from main 186c0b251. api, web, worker and supervisor recreated. No schema, compose or VPN manager change, so not rehearsed.
