@@ -481,3 +481,11 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Chat: your messages now sit on the left with the bot's, told apart by their color (web and mobile).
 - Chat: a long message you sent folds to its first eight lines, with Show more (web).
+
+## Deployed to cccbox: 0.13.5 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0135-20261129 built from main 32ab05a6f; api, web, worker and supervisor recreated. No schema, compose, updater or VPN manager change, so not rehearsed.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0135-20261129/ first (with .env and the compose files).
+- Verified live: services healthy, API reports 1.18.5, no api, worker, web or supervisor error lines, web carries 0.13.5 and the folding, 9 of 9 VPN tunnels up.
+- Checked before deploying: full typecheck, web and mobile unit tests, chat browser tests, and folding with find in a local copy of the app. Not checked: the live app while signed in, or a real phone.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0135-20261129/rollback.sh (0.13.4 app image; the database stays).
