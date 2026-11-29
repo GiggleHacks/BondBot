@@ -320,6 +320,10 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Not checked while signed in: the new view on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v090-20261128/rollback.sh (0.8.0 app image and compose file; the database stays).
 
+## v0.13.1 / 1.18.1 (2026-11-29)
+
+- Settings > Bot style opens a gallery of all 20 avatars with their names, grouped by family, instead of a list of names. Mobile keeps its native menu.
+
 ## v0.13.0 / 1.18.0 (2026-11-29)
 
 - Any bot can wear any of 20 avatar styles: Original, BondBot and eighteen pixel sets (aliens, evil robots, ghosts including Glitch and Daemon, and constructs) that blink, think and work like the logo. Avatar Studio shows them as a grid; the account's default bot style is now a dropdown (a native menu on mobile).
