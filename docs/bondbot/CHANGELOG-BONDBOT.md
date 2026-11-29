@@ -320,6 +320,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Not checked while signed in: the new view on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v090-20261128/rollback.sh (0.8.0 app image and compose file; the database stays).
 
+## v0.13.0 / 1.18.0 (2026-11-29)
+
+- Any bot can wear any of 14 avatar styles: Original, BondBot and twelve pixel sets (aliens, evil robots, ghosts) that blink, think and work like the logo. Avatar Studio shows them as a grid; the account's default bot style is now a dropdown (a native menu on mobile).
+- Multiview tiles have the model and effort picker beside Send, and the sidebar highlights every bot shown in a tile.
+- Chat colours are now Off, Steel, Cobalt, Glacier, Carbon and Mint. The purple and orange palettes are gone, and anyone who had one gets Steel.
+- Resizing the window is smoother: Multiview's four-tile layout no longer restyles the whole app at one width.
+- Also the first release to carry the earlier main CI fixes to the server: voice note, ffmpeg and reasoning settings pass through Compose, no model switch note in an empty chat, a send that fails for lack of a model can open Models, and the host VPN manager is now three files.
+
 ## v0.12.0 / 1.17.0 (2026-11-29)
 
 - Appearance has Dark gray: soft gray surfaces (chat #111111, sidebar #0E0E0E, bubbles and cards #1F1F1F) instead of near-black, with the plain dark text and accents. Also on mobile and in the command palette.
