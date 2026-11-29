@@ -57,10 +57,14 @@
     if (el.nextElementSibling !== footer) footer.before(el);
   }
   function tick() {
+    // Nobody sees a hidden tab's meters, so it does not ask the server.
+    if (document.visibilityState === "hidden") return;
     place();
     if (!el.isConnected) return;
     var sent = performance.now();
-    fetch("/host-stats", { cache: "no-store", signal: AbortSignal.timeout(5000) })
+    // Older iOS has no AbortSignal.timeout; the request then simply has no time limit.
+    var signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(5000) : undefined;
+    fetch("/host-stats", { cache: "no-store", signal: signal })
       .then((r) => {
         connection(r.ok ? Math.round(performance.now() - sent) : null);
         return r.ok ? r.json() : null;
@@ -85,27 +89,14 @@
       })
       .catch(() => connection(null));
   }
-  function calmThinking() {
-    var buttons = document.querySelectorAll('button[aria-expanded="true"]');
-    for (let i = 0; i < buttons.length; i++) {
-      const label = buttons[i].textContent || "";
-      if (label.indexOf("Thinking") === -1) continue;
-      const box = buttons[i].nextElementSibling;
-      if (!box || box.tagName !== "DIV") continue;
-      box.style.height = "8.5rem";
-      box.style.maxHeight = "8.5rem";
-      box.style.overflowY = "auto";
-      box.style.overflowAnchor = "none";
-    }
-  }
   function boot() {
     var old = document.getElementById("bb-host-stats-style");
     if (old) old.remove();
     document.head.appendChild(style);
     tick();
-    calmThinking();
     setInterval(tick, 3000);
-    setInterval(calmThinking, 400);
+    // A tab coming back updates at once instead of waiting for the next tick.
+    document.addEventListener("visibilitychange", tick);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
