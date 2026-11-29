@@ -439,6 +439,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         { botId: "missing-bot", clientNonce: "nope", routineIds: ["missing-routine"] },
       ],
       ["threads/stop", { botId: "missing-bot" }],
+      ["threads/stopAll"],
       ["threads/stopHelper", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/retry", { botId: "missing-bot", runId: "missing-run" }],
       ["threads/clear", { botId: "missing-bot" }],
