@@ -1,21 +1,15 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { createStoredPreference } from "./stored-preference";
 
-export const CHAT_PALETTES = [
-  "off",
-  "quiet",
-  "sleek",
-  "mint",
-  "midnight",
-  "belge",
-  "monokai",
-] as const;
+export const CHAT_PALETTES = ["off", "steel", "cobalt", "glacier", "carbon", "mint"] as const;
 
 export type ChatPalette = (typeof CHAT_PALETTES)[number];
 
-/** The earlier on/off switch saved "on" for what is now the quiet palette. */
+/** Palettes that were retired, and the earlier on/off switch's "on": all now read as Steel. */
+const RETIRED_PALETTES = ["on", "quiet", "sleek", "midnight", "belge", "monokai"];
+
 export function parseChatPalette(raw: string | null): ChatPalette {
-  if (raw === "on") return "quiet";
+  if (raw !== null && RETIRED_PALETTES.includes(raw)) return "steel";
   return CHAT_PALETTES.includes(raw as ChatPalette) ? (raw as ChatPalette) : "off";
 }
 

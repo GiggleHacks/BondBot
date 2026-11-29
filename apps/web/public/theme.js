@@ -29,9 +29,10 @@
   // Optional chat colours and typeface, chosen in Settings on this device.
   try {
     const chatColors = localStorage.getItem("bondbot.chatColors");
-    // The earlier on/off switch saved "on" for what is now the quiet palette.
-    if (chatColors === "on") root.dataset.chatColors = "quiet";
-    else if (["quiet", "sleek", "mint", "midnight", "belge", "monokai"].includes(chatColors))
+    // Retired palettes, and the earlier on/off switch's "on", all now read as Steel.
+    if (["on", "quiet", "sleek", "midnight", "belge", "monokai"].includes(chatColors))
+      root.dataset.chatColors = "steel";
+    else if (["steel", "cobalt", "glacier", "carbon", "mint"].includes(chatColors))
       root.dataset.chatColors = chatColors;
     // The earlier terminal font switch became the mono choice.
     if (localStorage.getItem("bondbot.terminalFont") === "on") {

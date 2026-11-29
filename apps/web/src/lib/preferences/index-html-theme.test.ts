@@ -46,7 +46,7 @@ describe("index.html theme bootstrap", () => {
     expect(root.dataset.os).toBe(os);
   });
 
-  it.each(["on", "quiet", "sleek", "midnight", "neon", null])(
+  it.each(["on", "monokai", "steel", "mint", "neon", null])(
     "paints a saved chat palette (%s) the way the preference reads it",
     (saved) => {
       const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };

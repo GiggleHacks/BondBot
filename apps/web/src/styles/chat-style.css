@@ -1,58 +1,78 @@
 /* Optional looks, chosen in Settings > General: colour in the chat, and the app's typeface.
-   Quiet keeps the colours muted and close to the text; the other palettes are vivid terminal
-   themes. Each only colours parts of the chat, never its surfaces. */
+   Each palette only colours parts of the chat, never its surfaces. */
 /* Scoped to any element with the attribute, not only <html>: the Settings preview and its swatches
    carry their own palette, and the page's palette never reaches them unless they set one. */
-[data-chat-colors="quiet"] {
-  --cc-think: oklch(0.5 0.06 295);
-  --cc-shell: oklch(0.5 0.05 75);
-  --cc-web: oklch(0.5 0.06 250);
-  --cc-computer: oklch(0.5 0.06 350);
-  --cc-files: oklch(0.5 0.05 165);
-  --cc-memory: oklch(0.5 0.06 30);
-  --cc-other: oklch(0.5 0.04 220);
-  --cc-heading: oklch(0.42 0.05 250);
-  --cc-strong: oklch(0.42 0.05 60);
-  --cc-em: oklch(0.45 0.05 320);
-  --cc-code: oklch(0.46 0.05 165);
-  --cc-number: oklch(0.45 0.06 270);
-  --cc-link: var(--cc-web);
+/* Each palette names its source colours (--ccs-*); the theme decides how they are used. */
+
+/* Slate blue and silver: the balanced default. */
+[data-chat-colors="steel"] {
+  --ccs-think: #94a3b8;
+  --ccs-shell: #7dd3fc;
+  --ccs-web: #60a5fa;
+  --ccs-computer: #93c5fd;
+  --ccs-files: #5eead4;
+  --ccs-memory: #a5c8e4;
+  --ccs-other: #7b8aa0;
+  --ccs-heading: #cbd5e1;
+  --ccs-strong: #93c5fd;
+  --ccs-em: #bae6fd;
+  --ccs-code: #7dd3fc;
+  --ccs-number: #38bdf8;
+  --ccs-link: #60a5fa;
 }
 
-:is([data-theme="dark"], [data-theme="dark"] *)[data-chat-colors="quiet"] {
-  --cc-think: oklch(0.72 0.05 300);
-  --cc-shell: oklch(0.74 0.045 80);
-  --cc-web: oklch(0.72 0.05 240);
-  --cc-computer: oklch(0.72 0.05 350);
-  --cc-files: oklch(0.74 0.045 165);
-  --cc-memory: oklch(0.72 0.05 35);
-  --cc-other: oklch(0.72 0.035 215);
-  --cc-heading: oklch(0.86 0.035 235);
-  --cc-strong: oklch(0.88 0.035 75);
-  --cc-em: oklch(0.82 0.04 320);
-  --cc-code: oklch(0.8 0.045 160);
-  --cc-number: oklch(0.8 0.05 270);
+/* Deep, saturated blue. */
+[data-chat-colors="cobalt"] {
+  --ccs-think: #7b9bd1;
+  --ccs-shell: #38bdf8;
+  --ccs-web: #3b82f6;
+  --ccs-computer: #60a5fa;
+  --ccs-files: #22d3ee;
+  --ccs-memory: #7dd3fc;
+  --ccs-other: #6b80a8;
+  --ccs-heading: #60a5fa;
+  --ccs-strong: #3b9bff;
+  --ccs-em: #bfdbfe;
+  --ccs-code: #22d3ee;
+  --ccs-number: #38bdf8;
+  --ccs-link: #60a5fa;
 }
 
-/* The vivid palettes name their source colours (--ccs-*); the theme decides how they are used. */
-/* Silver with green, and purple only for numbers and italics. */
-[data-chat-colors="sleek"] {
-  --ccs-think: #a9b1bd;
-  --ccs-shell: #8fe3b0;
-  --ccs-web: #b8c4d6;
-  --ccs-computer: #c4b5fd;
-  --ccs-files: #86efac;
-  --ccs-memory: #d1d5db;
-  --ccs-other: #8b93a1;
-  --ccs-heading: #e4e8ee;
-  --ccs-strong: #a7f3d0;
-  --ccs-em: #c4b5fd;
-  --ccs-code: #86efac;
-  --ccs-number: #b4a0f8;
-  --ccs-link: #c7d2fe;
+/* Icy cyan and white. */
+[data-chat-colors="glacier"] {
+  --ccs-think: #a5b8c8;
+  --ccs-shell: #a5f3fc;
+  --ccs-web: #67e8f9;
+  --ccs-computer: #bae6fd;
+  --ccs-files: #99f6e4;
+  --ccs-memory: #cffafe;
+  --ccs-other: #8496a6;
+  --ccs-heading: #e0f2fe;
+  --ccs-strong: #67e8f9;
+  --ccs-em: #cffafe;
+  --ccs-code: #a5f3fc;
+  --ccs-number: #22d3ee;
+  --ccs-link: #67e8f9;
 }
 
-/* Silver and green, no purple. */
+/* Graphite with one electric blue. */
+[data-chat-colors="carbon"] {
+  --ccs-think: #8b9099;
+  --ccs-shell: #a3a9b2;
+  --ccs-web: #3b9eff;
+  --ccs-computer: #b8bdc6;
+  --ccs-files: #9ca3ad;
+  --ccs-memory: #c9cdd3;
+  --ccs-other: #6b7079;
+  --ccs-heading: #e5e7eb;
+  --ccs-strong: #3b9eff;
+  --ccs-em: #d1d5db;
+  --ccs-code: #b8c4d6;
+  --ccs-number: #3b9eff;
+  --ccs-link: #3b9eff;
+}
+
+/* Silver and green. */
 [data-chat-colors="mint"] {
   --ccs-think: #9ca3af;
   --ccs-shell: #6ee7b7;
@@ -69,62 +89,8 @@
   --ccs-link: #99f6e4;
 }
 
-[data-chat-colors="midnight"] {
-  --ccs-think: #c088e0;
-  --ccs-shell: #fefc7f;
-  --ccs-web: #349bf0;
-  --ccs-computer: #e87878;
-  --ccs-files: #00ff92;
-  --ccs-memory: #00cadb;
-  --ccs-other: #798aa7;
-  --ccs-heading: #00eeff;
-  --ccs-strong: #fefc7f;
-  --ccs-em: #d97bff;
-  --ccs-code: #95ffbb;
-  --ccs-number: #ff6e6e;
-  --ccs-link: #2e9cfb;
-}
-
-[data-chat-colors="belge"] {
-  --ccs-think: #deb887;
-  --ccs-shell: #fd971f;
-  --ccs-web: #6495ed;
-  --ccs-computer: #ef6769;
-  --ccs-files: #a6e22e;
-  --ccs-memory: #87ceeb;
-  --ccs-other: #b0c4de;
-  --ccs-heading: #87ceeb;
-  --ccs-strong: #fd971f;
-  --ccs-em: #deb887;
-  --ccs-code: #b6e354;
-  --ccs-number: #fc7ca5;
-  --ccs-link: #6495ed;
-}
-
-[data-chat-colors="monokai"] {
-  --ccs-think: #9d65ff;
-  --ccs-shell: #fa8419;
-  --ccs-web: #58d1eb;
-  --ccs-computer: #f4005f;
-  --ccs-files: #98e024;
-  --ccs-memory: #e0d561;
-  --ccs-other: #c4c5b5;
-  --ccs-heading: #58d1eb;
-  --ccs-strong: #e0d561;
-  --ccs-em: #f4005f;
-  --ccs-code: #98e024;
-  --ccs-number: #9d65ff;
-  --ccs-link: #58d1eb;
-}
-
 /* Dark themes use the colours as they are; light keeps their hue but darkens them to read on white. */
-:is(
-  [data-chat-colors="sleek"],
-  [data-chat-colors="mint"],
-  [data-chat-colors="midnight"],
-  [data-chat-colors="belge"],
-  [data-chat-colors="monokai"]
-) {
+[data-chat-colors]:not([data-chat-colors="off"]) {
   --cc-think: var(--ccs-think);
   --cc-shell: var(--ccs-shell);
   --cc-web: var(--ccs-web);
@@ -140,13 +106,7 @@
   --cc-link: var(--ccs-link);
 }
 
-:is([data-theme="light"], [data-theme="light"] *):is(
-  [data-chat-colors="sleek"],
-  [data-chat-colors="mint"],
-  [data-chat-colors="midnight"],
-  [data-chat-colors="belge"],
-  [data-chat-colors="monokai"]
-) {
+:is([data-theme="light"], [data-theme="light"] *)[data-chat-colors]:not([data-chat-colors="off"]) {
   --cc-think: oklch(from var(--ccs-think) min(l, 0.5) c h);
   --cc-shell: oklch(from var(--ccs-shell) min(l, 0.5) c h);
   --cc-web: oklch(from var(--ccs-web) min(l, 0.5) c h);
@@ -224,8 +184,9 @@
     --cc-kind: var(--cc-other);
   }
 
+  /* The running step's pulsing icon takes its colour too, so no orange sits among the blues. */
   [data-tool-kind] > :last-child,
-  [data-tool-kind]:not([data-tool-current]) > :first-child {
+  [data-tool-kind] > :first-child {
     color: var(--cc-kind);
   }
 
