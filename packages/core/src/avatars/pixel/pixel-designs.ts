@@ -1,6 +1,7 @@
 import type { PixelBotAvatarSet } from "@rakazo/contracts";
 import { glyph, lattice, monolith, sentinel } from "./pixel-aliens.js";
 import type { PixelAvatarDesign } from "./pixel-avatar.js";
+import { cortex, daemon, glitch, oracle, orrery, prism } from "./pixel-constructs.js";
 import { echo, sheet, wisp, wraith } from "./pixel-ghosts.js";
 import { hex, mandible, reaper, warden } from "./pixel-robots.js";
 
@@ -18,4 +19,10 @@ export const PIXEL_AVATAR_DESIGNS: Readonly<Record<PixelBotAvatarSet, PixelAvata
   wisp,
   wraith,
   echo,
+  prism,
+  oracle,
+  cortex,
+  orrery,
+  glitch,
+  daemon,
 };

@@ -9,6 +9,7 @@ export function useBotAvatarSetChoices(): { key: string; label: string }[] {
     aliens: t`Aliens`,
     robots: t`Evil robots`,
     ghosts: t`Ghosts`,
+    constructs: t`Constructs`,
   };
   return BOT_AVATAR_SET_LIST.map((set) => ({
     key: set.id,

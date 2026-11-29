@@ -14,6 +14,12 @@ export const PIXEL_BOT_AVATAR_SETS = [
   "wisp",
   "wraith",
   "echo",
+  "prism",
+  "oracle",
+  "cortex",
+  "orrery",
+  "glitch",
+  "daemon",
 ] as const;
 export type PixelBotAvatarSet = (typeof PIXEL_BOT_AVATAR_SETS)[number];
 
@@ -22,7 +28,7 @@ export const BotAvatarSetSchema = z.enum(["organic", "rakazo", ...PIXEL_BOT_AVAT
 export type BotAvatarSet = z.infer<typeof BotAvatarSetSchema>;
 export const DEFAULT_NEW_BOT_AVATAR_SET: BotAvatarSet = "organic";
 
-export type BotAvatarFamily = "classic" | "aliens" | "robots" | "ghosts";
+export type BotAvatarFamily = "classic" | "aliens" | "robots" | "ghosts" | "constructs";
 
 /** Every set a picker offers, grouped as pickers show them. Names are the sets' own names. */
 export const BOT_AVATAR_SET_LIST: readonly {
@@ -44,6 +50,12 @@ export const BOT_AVATAR_SET_LIST: readonly {
   { id: "wisp", name: "Wisp", family: "ghosts" },
   { id: "wraith", name: "Wraith", family: "ghosts" },
   { id: "echo", name: "Echo", family: "ghosts" },
+  { id: "glitch", name: "Glitch", family: "ghosts" },
+  { id: "daemon", name: "Daemon", family: "ghosts" },
+  { id: "prism", name: "Prism", family: "constructs" },
+  { id: "oracle", name: "Oracle", family: "constructs" },
+  { id: "cortex", name: "Cortex", family: "constructs" },
+  { id: "orrery", name: "Orrery", family: "constructs" },
 ];
 
 export const BOT_AVATAR_FAMILIES: readonly BotAvatarFamily[] = [
@@ -51,6 +63,7 @@ export const BOT_AVATAR_FAMILIES: readonly BotAvatarFamily[] = [
   "aliens",
   "robots",
   "ghosts",
+  "constructs",
 ];
 
 export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {

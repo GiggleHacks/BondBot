@@ -5,7 +5,13 @@ import { BotAvatar } from "@rakazo/ui-web";
 
 export function useBotAvatarFamilyLabels(): Record<BotAvatarFamily, string> {
   const { t } = useLingui();
-  return { classic: t`Classic`, aliens: t`Aliens`, robots: t`Evil robots`, ghosts: t`Ghosts` };
+  return {
+    classic: t`Classic`,
+    aliens: t`Aliens`,
+    robots: t`Evil robots`,
+    ghosts: t`Ghosts`,
+    constructs: t`Constructs`,
+  };
 }
 
 /** Every set's name as a list option, with its family where the name alone could be anything. */
