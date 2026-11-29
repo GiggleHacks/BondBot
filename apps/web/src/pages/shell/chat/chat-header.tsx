@@ -208,7 +208,7 @@ export function ChatHeader({
               aria-label={screenDocked ? t`Hide screen` : t`Show screen`}
               aria-pressed={screenDocked}
               onClick={onToggleScreenDock}
-              className={`app-no-drag ${screenDocked ? "text-emerald-300 ring-1 ring-emerald-400/60" : ""}`}
+              className={`app-no-drag ${screenDocked ? "text-success ring-1 ring-success/60" : ""}`}
             >
               <Monitor strokeWidth={1.75} className="size-4.5" />
             </Button>

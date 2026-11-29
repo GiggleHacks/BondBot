@@ -1,6 +1,7 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AsciiGrid } from "./robot-ascii";
 import { asciiGrid, glyphCoverage, glyphRamp, SPACE } from "./robot-ascii";
 
@@ -121,9 +122,22 @@ function sampleRobot(
  * The robot behind the landing, his head filling `slotRef`'s box. Reduced motion draws it once,
  * settled.
  */
+const RESIZE_SETTLE_MS = 150;
+
 export function RobotBackdrop({ slotRef }: { slotRef: RefObject<HTMLElement | null> }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Rebuilding resamples the whole picture, so a window being dragged rebuilds once it settles.
+  const rebuildRef = useRef<(() => void) | null>(null);
+  const [resizedAt, setResizedAt] = useState<number | null>(null);
+  useTimeout(
+    () => {
+      setResizedAt(null);
+      rebuildRef.current?.();
+    },
+    resizedAt === null ? null : RESIZE_SETTLE_MS,
+    resizedAt,
+  );
 
   useEffect(() => {
     const host = hostRef.current;
@@ -359,10 +373,14 @@ export function RobotBackdrop({ slotRef }: { slotRef: RefObject<HTMLElement | nu
         const next = `${host.clientWidth}x${host.clientHeight}`;
         if (next === size) return;
         size = next;
+        setResizedAt(performance.now());
+      });
+      rebuildRef.current = () => {
+        if (disposed) return;
         // After a resize the robot is already there: skip straight to idle.
         build(true);
         if (reduced) draw(performance.now());
-      });
+      };
       observer.observe(host);
     });
     // Without its images the landing is a plain dark backdrop; the form still works.
@@ -370,6 +388,7 @@ export function RobotBackdrop({ slotRef }: { slotRef: RefObject<HTMLElement | nu
 
     return () => {
       disposed = true;
+      rebuildRef.current = null;
       if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
     };

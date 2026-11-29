@@ -18,6 +18,7 @@ export function useChatRead({
   activeGroup,
   setBots,
   setGroups,
+  hiddenBotId,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   active: Bot | undefined;
@@ -25,7 +26,11 @@ export function useChatRead({
   activeGroup: Group | undefined;
   setBots: Dispatch<SetStateAction<Bot[]>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
+  /** The routed bot when something covers its chat (Multiview without it): not read on its own. */
+  hiddenBotId?: string;
 }) {
+  const hiddenRef = useRef(hiddenBotId);
+  hiddenRef.current = hiddenBotId;
   const manuallyUnread = useRef(new Set<string>());
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
     null,
@@ -104,7 +109,7 @@ export function useChatRead({
   // otherwise the auto-read below would undo the action on the next window focus.
   const markBotReadIfVisible = useCallback(
     (id: string) => {
-      if (manuallyUnread.current.has(id)) return;
+      if (manuallyUnread.current.has(id) || hiddenRef.current === id) return;
       if (document.visibilityState === "visible" && document.hasFocus()) {
         const visit = readVisit.current.visit;
         void markBotRead(
@@ -173,6 +178,10 @@ export function useChatRead({
     manuallyUnread.current.delete(active.id);
     markBotReadIfVisible(active.id);
   }, [active?.id, markBotReadIfVisible]);
+  // Uncovering the chat (closing Multiview) shows it, so it reads then.
+  useEffect(() => {
+    if (active && hiddenBotId === undefined) markBotReadIfVisible(active.id);
+  }, [hiddenBotId]);
   const markVisibleBotRead = () => {
     if (active) markBotReadIfVisible(active.id);
   };

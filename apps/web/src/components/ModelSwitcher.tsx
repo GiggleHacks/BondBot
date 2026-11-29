@@ -227,7 +227,7 @@ export function ModelSwitcherView({
             ) : state === "error" ? (
               <PixelCross />
             ) : current ? (
-              <Check size={15} strokeWidth={2.2} className="text-emerald-400" />
+              <Check size={15} strokeWidth={2.2} className="text-success" />
             ) : null}
           </span>
         </button>

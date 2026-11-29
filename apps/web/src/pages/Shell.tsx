@@ -285,7 +285,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeBotId,
     openVoiceSettings: () => openSettings("voice"),
   });
-  const read = useChatRead({ rpc, active, groupId, activeGroup, setBots, setGroups });
+  const read = useChatRead({
+    rpc,
+    active,
+    groupId,
+    activeGroup,
+    setBots,
+    setGroups,
+    // Multiview covers the routed chat; it is only on screen when one of the tiles shows it.
+    hiddenBotId:
+      multiviewOpen && active && !multiview.tileIds.includes(active.id) ? active.id : undefined,
+  });
   // A chat that wakes while it is open is already seen: read it, which ends the snooze.
   const openChatWoke = active
     ? chatWoke(active, snoozeNow)

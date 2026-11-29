@@ -34,7 +34,7 @@ afterEach(async () => {
 async function render(fill: boolean) {
   const onResizeChat = vi.fn();
   const props = {
-    bot: { id: "b1", name: "Ada" } as Bot,
+    bot: { id: "b1", name: "Ada", color: "#22c55e" } as Bot,
     view: { activeSnapshot: null },
     running: false,
     chatHeight: 200,

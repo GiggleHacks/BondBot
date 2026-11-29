@@ -10,7 +10,7 @@ import { chatUserBubbleColors } from "@rakazo/core";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
@@ -23,6 +23,8 @@ import {
 
 /** How far one arrow key press moves the divider. */
 const KEY_STEP = 24;
+
+const ignore = () => {};
 
 /**
  * A Multiview tile's chat. Under a screen it is a drawer with a divider that drags, scrolls or
@@ -103,6 +105,50 @@ export function MultiviewMiniChat({
   modelPicker: ReactNode;
 }) {
   const { t } = useLingui();
+  // The transcript is memoized: handing it the same functions every render keeps a keystroke or
+  // a streamed token from re-rendering every message in the tile. They call the latest props.
+  const latest = useRef({
+    onLoadOlder,
+    onOpenBot,
+    onAnswer,
+    onReact,
+    onRefresh,
+    onBotChanged,
+    onOpenFullChat,
+    onOpenComputer,
+    onReleaseComputer,
+  });
+  latest.current = {
+    onLoadOlder,
+    onOpenBot,
+    onAnswer,
+    onReact,
+    onRefresh,
+    onBotChanged,
+    onOpenFullChat,
+    onOpenComputer,
+    onReleaseComputer,
+  };
+  const handlers = useMemo(
+    () => ({
+      onLoadOlder: () => latest.current.onLoadOlder(),
+      onOpenBot: (botId: string) => latest.current.onOpenBot(botId),
+      onAnswer: (...args: Parameters<typeof onAnswer>) => latest.current.onAnswer(...args),
+      onReact: (...args: Parameters<typeof onReact>) => latest.current.onReact(...args),
+      onRefresh: () => latest.current.onRefresh(),
+      onBotChanged: () => latest.current.onBotChanged(),
+      openFullChat: () => latest.current.onOpenFullChat(),
+      onOpenComputer: (...args: Parameters<typeof onOpenComputer>) =>
+        latest.current.onOpenComputer(...args),
+      onReleaseComputer: (...args: Parameters<typeof onReleaseComputer>) =>
+        latest.current.onReleaseComputer(...args),
+      onScrollRequestHandled: () => setScrollRequest(null),
+      onJumpToMessage: (messageId: string) =>
+        setScrollRequest((prev) => ({ messageId, nonce: (prev?.nonce ?? 0) + 1 })),
+    }),
+    [],
+  );
+  const userBubble = useMemo(() => chatUserBubbleColors(bot.color, bot.id), [bot.color, bot.id]);
   const [draft, setDraft] = useState("");
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
@@ -184,7 +230,7 @@ export function MultiviewMiniChat({
             )}
             <span>{collapsed ? t`Show chat` : t`Chat`}</span>
             {running ? (
-              <span className="ms-1 inline-block size-1.5 rounded-full bg-emerald-400" />
+              <span className="ms-1 inline-block size-1.5 rounded-full bg-success" />
             ) : null}
           </button>
           {/* biome-ignore lint/a11y/useSemanticElements: a draggable divider is a custom separator. */}
@@ -243,33 +289,31 @@ export function MultiviewMiniChat({
               meId={meId}
               scrollRef={scrollRef}
               scrollRequest={scrollRequest}
-              onScrollRequestHandled={() => setScrollRequest(null)}
+              onScrollRequestHandled={handlers.onScrollRequestHandled}
               followRequest={followRequest}
               {...view.transcriptProps}
               showToolActivity={showToolActivity}
               unreadAfterSeq={null}
               loadingOlder={loadingOlder}
-              userBubble={chatUserBubbleColors(bot.color, bot.id)}
+              userBubble={userBubble}
               speakingMessageId={null}
-              onLoadOlder={onLoadOlder}
-              onOpenBot={onOpenBot}
-              onAnswer={onAnswer}
-              onReply={() => onOpenFullChat()}
-              onMarkUnread={() => {}}
-              onQuote={() => onOpenFullChat()}
-              onReact={onReact}
-              onJumpToMessage={(messageId) =>
-                setScrollRequest((prev) => ({ messageId, nonce: (prev?.nonce ?? 0) + 1 }))
-              }
-              onOpenPeerMessages={() => onOpenFullChat()}
-              onRefresh={onRefresh}
-              onBotChanged={onBotChanged}
-              onAddRoutine={() => onOpenFullChat()}
+              onLoadOlder={handlers.onLoadOlder}
+              onOpenBot={handlers.onOpenBot}
+              onAnswer={handlers.onAnswer}
+              onReply={handlers.openFullChat}
+              onMarkUnread={ignore}
+              onQuote={handlers.openFullChat}
+              onReact={handlers.onReact}
+              onJumpToMessage={handlers.onJumpToMessage}
+              onOpenPeerMessages={handlers.openFullChat}
+              onRefresh={handlers.onRefresh}
+              onBotChanged={handlers.onBotChanged}
+              onAddRoutine={handlers.openFullChat}
               voiceReady={false}
               callHoldsSpeaker={false}
-              onSpeak={() => {}}
-              onOpenComputer={onOpenComputer}
-              onReleaseComputer={onReleaseComputer}
+              onSpeak={ignore}
+              onOpenComputer={handlers.onOpenComputer}
+              onReleaseComputer={handlers.onReleaseComputer}
               rpc={rpc}
             />
           )}

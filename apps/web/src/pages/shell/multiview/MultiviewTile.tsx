@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, Me } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -53,6 +54,8 @@ const DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i;
  * One live tile in Multiview: header with bot swap + control + full options menu,
  * live view-only/interactive computer screen, and collapsible mini chat below.
  */
+const CHAT_HEIGHT_SETTLE_MS = 200;
+
 export function MultiviewTile({
   bot,
   bots,
@@ -207,12 +210,24 @@ export function MultiviewTile({
   }
 
   const defaultChatHeight = isMobile ? 124 : MULTIVIEW_DEFAULT_CHAT_HEIGHT;
-  const effectiveChatHeight = chatHeight ?? defaultChatHeight;
+  // A drag or a scroll on the divider moves only this tile; the layout everyone shares (and
+  // storage) takes the height once it stops, instead of re-rendering the whole shell per event.
+  const [movingHeight, setMovingHeight] = useState<number | null>(null);
+  useTimeout(
+    () => {
+      if (movingHeight === null) return;
+      onChangeChatHeight(movingHeight);
+      setMovingHeight(null);
+    },
+    movingHeight === null ? null : CHAT_HEIGHT_SETTLE_MS,
+    movingHeight,
+  );
+  const effectiveChatHeight = movingHeight ?? chatHeight ?? defaultChatHeight;
   function resizeChat(delta: number) {
     const height =
       effectiveChatHeight === 0 ? 0 : drawerRef.current?.offsetHeight || effectiveChatHeight;
     const next = resizedChatHeight(height, delta);
-    if (next !== effectiveChatHeight) onChangeChatHeight(next);
+    if (next !== effectiveChatHeight) setMovingHeight(next);
   }
   const botVpn = vpn.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
   const liveBots = bots.filter((candidate) => !candidate.archivedAt);
@@ -221,9 +236,9 @@ export function MultiviewTile({
     <section
       data-testid={`multiview-tile-${bot.id}`}
       className={cn(
-        "mv-tile flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card/70 shadow-sm",
+        "mv-tile relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card/70 shadow-sm",
         controlling
-          ? "mv-tile-controlled border-emerald-400/60"
+          ? "mv-tile-controlled border-success/60"
           : "border-border/80 hover:border-border",
       )}
     >
@@ -255,11 +270,11 @@ export function MultiviewTile({
               className={cn(
                 "size-1.5 shrink-0 rounded-full",
                 controlling
-                  ? "bg-emerald-400"
+                  ? "bg-success"
                   : running
-                    ? "bg-emerald-500/80"
+                    ? "bg-success/80"
                     : booting
-                      ? "bg-amber-400"
+                      ? "bg-warning"
                       : "bg-muted-foreground/40",
               )}
             />
@@ -300,7 +315,7 @@ export function MultiviewTile({
                       // off-scale: badge in a tile menu.
                       <span className="text-[10px] text-muted-foreground">{t`Dedicated`}</span>
                     ) : null}
-                    {selected ? <Check size={14} className="shrink-0 text-emerald-400" /> : null}
+                    {selected ? <Check size={14} className="shrink-0 text-success" /> : null}
                   </button>
                 );
               })}
@@ -315,7 +330,7 @@ export function MultiviewTile({
               variant="secondary"
               size="xs"
               onClick={() => void tile.computerControls.releaseComputer()}
-              className="text-emerald-400"
+              className="text-success"
             >
               <Hand size={12} aria-hidden="true" />
               <span>{t`Hand back`}</span>
