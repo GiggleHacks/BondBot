@@ -116,7 +116,12 @@ export function createRouterContext(deps: RouterDeps) {
     phoneCallRingSeconds: deps.env?.phoneCallRingSeconds,
     computerCanSleep: (kind) => kind !== "none" && !sandboxKindCapabilities(kind).runsOnUserMachine,
   });
-  const onboardingDeps = { prisma: deps.prisma, events: deps.events, connectors: deps.connectors };
+  const onboardingDeps = {
+    prisma: deps.prisma,
+    events: deps.events,
+    connectors: deps.connectors,
+    jobs: deps.jobs,
+  };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
   const {
     mcpAwaitsOAuth,
