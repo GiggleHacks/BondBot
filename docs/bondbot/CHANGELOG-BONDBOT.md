@@ -320,6 +320,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Not checked while signed in: the new view on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v090-20261128/rollback.sh (0.8.0 app image and compose file; the database stays).
 
+## v0.12.0 / 1.17.0 (2026-11-29)
+
+- Appearance has Dark gray: soft gray surfaces (chat #111111, sidebar #0E0E0E, bubbles and cards #1F1F1F) instead of near-black, with the plain dark text and accents. Also on mobile and in the command palette.
+- Settings > Text size: Large raises small and body text by 1px (chat 15 to 16px); headings stay.
+- Two calmer chat palettes after Quiet: Sleek (silver, mint green, lavender only for numbers and italics) and Mint (silver and green, no purple).
+- Settings previews the font and chat colours on a short sample chat, and hovering a palette swatch shows it before choosing.
+- Removed: the faint model-maker colour around the chat and its setting, the sidebar fold button (drag or click the sidebar edge, or Ctrl+B, still fold it), and the Activity bell with its run list.
+
 ## v0.11.0 / 1.16.0 (2026-11-29)
 
 - Settings > Chat colors picks a palette: Off, Quiet (the earlier muted colours; anyone who had Colorful chat on gets it), Midnight, Belge or Monokai. The vivid palettes colour thinking, each kind of tool step, headings, bold and italic words, inline code, links and numbers, and are darkened in the light theme. They never change the chat's background.
