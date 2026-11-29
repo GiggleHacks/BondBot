@@ -328,6 +328,15 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Resizing the window is smoother: Multiview's four-tile layout no longer restyles the whole app at one width.
 - Also the first release to carry the earlier main CI fixes to the server: voice note, ffmpeg and reasoning settings pass through Compose, no model switch note in an empty chat, a send that fails for lack of a model can open Models, and the host VPN manager is now three files.
 
+## Deployed to cccbox: 0.13.0 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0130-20261129 built from main 188e3569a, the first full deploy from main since 0.10.0: it replaces the cherry-picked live tree and its stale GIT_SHA label, and carries the fix/main-ci merge. The repo compose file was copied over (it adds only two unset pass-through variables) and the host VPN manager is now the three files. The updater image was not rebuilt (only its tests changed). No schema change.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0130-20261129/ first (with .env, the compose files and the old VPN manager).
+- Rehearsed on a copy of the database with no internet: restore, migrate (nothing pending) and API health.
+- Verified live: services healthy, API reports 1.18.0, no api, worker, web or supervisor error lines, web carries 0.13.0 and the new avatar designs. VPN: 8 of 8 tunnels up and 5 bridges before and after, and a dummy upload and removal worked.
+- Not checked: the app while signed in, or a real phone. The desktop app was not rebuilt.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0130-20261129/rollback.sh (0.12.0 app image, compose file and VPN manager; the database stays).
+
 ## v0.12.0 / 1.17.0 (2026-11-29)
 
 - Appearance has Dark gray: soft gray surfaces (chat #111111, sidebar #0E0E0E, bubbles and cards #1F1F1F) instead of near-black, with the plain dark text and accents. Also on mobile and in the command palette.
