@@ -69,11 +69,11 @@ import { QuoteSelectionButton } from "./quote-selection-button";
 import { useLiveArrivals } from "./use-live-arrivals";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 
-/** Bubbles stop at a readable line length instead of stretching with wide windows. */
+/** Bubbles stop at a readable line length, which widens only with the chat column. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
   return role === "user"
-    ? "max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]"
-    : "max-w-[min(88%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(88%,39rem)]";
+    ? "max-w-[min(84%,calc(100%_-_8rem),max(39rem,65%))] [@media(hover:none)]:max-w-[min(84%,max(39rem,65%))]"
+    : "max-w-[min(88%,calc(100%_-_8rem),max(39rem,65%))] [@media(hover:none)]:max-w-[min(88%,max(39rem,65%))]";
 }
 
 /** Rows drawn in the frame a chat opens; the rest mount right after without blocking input. */

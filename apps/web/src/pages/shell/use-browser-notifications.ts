@@ -7,6 +7,7 @@ import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
   deliverBrowserNotification as deliverNativeBrowserNotification,
+  notificationPreview,
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -144,7 +145,7 @@ export function useBrowserNotifications(
         const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
         const icon = bot ? notificationIcon(bot) : undefined;
         const notification = new Notification(alert.title, {
-          body: alert.body,
+          body: notificationPreview(alert.body),
           ...(icon ? { icon } : {}),
           // Per chat and kind: a repeat replaces its copy, but a question after a reply still pops up.
           tag,

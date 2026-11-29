@@ -458,3 +458,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Verified live: services healthy, API reports 1.15.0, no API, worker or web error lines, web serves 0.10.0 with the Font picker, font files served as font/woff2 and allowed by the content security policy.
 - Not checked while signed in: the new look on live data.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0100-20261128/rollback.sh (0.9.0 app image and compose file; the database stays).
+
+## v0.13.4 / 1.18.4 (2026-11-29)
+
+- Stop all: a button below the last bot stops every bot that is working, across Spaces. It shows only while something is busy. Routines stay on.
+- Creating a bot: the full style gallery, with colours, is available in the dialog. A style picked there belongs to that bot only.
+- Multiview: "Even out" puts the shown tiles back to equal sizes.
+- Notifications: the popup shows a short one-line preview (up to 120 characters) instead of the whole reply.
+- Wide screens: the chat column and its bubbles now grow with the window instead of stopping at 960 px. Normal-sized windows look the same.
+- Fixed: pasting more than 4,000 characters into an empty message box left it an empty strip.

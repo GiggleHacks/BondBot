@@ -48,6 +48,7 @@ import {
 import type { ComputerVpnController } from "../use-computer-vpn";
 import type { RosterDropAction, RosterDropTarget } from "./roster-drop";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
+import { StopAllButton } from "./stop-all-button";
 import { UnreadBadge } from "./unread-badge";
 
 export function SidebarRoster({
@@ -680,6 +681,12 @@ export function SidebarRoster({
           </Collapsible>
         );
       })}
+      <StopAllButton
+        mini={mini}
+        bots={sidebarGroups.flatMap((group) =>
+          group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat] : [])),
+        )}
+      />
     </>
   );
 }

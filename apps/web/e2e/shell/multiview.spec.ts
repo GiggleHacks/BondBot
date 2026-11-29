@@ -134,6 +134,15 @@ test("four large screens sit in columns, each above a chat that sets how much sc
     .toBeLessThan(screenBox.height - 80);
   await captureScreenshot(page, testInfo, "multiview-four-columns-small-screens");
 
+  // Even out snaps the pulled tile back to match the others, then rests until one differs.
+  const even = workspace.getByRole("button", { name: "Even out tiles" });
+  await even.click();
+  await expect
+    .poll(async () => Math.abs((await screen.boundingBox())!.height - screenBox.height))
+    .toBeLessThan(4);
+  await expect(even).toBeDisabled();
+  await captureScreenshot(page, testInfo, "multiview-evened-out");
+
   // It is remembered with the Space's layout.
   const stored = await page.evaluate(() =>
     Object.keys(localStorage)

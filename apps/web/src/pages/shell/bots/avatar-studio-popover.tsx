@@ -59,7 +59,6 @@ export function BotLookPicker({
 
   return (
     <div className="space-y-4">
-      {/* Only one bot's own editor overrides the account's set; a new bot takes the default. */}
       {onAvatarSetChange ? (
         <div>
           <div className="mb-2 text-caption font-medium tracking-wider text-muted-foreground uppercase">

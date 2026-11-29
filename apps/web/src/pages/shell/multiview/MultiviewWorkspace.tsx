@@ -4,6 +4,7 @@ import { Button, cn } from "@rakazo/ui-web";
 import {
   Columns3,
   Columns4,
+  Equal,
   LayoutGrid,
   Menu,
   MessageSquareText,
@@ -24,8 +25,10 @@ import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewTile } from "./MultiviewTile";
 import type { MultiviewCount } from "./multiview-state";
 import {
+  evenMultiviewTiles,
   MULTIVIEW_MAX_TILES,
   mobileMultiviewPageCount,
+  multiviewTilesUneven,
   removeMultiviewTile,
   resizeMultiviewTiles,
   swapMultiviewTile,
@@ -332,6 +335,21 @@ export function MultiviewWorkspace({
               </Button>
             ))}
           </fieldset>
+          {config.layout === "text" || tileIds.length < 2 ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={t`Even out tiles`}
+              title={t`Even out tiles`}
+              disabled={!multiviewTilesUneven(config, tileIds)}
+              onClick={() => updateConfig((prev) => evenMultiviewTiles(prev, tileIds))}
+              className="gap-1 text-muted-foreground hover:text-foreground"
+            >
+              <Equal size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span className="hidden sm:inline">{t`Even out`}</span>
+            </Button>
+          )}
           <ConnectionBars />
           {!isMobile && tileIds.length < MULTIVIEW_MAX_TILES && liveBotCount > tileIds.length ? (
             <Button

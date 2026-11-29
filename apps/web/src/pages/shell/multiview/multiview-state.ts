@@ -94,6 +94,37 @@ export function clampMultiviewChatHeight(height: number): number {
   );
 }
 
+/** Whether anything chosen tile by tile, or the featured tile, keeps the shown tiles unequal. */
+export function multiviewTilesUneven(
+  config: MultiviewSpaceConfig,
+  tileIds: readonly string[],
+): boolean {
+  if (config.layout === "text") return false;
+  if (tileIds.some((id) => config.closedScreens.includes(id))) return true;
+  if (config.layout !== "screens") return false;
+  return (
+    tileIds.some((id) => config.chatHeights[id] !== undefined) ||
+    (tileIds.length === 3 && config.threeLayout === "featured")
+  );
+}
+
+/**
+ * Snaps the shown tiles back to the layout's own sizes: screens open, chats at the default
+ * height, three screens in equal columns. What only another layout draws is left alone.
+ */
+export function evenMultiviewTiles(
+  config: MultiviewSpaceConfig,
+  tileIds: readonly string[],
+): MultiviewSpaceConfig {
+  const closedScreens = config.closedScreens.filter((id) => !tileIds.includes(id));
+  if (config.layout !== "screens") return { ...config, closedScreens };
+  const chatHeights = Object.fromEntries(
+    Object.entries(config.chatHeights).filter(([id]) => !tileIds.includes(id)),
+  );
+  const threeLayout = tileIds.length === 3 ? "columns" : config.threeLayout;
+  return { ...config, closedScreens, chatHeights, threeLayout };
+}
+
 /** Rank available bots so dedicated or active computers fill empty Multiview slots first. */
 function pickFillOrder(bots: readonly Bot[], activeBotId?: string): Bot[] {
   const active = activeBotId ? bots.find((bot) => bot.id === activeBotId) : undefined;

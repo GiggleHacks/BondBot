@@ -13,6 +13,8 @@
    transcripts and any other surface that renders the transcript share the same spacing. */
 :root {
   --chat-top-clearance: 5rem;
+  /* The chat's column: 60rem, growing with a large screen. The % resolves where it is used. */
+  --chat-column-width: max(60rem, min(82%, 110rem));
 }
 
 @media (min-width: 48rem) {

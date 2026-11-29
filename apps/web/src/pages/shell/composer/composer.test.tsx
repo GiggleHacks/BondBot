@@ -1611,12 +1611,12 @@ it("attaches files dropped anywhere on the chat column", () => {
 
 it("lets the composer's gaps catch drops only during file drags", () => {
   const { transcript } = renderInChatColumn({});
-  const fieldset = container!.querySelector("fieldset")!;
-  expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
+  const box = container!.querySelector('[aria-label="Message composer"]')!;
+  expect(box.classList.contains("pointer-events-none")).toBe(true);
   dispatchDrag(transcript, "dragenter", fileDrag);
-  expect(fieldset.classList.contains("pointer-events-auto")).toBe(true);
+  expect(box.classList.contains("pointer-events-auto")).toBe(true);
   dispatchDrag(transcript, "drop", fileDrag);
-  expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
+  expect(box.classList.contains("pointer-events-none")).toBe(true);
 });
 
 it("ignores files dragged from within the page", () => {

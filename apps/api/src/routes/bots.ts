@@ -348,8 +348,11 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
-        const { avatarSet: _ignored, ...request } = input;
-        const bot = await repos.createBot(context.actor, request);
+        const { avatarSet: _ignored, chosenAvatarSet, ...request } = input;
+        const bot = await repos.createBot(context.actor, {
+          ...request,
+          avatarSet: chosenAvatarSet,
+        });
         await enqueueBotIntroRun(deps, context.actor, bot).catch((error) => {
           getLogger().error("bot intro run enqueue", error);
         });

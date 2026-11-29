@@ -33,18 +33,20 @@ export interface CreateBotDialogInput {
   id?: string;
   /** The organic family the preview drew; omitted when a studio shape is picked. */
   avatarFamily?: number;
+  /** Set when a style other than the account's was picked. */
+  chosenAvatarSet?: BotAvatarSet;
   /** Set when the bot should start on its own computer behind this VPN. */
   vpn?: { profile: string; locked: boolean };
 }
 
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
-  avatarSet,
+  avatarSet: accountSet,
   vpn,
   onCancel,
   onCreate,
 }: {
-  /** The account's set: the server gives it to the new bot, so the preview draws it too. */
+  /** The account's set: the new bot takes it unless another is picked here. */
   avatarSet: BotAvatarSet;
   vpn?: ComputerVpnController;
   onCancel: () => void;
@@ -54,6 +56,8 @@ export function CreateBotDialog({
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
+  const [pickedSet, setPickedSet] = useState<BotAvatarSet>();
+  const avatarSet = pickedSet ?? accountSet;
   const [vpnChoice, setVpnChoice] = useState<NewBotVpnChoice>({ profile: null, locked: false });
   const identity = newBotPreviewIdentity(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
@@ -67,6 +71,7 @@ export function CreateBotDialog({
     save.run({
       name: trimmed,
       ...newBotLookInput(avatarSet, look),
+      ...(avatarSet === accountSet ? {} : { chosenAvatarSet: avatarSet }),
       ...(vpnChoice.profile
         ? { vpn: { profile: vpnChoice.profile, locked: vpnChoice.locked } }
         : {}),
@@ -125,6 +130,10 @@ export function CreateBotDialog({
             identity={identity}
             organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
             avatarSet={avatarSet}
+            onAvatarSetChange={(set, color) => {
+              setPickedSet(set);
+              setLook((current) => ({ ...current, color }));
+            }}
             onChange={(color, picked) => {
               setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
             }}

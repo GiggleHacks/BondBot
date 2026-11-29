@@ -6,6 +6,7 @@ import {
   payloadAuthor,
   plainTextFromMarkdown,
   TAKEOVER_COMPUTER_PENDING_STATE,
+  truncatePlainText,
 } from "@rakazo/core";
 import { i18n } from "../locale/i18n";
 
@@ -15,6 +16,16 @@ export type BrowserNotificationApi = {
   readonly permission: BrowserNotificationPermission;
   requestPermission(): Promise<BrowserNotificationPermission>;
 };
+
+const NOTIFICATION_BODY_MAX_CHARS = 120;
+
+/** A popup is a glance, not the reply: one run of text, cut short. */
+export function notificationPreview(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= NOTIFICATION_BODY_MAX_CHARS
+    ? line
+    : `${truncatePlainText(line, NOTIFICATION_BODY_MAX_CHARS - 1).trimEnd()}…`;
+}
 
 let permissionRequest: Promise<BrowserNotificationPermission> | null = null;
 
@@ -112,7 +123,7 @@ export function browserNotificationMessage(
     const text = body || i18n._({ id: "Message", message: "Message" });
     // Another member's message says who wrote it, as their push does.
     const author = event.payload.role === "user" ? payloadAuthor(event.payload).author : undefined;
-    return { title: name, body: author ? `${author.name}: ${text}` : text };
+    return { title: name, body: notificationPreview(author ? `${author.name}: ${text}` : text) };
   }
   if (event.type === "run.failed") {
     return {

@@ -60,7 +60,7 @@ import {
 } from "../threads/thread-read-state.js";
 import { retryThreadRun } from "../threads/thread-retry.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
-import { isStopMessage, stopThreadRuns } from "../threads/thread-stop.js";
+import { isStopMessage, stopSpaceRuns, stopThreadRuns } from "../threads/thread-stop.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
 import {
   replyParentBotId,
@@ -366,6 +366,10 @@ export function threadsRoutes(ctx: RouterContext) {
       stop: authed.threads.stop.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         await stopThreadRuns(deps, context.actor, target);
+        return { ok: true as const };
+      }),
+      stopAll: authed.threads.stopAll.handler(async ({ context }) => {
+        await stopSpaceRuns(deps, context.actor);
         return { ok: true as const };
       }),
       retry: authed.threads.retry.handler(async ({ context, input }) => {

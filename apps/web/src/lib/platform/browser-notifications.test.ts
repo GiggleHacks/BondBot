@@ -168,6 +168,17 @@ describe("browser notifications", () => {
     });
   });
 
+  it("cuts a long reply down to a short preview", () => {
+    const text = `First line.\n\n${"word ".repeat(100)}`;
+    const { body } = browserNotificationMessage(
+      event({ payload: { role: "bot", blocks: [{ kind: "text", text }] } }),
+      "Chief",
+    );
+    expect(body.startsWith("First line. word")).toBe(true);
+    expect(body.endsWith("…")).toBe(true);
+    expect(body.length).toBeLessThanOrEqual(120);
+  });
+
   it("keeps an ask-card notification when a later message arrives", () => {
     const show = vi.fn();
     const notifiedEventIds = new Set<string>();

@@ -393,10 +393,10 @@ const ComposerBody = memo(function Composer({
   // "reply" text, while an explicit cancel must keep "Reply cancelled".
   const replyAnnouncementKind = useRef<"reply" | "cancelled" | null>(null);
   const prevReplyTarget = useRef<ThreadMessage | null>(null);
-  const [fieldset, setFieldset] = useState<HTMLFieldSetElement | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { fileDragActive, fileDropOverlay } = useComposerFileDrop({
     docked,
-    composer: fieldset,
+    composer: box,
     disabled,
     onDropFiles: pickAttachments,
   });
@@ -619,10 +619,14 @@ const ComposerBody = memo(function Composer({
   }, [replyTarget, replyName, t]);
 
   return (
-    <fieldset
-      ref={setFieldset}
+    // Not a fieldset: inside one, Chromium stops drawing the bar's width-queried contents when the
+    // large-paste row appears above it.
+    // biome-ignore lint/a11y/useSemanticElements: see above
+    <div
+      role="group"
+      ref={setBox}
       aria-label={t`Message composer`}
-      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`relative z-30 min-w-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -927,7 +931,7 @@ const ComposerBody = memo(function Composer({
           onStop={() => void onStop()}
         />
       </div>
-    </fieldset>
+    </div>
   );
 });
 

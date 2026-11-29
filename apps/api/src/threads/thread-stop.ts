@@ -53,6 +53,50 @@ export async function stopThreadRuns(
   await finishThreadStop(deps, actor, target, stop);
 }
 
+/** Stop on every chat of the actor's Space with a run going. One failure never spares the rest. */
+export async function stopSpaceRuns(deps: Parameters<typeof stopThreadRuns>[0], actor: Actor) {
+  const chat = {
+    select: { id: true, group: { select: { members: { select: { botId: true } } } } },
+  } as const;
+  const runs = await deps.prisma.run.findMany({
+    where: { spaceId: actor.spaceId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+    select: {
+      botId: true,
+      trigger: true,
+      thread: chat,
+      sourceMessage: { select: { thread: chat } },
+    },
+  });
+  const targets = new Map<string, Parameters<typeof cancelThreadRuns>[1]>();
+  for (const run of runs) {
+    // A background helper works in a thread of its own; Stop reaches it from the chat it left.
+    const thread =
+      (run.trigger === BACKGROUND_HELPER_TRIGGER ? run.sourceMessage?.thread : undefined) ??
+      run.thread;
+    targets.set(
+      thread.id,
+      thread.group
+        ? {
+            kind: "group",
+            threadId: thread.id,
+            memberBotIds: thread.group.members.map((member) => member.botId),
+          }
+        : { kind: "bot", threadId: thread.id, botId: run.botId },
+    );
+  }
+  const results = await Promise.allSettled(
+    [...targets.values()].map(async (target) => {
+      const stop = await deps.prisma.$transaction(
+        cancelThreadRuns(actor, target),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      );
+      await finishThreadStop(deps, actor, target, stop);
+    }),
+  );
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 /**
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
  * the background helpers it started, and clears its pending steering under the thread lock.

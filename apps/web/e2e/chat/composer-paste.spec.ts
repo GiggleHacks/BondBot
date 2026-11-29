@@ -21,6 +21,14 @@ test("large pasted text can stay inline or use the normal file upload", async ({
     await composer.press("ControlOrMeta+V");
   };
 
+  // Straight into an empty box, which once stopped drawing everything in it.
+  await paste(log);
+  await expect(choice).toBeVisible();
+  await expect(composer).toBeVisible();
+  await expect(page.getByRole("button", { name: "Attach file" })).toBeVisible();
+  await composer.fill("");
+  await expect(choice).toHaveCount(0);
+
   await paste("Review this log:\n");
   await expect(composer).toHaveValue("Review this log:\n");
   await expect(choice).toHaveCount(0);

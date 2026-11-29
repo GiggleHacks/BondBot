@@ -153,6 +153,29 @@ it("puts four large screens in columns, each above its chat, and remembers it", 
   expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(0);
 });
 
+it("snaps shown tiles even, and only offers it while they differ", () => {
+  localStorage.setItem(
+    "bondbot.multiview:space-1",
+    JSON.stringify({
+      tileBotIds: ["b1", "b2", "b3"],
+      threeLayout: "featured",
+      chatHeights: { b1: 300, b4: 200 },
+      closedScreens: ["b2"],
+    }),
+  );
+  renderWorkspace(false);
+  const even = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Even out tiles"]')!;
+  act(() => even().click());
+  expect(JSON.parse(localStorage.getItem("bondbot.multiview:space-1")!)).toMatchObject({
+    threeLayout: "columns",
+    // b4 is not on screen, so its own height is kept.
+    chatHeights: { b4: 200 },
+    closedScreens: [],
+  });
+  expect(even().disabled).toBe(true);
+});
+
 it("caps mobile at 2 simultaneous screens and pages to screens 3 and 4", () => {
   localStorage.setItem(
     "bondbot.multiview:space-1",
