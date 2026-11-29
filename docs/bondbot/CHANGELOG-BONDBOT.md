@@ -324,6 +324,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Settings > Bot style opens a gallery of all 20 avatars with their names, grouped by family, instead of a list of names. Mobile keeps its native menu.
 
+## Deployed to cccbox: 0.13.1 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0131-20261129 built from main 186c0b251. api, web, worker and supervisor recreated. No schema, compose or VPN manager change, so not rehearsed.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0131-20261129/ first (with .env and the compose files).
+- Verified live: services healthy, API reports 1.18.1, no api, worker, web or supervisor error lines, web carries 0.13.1 and the gallery, 8 of 8 VPN tunnels up.
+- Checked before deploying in a local copy of the app: the gallery at desktop and phone widths. Not checked: the live app while signed in, or a real phone.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0131-20261129/rollback.sh (0.13.0 app image; the database stays).
+
 ## v0.13.0 / 1.18.0 (2026-11-29)
 
 - Any bot can wear any of 20 avatar styles: Original, BondBot and eighteen pixel sets (aliens, evil robots, ghosts including Glitch and Daemon, and constructs) that blink, think and work like the logo. Avatar Studio shows them as a grid; the account's default bot style is now a dropdown (a native menu on mobile).
