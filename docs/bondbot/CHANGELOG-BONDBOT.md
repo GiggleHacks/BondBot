@@ -467,3 +467,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Notifications: the popup shows a short one-line preview (up to 120 characters) instead of the whole reply.
 - Wide screens: the chat column and its bubbles now grow with the window instead of stopping at 960 px. Normal-sized windows look the same.
 - Fixed: pasting more than 4,000 characters into an empty message box left it an empty strip.
+
+## Deployed to cccbox: 0.13.4 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0134-20261129 built from main e0fd83b70; api, web, worker and supervisor recreated. No schema, compose, updater or VPN manager change, so not rehearsed.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0134-20261129/ first (with .env and the compose files).
+- Verified live: services healthy, API reports 1.18.4, no api, worker, web or supervisor error lines, web carries 0.13.4, the wider chat and Stop all, 9 of 9 VPN tunnels up.
+- Checked before deploying: unit tests (only the two known local-only failures), the affected browser tests (five page-helper tests failed on this computer in code this release does not touch), and a big paste on a wide screen in a local copy of the app.
+- Not checked: the live app while signed in, or the Linux app itself.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0134-20261129/rollback.sh (0.13.3 app image; the database stays).
