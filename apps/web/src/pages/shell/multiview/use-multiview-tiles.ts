@@ -2,6 +2,7 @@ import type { Bot } from "@rakazo/contracts";
 import { useEffect, useMemo, useState } from "react";
 import type { MultiviewSpaceConfig } from "./multiview-state";
 import {
+  multiviewHighlightedBotIds,
   readMultiviewConfig,
   resolveMultiviewTileIds,
   writeMultiviewConfig,
@@ -15,10 +16,12 @@ export function useMultiviewTiles({
   spaceId,
   bots,
   activeBotId,
+  open,
 }: {
   spaceId: string;
   bots: Bot[];
   activeBotId: string | undefined;
+  open: boolean;
 }) {
   const [config, setConfig] = useState<MultiviewSpaceConfig>(() => readMultiviewConfig(spaceId));
 
@@ -39,7 +42,15 @@ export function useMultiviewTiles({
     });
   }
 
-  return { config, tileIds, updateConfig };
+  const highlightedBotIds = useMemo(
+    () => multiviewHighlightedBotIds(open, tileIds, activeBotId),
+    [open, tileIds, activeBotId],
+  );
+  // The routed chat while Multiview covers it without showing it in a tile.
+  const coveredBotId =
+    open && activeBotId && !tileIds.includes(activeBotId) ? activeBotId : undefined;
+
+  return { config, tileIds, updateConfig, highlightedBotIds, coveredBotId };
 }
 
 export type MultiviewTiles = ReturnType<typeof useMultiviewTiles>;

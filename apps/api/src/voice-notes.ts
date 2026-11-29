@@ -30,6 +30,7 @@ import { deleteArtifactFamily, storeOwnedArtifact } from "./content/artifacts.js
 import { readBoundedBody, readBoundedBytes } from "./http/http-body.js";
 import type { ThreadTarget } from "./threads/thread-target.js";
 import { resolveThreadTarget, sendThreadMessage } from "./threads/thread-target.js";
+import { readCompanionIds, removeNoteWorkingCopies } from "./voice/voice-note-files.js";
 import { sweepOrphanDirs } from "./voice/voice-note-orphans.js";
 import {
   AudioConversionError,
@@ -61,8 +62,6 @@ const STALE_MS = 3 * 60_000;
 const SWEEP_MS = 60_000;
 /** An upload untouched this long (a phone that never came back online) is dropped. */
 const ABANDONED_MS = 7 * 24 * 60 * 60_000;
-/** Files a processing pass makes from the parts. */
-const WORKING_FILES = ["source", "speech-source", "note.m4a", "speech.wav", "piece.ogg"];
 /** A note that failed and was never retried is dropped this long after. */
 const FAILED_KEEP_MS = 14 * 24 * 60 * 60_000;
 /** Folders no note owns are looked for this often, and only once they are this old. */
@@ -173,17 +172,6 @@ function publicNote(row: {
 const CompanionBody = z.object({
   companionArtifactIds: z.array(z.string().min(1).max(80)).max(8).optional(),
 });
-
-async function readCompanionIds(dir: string): Promise<string[]> {
-  try {
-    const parsed = JSON.parse(await readFile(path.join(dir, "companions.json"), "utf8")) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === "string").slice(0, 8)
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 async function saveCompanionIds(
   deps: VoiceNoteDeps,
@@ -321,19 +309,6 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
       }
     }
     throw lastError;
-  }
-
-  /**
-   * Each pass rebuilds these from the parts, so none outlive it. A note that failed keeps only
-   * its parts while it waits for a retry, not several decoded copies of the whole recording.
-   */
-  async function removeWorkingCopies(id: string) {
-    const dir = noteDir(deps, id);
-    await Promise.all(
-      WORKING_FILES.map((name) =>
-        bestEffort("remove a voice note working file", rm(path.join(dir, name), { force: true })),
-      ),
-    );
   }
 
   /** Joins the first `parts` parts into one file using a single file handle, one part in memory at a time. */
@@ -595,7 +570,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
             try {
               await work(id, lease.signal);
             } finally {
-              await removeWorkingCopies(id);
+              await removeNoteWorkingCopies(noteDir(deps, id));
             }
           }, lease.signal),
       );

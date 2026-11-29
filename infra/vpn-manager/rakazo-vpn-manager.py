@@ -52,6 +52,7 @@ from rakazo_vpn_profiles import (  # noqa: E402,F401
     meta_path_for,
     parse_profile_file,
     parse_trace,
+    profile_public,
     read_meta,
     valid_country,
     validate_config,
@@ -466,19 +467,6 @@ def tunnel_status(profile: dict) -> dict:
         "up": up,
         "handshakeAgeSec": age,
         "endpoint": endpoint,
-    }
-
-
-def profile_public(profile: dict) -> dict:
-    """What callers may see of a profile: never its path, key or routing numbers."""
-    return {
-        "id": profile["id"],
-        "name": profile.get("name") or profile["id"],
-        "owner": profile.get("owner"),
-        "countryCode": profile["countryCode"],
-        "countryName": profile["countryName"],
-        "serverLabel": profile["serverLabel"],
-        "iface": profile["iface"],
     }
 
 
@@ -914,46 +902,33 @@ class _Manager:
 rakazo_vpn_http.manager = _Manager()
 
 
-# Profile id -> (failures in a row, time of the next attempt) for tunnels that are down.
-TUNNEL_RETRY: dict[str, tuple[int, float]] = {}
+TUNNEL_RETRY: dict[str, tuple[int, float]] = {}  # profile id -> (failures, next attempt)
 
 
-def retry_missing_tunnels(now: float) -> bool:
+def retry_missing_tunnels(now: float) -> None:
     """Bring up tunnels whose interface is missing (DNS not ready at boot), backing off to 5 min."""
     with LOCK:
         profiles = [dict(p) for p in PROFILES.values()]
-    for pid in list(TUNNEL_RETRY):
-        if pid not in {p["id"] for p in profiles}:
-            del TUNNEL_RETRY[pid]
-    raised = False
+    for pid in set(TUNNEL_RETRY) - {p["id"] for p in profiles}:
+        del TUNNEL_RETRY[pid]
     for prof in profiles:
-        if sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0:
-            TUNNEL_RETRY.pop(prof["id"], None)
-            continue
         fails, next_at = TUNNEL_RETRY.get(prof["id"], (0, 0.0))
-        if now < next_at:
+        if now < next_at or sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0:
             continue
         try:
             with LOCK:
-                if prof["id"] not in PROFILES:
-                    continue
-                ensure_tunnel_up(prof)
+                if prof["id"] in PROFILES:
+                    ensure_tunnel_up(prof)
             TUNNEL_RETRY.pop(prof["id"], None)
-            log(f"profile {prof['id']} tunnel brought up on retry")
-            raised = True
         except Exception as exc:
             TUNNEL_RETRY[prof["id"]] = (fails + 1, now + min(300, 15 * 2**fails))
             log(f"profile {prof['id']} tunnel retry failed: {exc}")
-    return raised
 
 
 def monitor_loop(stop_event: threading.Event) -> None:
     while not stop_event.is_set():
         try:
             retry_missing_tunnels(time.time())
-        except Exception as exc:
-            print(f"[rakazo-vpn-manager] tunnel retry error: {exc}", file=sys.stderr, flush=True)
-        try:
             apply_iptables_policies()
         except Exception as exc:
             print(f"[rakazo-vpn-manager] monitor apply error: {exc}", file=sys.stderr, flush=True)

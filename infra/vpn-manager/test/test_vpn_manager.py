@@ -745,7 +745,8 @@ class ProbeTests(Base):
             mgr.retry_missing_tunnels(1016.0)
             self.assertEqual(up.call_count, 2)
         with mock.patch.object(mgr, "sh", link_missing), mock.patch.object(mgr, "ensure_tunnel_up") as up:
-            self.assertTrue(mgr.retry_missing_tunnels(2000.0))
+            mgr.retry_missing_tunnels(2000.0)
+        up.assert_called_once()
         self.assertNotIn("p1", mgr.TUNNEL_RETRY)
 
 

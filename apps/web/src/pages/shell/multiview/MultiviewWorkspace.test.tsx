@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 function WorkspaceHarness({ isMobile, onExit }: { isMobile: boolean; onExit: () => void }) {
-  const tiles = useMultiviewTiles({ spaceId: "space-1", bots, activeBotId: "b1" });
+  const tiles = useMultiviewTiles({ spaceId: "space-1", bots, activeBotId: "b1", open: true });
   return (
     <MultiviewWorkspace
       spaceId="space-1"

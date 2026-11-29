@@ -272,3 +272,16 @@ def parse_trace(out: str) -> tuple[str | None, str | None]:
     if not ip or not re.fullmatch(r"[0-9.]{7,15}", ip):
         return None, None
     return ip, valid_country(info.get("loc"))
+
+
+def profile_public(profile: dict) -> dict:
+    """What callers may see of a profile: never its path, key or routing numbers."""
+    return {
+        "id": profile["id"],
+        "name": profile.get("name") or profile["id"],
+        "owner": profile.get("owner"),
+        "countryCode": profile["countryCode"],
+        "countryName": profile["countryName"],
+        "serverLabel": profile["serverLabel"],
+        "iface": profile["iface"],
+    }

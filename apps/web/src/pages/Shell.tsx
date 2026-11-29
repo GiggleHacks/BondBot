@@ -57,7 +57,6 @@ import { useComputerControls, useComputerState } from "./shell/computers/use-com
 import { useShellViewModes } from "./shell/computers/use-shell-view-modes";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
-import { multiviewHighlightedBotIds } from "./shell/multiview/multiview-state";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
@@ -217,11 +216,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     spaceId: bootstrapMe?.spaceId ?? shellSpaceId ?? "default",
     bots,
     activeBotId: active?.id,
+    open: multiviewOpen,
   });
-  const highlightedBotIds = useMemo(
-    () => multiviewHighlightedBotIds(multiviewOpen, multiview.tileIds, active?.id),
-    [multiviewOpen, multiview.tileIds, active?.id],
-  );
   const computerState = useComputerState({
     rpc,
     panel,
@@ -285,17 +281,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeBotId,
     openVoiceSettings: () => openSettings("voice"),
   });
-  const read = useChatRead({
-    rpc,
-    active,
-    groupId,
-    activeGroup,
-    setBots,
-    setGroups,
-    // Multiview covers the routed chat; it is only on screen when one of the tiles shows it.
-    hiddenBotId:
-      multiviewOpen && active && !multiview.tileIds.includes(active.id) ? active.id : undefined,
-  });
+  const hiddenBotId = multiview.coveredBotId;
+  const read = useChatRead({ rpc, active, groupId, activeGroup, setBots, setGroups, hiddenBotId });
   // A chat that wakes while it is open is already seen: read it, which ends the snooze.
   const openChatWoke = active
     ? chatWoke(active, snoozeNow)
@@ -729,7 +716,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             toggleSidebarSection={toggleSidebarSection}
             inGroup={inGroup}
             active={active}
-            selectedBotIds={highlightedBotIds}
+            selectedBotIds={multiview.highlightedBotIds}
             activeGroup={activeGroup}
             botsSidebarDensity={botsSidebarDensity}
             dismissedRunErrorIds={composer.dismissedRunErrorIds}
