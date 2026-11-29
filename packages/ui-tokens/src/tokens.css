@@ -113,6 +113,17 @@
   --radius: 0.75rem;
 }
 
+[data-theme="dark"][data-palette="gray"] {
+  color-scheme: dark;
+  --background: #111111;
+  --dialog: #1a1a1a;
+  --card: #1f1f1f;
+  --popover: #1f1f1f;
+  --muted: #1f1f1f;
+  --chat-user: #3d3d3d;
+  --sidebar: #0e0e0e;
+}
+
 [data-theme="dark"][data-palette="blue"] {
   color-scheme: dark;
   --background: #0b1220;

@@ -257,6 +257,7 @@ export default function General() {
               { key: "system", label: t`System` },
               { key: "light", label: t`Light` },
               { key: "dark", label: t`Dark` },
+              { key: "dark-gray", label: "Dark gray" },
               { key: "dark-blue", label: "Dark blue" },
               { key: "dark-purple", label: "Dark purple" },
             ]}

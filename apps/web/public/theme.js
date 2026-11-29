@@ -4,7 +4,7 @@
   let preference = "system";
   try {
     const stored = localStorage.getItem(key);
-    if (["system", "light", "dark", "dark-blue", "dark-purple"].includes(stored))
+    if (["system", "light", "dark", "dark-gray", "dark-blue", "dark-purple"].includes(stored))
       preference = stored;
   } catch {}
   const systemLight =
@@ -17,13 +17,13 @@
       : preference === "light"
         ? "light"
         : "dark";
-  const palette = { "dark-blue": "blue", "dark-purple": "purple" }[preference];
+  const palette = { "dark-gray": "gray", "dark-blue": "blue", "dark-purple": "purple" }[preference];
   const root = document.documentElement;
   root.dataset.theme = theme;
   if (palette) root.dataset.palette = palette;
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  const tinted = { blue: "#0b1220", purple: "#16141c" }[palette];
+  const tinted = { gray: "#111111", blue: "#0b1220", purple: "#16141c" }[palette];
   const plain = theme === "light" ? "#ffffff" : "#0a0a0a";
   if (meta) meta.setAttribute("content", tinted || plain);
   // Optional chat colours and typeface, chosen in Settings on this device.
@@ -40,6 +40,7 @@
     }
     const font = localStorage.getItem("bondbot.font");
     if (font) root.dataset.font = font;
+    if (localStorage.getItem("bondbot.textSize") === "large") root.dataset.textSize = "large";
   } catch {}
   // macOS draws regular text at 420 (see --font-weight-normal); iPads report a Mac platform too.
   const nav = typeof navigator === "object" ? navigator : undefined;

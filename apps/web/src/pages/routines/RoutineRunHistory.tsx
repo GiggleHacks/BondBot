@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
+import type { RoutineRun, RoutineRunCursor, RunActivityRow } from "@rakazo/contracts";
 import {
   formatRoutineRunAt,
   mergeRoutineRunPages,
@@ -13,8 +13,16 @@ import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
+
+function statusTone(status: RunActivityRow["status"]): string {
+  if (status === "failed") return "text-destructive";
+  if (status === "cancelled") return "text-muted-foreground";
+  if (status === "completed") return "text-success";
+  if (status === "waiting_input" || status === "waiting_takeover") return "text-warning";
+  return "text-foreground";
+}
+
 import { useSpaceQueries } from "../../lib/query/query";
-import { statusTone } from "../space/ActivityList";
 
 export function RoutineRunHistory({ routineId }: { routineId: string }) {
   const { t } = useLingui();

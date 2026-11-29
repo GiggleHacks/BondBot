@@ -73,3 +73,23 @@ export function applyAppFont(): void {
 }
 
 appFontPreference.subscribe(applyAppFont);
+
+export const TEXT_SIZES = ["default", "large"] as const;
+
+export type TextSize = (typeof TEXT_SIZES)[number];
+
+/** Large raises the small and body text one step (chat-style.css); headings keep their size. */
+export const textSizePreference = createStoredPreference<TextSize>({
+  key: "bondbot.textSize",
+  parse: (raw) => (raw === "large" ? "large" : "default"),
+  serialize: (size) => (size === "default" ? null : size),
+});
+
+/** Sets `data-text-size`, which chat-style.css reads; public/theme.js sets it before first paint. */
+export function applyTextSize(): void {
+  if (typeof document === "undefined") return;
+  if (textSizePreference.get() === "large") document.documentElement.dataset.textSize = "large";
+  else delete document.documentElement.dataset.textSize;
+}
+
+textSizePreference.subscribe(applyTextSize);

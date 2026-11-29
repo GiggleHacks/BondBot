@@ -2,15 +2,12 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { SearchHit } from "@rakazo/contracts";
 import { SEARCH_QUERY_MAX_LENGTH } from "@rakazo/contracts";
 import { sliceWellFormed } from "@rakazo/core";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ActivityListFilters } from "../../../lib/activity-list-filters";
-import { emptyActivityFilters } from "../../../lib/activity-list-filters";
-import { activityModePreference } from "../../../lib/preferences/activity-mode";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import type { useShellNavigation } from "../use-shell-navigation";
 
-/** The sidebar's search box: it filters the roster, searches the space, or filters runs in Activity. */
+/** The sidebar's search box: it filters the roster and searches the space. */
 export function useSidebarSearch({
   rpc,
   navigate,
@@ -26,22 +23,8 @@ export function useSidebarSearch({
     error: string | null;
   } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
-  const activityMode = activityModePreference.use();
-  const [activityFilters, setActivityFilters] = useState<ActivityListFilters>(emptyActivityFilters);
-  const [activityFiltersExpanded, setActivityFiltersExpanded] = useState(false);
-  const activityFiltersId = useId();
-  const activityFilterCount =
-    Number(activityFilters.status !== "all") +
-    Number(Boolean(activityFilters.dateRange.from)) +
-    Number(Boolean(activityFilters.dateRange.to));
-  const toggleActivityMode = useCallback(() => {
-    setQuery("");
-    setActivityFilters(emptyActivityFilters());
-    setActivityFiltersExpanded(false);
-    activityModePreference.set(!activityModePreference.get());
-  }, []);
   const spaceQuery = query.trim();
-  const showSpaceSearch = !activityMode && spaceQuery.length > 0;
+  const showSpaceSearch = spaceQuery.length > 0;
 
   // Identify this query occurrence, not just its text: A → B → A must not revive old hits.
   // Use the full trimmed query, since different inputs can share the same capped RPC text.
@@ -103,14 +86,6 @@ export function useSidebarSearch({
     retrySearch: () => setSearchAttempt((attempt) => attempt + 1),
     showSpaceSearch,
     jumpToSearchHit,
-    activityMode,
-    toggleActivityMode,
-    activityFilters,
-    setActivityFilters,
-    activityFiltersExpanded,
-    setActivityFiltersExpanded,
-    activityFiltersId,
-    activityFilterCount,
   };
 }
 

@@ -10,8 +10,7 @@ import { Check, Star } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shortModelLabel } from "../lib/model-label";
 import { useSave, useSpaceQueries } from "../lib/query/query";
-import { ModelBrandIcon, modelBrandInfo, modelBrandKey } from "./ModelBrandIcon";
-import { modelGlowColorFor } from "./ModelEdgeGlow";
+import { ModelBrandIcon, modelBrandColor, modelBrandInfo, modelBrandKey } from "./ModelBrandIcon";
 import type { IconSpec } from "./ModelSwitchFx";
 import { playModelSwitchFx } from "./ModelSwitchFx";
 
@@ -181,7 +180,7 @@ export function ModelSwitcherView({
       from: iconSpecFor(bot.modelProvider, bot.modelId),
       to: iconSpecFor(to.provider, to.modelId),
       // biome-ignore lint/plugin: drawn on a canvas, which takes no theme token.
-      color: modelGlowColorFor(to.provider, to.modelId) ?? "#d4d4d8",
+      color: modelBrandColor(to.provider, to.modelId) ?? "#d4d4d8",
     });
   }
 

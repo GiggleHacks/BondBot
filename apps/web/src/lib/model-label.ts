@@ -40,18 +40,9 @@ export function shortModelLabel(modelId: string): string {
     .join(" ");
 }
 
-/** The colour of the faint edge around the chat; Grok follows the text colour (silver on dark, black on light). */
-export const MODEL_GLOW_COLORS: Record<string, string> = {
+/** Each model maker's colour, for the switch note and effect; Grok follows the text colour. */
+export const MODEL_BRAND_COLORS: Record<string, string> = {
   xai: "currentColor",
   deepseek: "#4d6bfe",
   anthropic: "#D97757",
 };
-
-/** Inset shadow for a colour; `currentColor` is mixed so it never turns solid. */
-export function glowShadow(color: string): string {
-  const mix = (percent: number) =>
-    color === "currentColor"
-      ? `color-mix(in srgb, currentColor ${percent}%, transparent)`
-      : `color-mix(in srgb, ${color} ${percent}%, transparent)`;
-  return `inset 0 0 0 1px ${mix(24)}, inset 0 0 34px ${mix(10)}`;
-}

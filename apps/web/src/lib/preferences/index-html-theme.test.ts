@@ -20,7 +20,7 @@ describe("index.html theme bootstrap", () => {
       `theme === "light" ? "${webLightTokens.background.toLowerCase()}" : "${webDarkTokens.background.toLowerCase()}"`,
     );
     expect(script).toContain(
-      `{ blue: "${darkPaletteOverrides.blue.background.toLowerCase()}", purple: "${darkPaletteOverrides.purple.background.toLowerCase()}" }`,
+      `{ gray: "${darkPaletteOverrides.gray.background.toLowerCase()}", blue: "${darkPaletteOverrides.blue.background.toLowerCase()}", purple: "${darkPaletteOverrides.purple.background.toLowerCase()}" }`,
     );
   });
 

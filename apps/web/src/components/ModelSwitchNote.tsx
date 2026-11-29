@@ -1,8 +1,7 @@
 // Local addition (David, 2026-11-21): the small centred note in the chat where the bot's model was switched.
 
 import { shortModelLabel } from "../lib/model-label";
-import { ModelBrandIcon, modelBrandKey } from "./ModelBrandIcon";
-import { modelGlowColorFor } from "./ModelEdgeGlow";
+import { ModelBrandIcon, modelBrandColor, modelBrandKey } from "./ModelBrandIcon";
 
 export function ModelSwitchNote({
   provider,
@@ -13,7 +12,7 @@ export function ModelSwitchNote({
   modelId: string;
   createdAt?: string;
 }) {
-  const color = modelGlowColorFor(provider, modelId) ?? "currentColor";
+  const color = modelBrandColor(provider, modelId) ?? "currentColor";
   const time = createdAt
     ? new Date(createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : "";

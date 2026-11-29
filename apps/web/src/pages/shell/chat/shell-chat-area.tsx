@@ -4,7 +4,6 @@ import { Button } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps } from "react";
 import { lazy, Suspense } from "react";
-import { ModelEdgeGlow } from "../../../components/ModelEdgeGlow";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
 import type { useChatPreferences } from "../../../lib/preferences/chat-preferences";
@@ -232,9 +231,6 @@ export function ShellChatArea({
           }}
           header={
             <>
-              {active && !inGroup ? (
-                <ModelEdgeGlow provider={active.modelProvider} modelId={active.modelId} />
-              ) : null}
               <ChatHeader
                 inGroup={inGroup}
                 active={active}
