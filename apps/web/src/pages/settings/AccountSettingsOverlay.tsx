@@ -79,6 +79,7 @@ import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query"
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
 import { reasoningPreference } from "../../lib/reasoning-preference";
+import { useBotAvatarSetOptions } from "../shell/bots/bot-style-picker";
 import { AppIconPicker } from "./AppIconPicker";
 import {
   AppearancePicker,
@@ -170,6 +171,7 @@ export function GeneralSettingsPanels({
   const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
+  const botStyleOptions = useBotAvatarSetOptions();
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const streamRepliesId = useId();
   const showToolActivity = toolActivityPreference.use();
@@ -392,28 +394,20 @@ export function GeneralSettingsPanels({
             }
             control={
               <div className="space-y-1">
-                <ToggleGroup
+                <OptionSelect
+                  className="w-56 max-w-full"
                   aria-labelledby={botStyleLabelId}
                   data-testid="bot-style-select"
-                  value={botAvatarSet ? [botAvatarSet] : []}
-                  onValueChange={([next]) => {
-                    if (!next || next === botAvatarSet) return;
+                  options={botStyleOptions}
+                  value={botAvatarSet ?? "organic"}
+                  onValueChange={(next) => {
+                    if (next === botAvatarSet) return;
                     setBotStyleError(null);
-                    onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
+                    onBotAvatarSetChange(next).catch(() =>
                       setBotStyleError(t`Couldn't update bot style`),
                     );
                   }}
-                  spacing={1}
-                  variant="segmented"
-                  className="grid min-w-0 grid-cols-2"
-                >
-                  <ToggleGroupItem value="organic">
-                    <Trans>Original</Trans>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="rakazo">
-                    <Trans>Rakazo</Trans>
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                />
                 {botStyleError ? (
                   <p role="alert" className="text-body-sm text-destructive">
                     {botStyleError}

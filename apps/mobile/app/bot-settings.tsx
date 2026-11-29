@@ -44,6 +44,7 @@ import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
 import { Chevron } from "../components/ui/row-accessories";
 import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
+import { useBotAvatarSetChoices } from "../lib/bots/bot-avatar-sets";
 import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
@@ -87,6 +88,7 @@ function BotSettings() {
   const [color, setColor] = useState<string>(DEFAULT_BOT_AVATAR_COLOR);
   const [computerMode, setComputerMode] = useState<ComputerMode>("team");
   const [avatarSet, setAvatarSet] = useState<BotAvatarSet>("organic");
+  const avatarSetChoices = useBotAvatarSetChoices();
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(focus === "model" || pickedModel !== undefined);
   const [modelKey, setModelKey] = useState("");
@@ -797,10 +799,7 @@ function BotSettings() {
             ) : null}
             <MenuPicker
               label={t`Icon set`}
-              choices={[
-                { key: "organic", label: t`Original` },
-                { key: "rakazo", label: t`Rakazo` },
-              ]}
+              choices={avatarSetChoices}
               value={avatarSet}
               onChange={(next) => {
                 setAvatarSet(resolveBotAvatarSet(next));

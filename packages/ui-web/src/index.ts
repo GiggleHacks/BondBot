@@ -57,4 +57,5 @@ export { GroupAvatar, type GroupAvatarMember, type GroupAvatarProps } from "./gr
 export { cn } from "./lib/utils.js";
 export { LogoAvatar } from "./logo-avatar.js";
 export { ModelSettingsFields } from "./model-settings-fields.js";
+export { PixelAvatar } from "./pixel-avatar.js";
 export { SectionHeading } from "./section-heading.js";
