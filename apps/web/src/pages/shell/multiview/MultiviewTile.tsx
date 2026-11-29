@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Me } from "@rakazo/contracts";
-import { connectedModelChoices, modelOptionKey } from "@rakazo/core";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
@@ -12,7 +11,6 @@ import {
   PopoverTrigger,
   Spinner,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
 import {
   Camera,
   Check,
@@ -30,18 +28,17 @@ import {
   Trash2,
 } from "lucide-react";
 import type { RefObject } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { screenshotFileName } from "../../../components/computers/SaveScreenshotButton";
-import { ModelBrandIcon, modelBrandKey } from "../../../components/ModelBrandIcon";
 import { ASLEEP_AVATAR_CLASS, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
-import { shortModelLabel } from "../../../lib/model-label";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { SpaceQueries } from "../../../lib/query/query";
-import { useSave, useSpaceQueries } from "../../../lib/query/query";
+import { useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { ComposerModelPicker } from "../composer/composer-model-picker";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import { DesktopKindEmptyState, resolveOwnedComputerScreen } from "../computers/computer-view";
 import type { ComputerVpnController } from "../use-computer-vpn";
@@ -85,6 +82,7 @@ export function MultiviewTile({
   onBotUpdated,
   onUpgrade,
   onSendError,
+  modelPicker,
 }: {
   bot: Bot;
   bots: Bot[];
@@ -115,6 +113,8 @@ export function MultiviewTile({
   onBotUpdated: (updated: Bot) => void;
   onUpgrade: () => void;
   onSendError: (message: string) => void;
+  /** The model and effort picker for this tile; null when the chat picker setting is off. */
+  modelPicker: { onConnect: () => void } | null;
 }) {
   const { t } = useLingui();
   const tile = useMultiviewTile({
@@ -128,7 +128,6 @@ export function MultiviewTile({
     streamReplies,
     sandboxProvider,
     refreshBots,
-    onBotUpdated,
     onUpgrade,
     onSendError,
   });
@@ -446,10 +445,6 @@ export function MultiviewTile({
                 }}
               />
 
-              {modelBrandKey(bot.modelProvider, bot.modelId) ? (
-                <InlineModelPicker bot={bot} onSwitch={tile.switchModel} />
-              ) : null}
-
               {botVpn && vpn.overview ? (
                 <div className="border-t border-border/60 pt-1">
                   <ComputerVpnPopover
@@ -687,6 +682,15 @@ export function MultiviewTile({
         onOpenFullChat={() => onOpenFullChat(bot.id)}
         onOpenComputer={tile.computerControls.onOpenComputer}
         onReleaseComputer={tile.computerControls.onReleaseComputer}
+        modelPicker={
+          modelPicker ? (
+            <ComposerModelPicker
+              bot={bot}
+              onSaved={onBotUpdated}
+              onConnect={modelPicker.onConnect}
+            />
+          ) : null
+        }
       />
     </section>
   );
@@ -718,95 +722,5 @@ function MenuRow({
       <span className={cn("shrink-0", !danger && "text-muted-foreground")}>{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </button>
-  );
-}
-
-function InlineModelPicker({
-  bot,
-  onSwitch,
-}: {
-  bot: Bot;
-  onSwitch: (choice: { provider: string; modelId: string }) => Promise<unknown>;
-}) {
-  const { t } = useLingui();
-  const [expanded, setExpanded] = useState(false);
-  const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const queries = useSpaceQueries();
-  const credentials = useQuery(queries.models.credentials.queryOptions()).data;
-  const catalog = useQuery(queries.models.list.queryOptions()).data;
-  const choices = useMemo(
-    () => connectedModelChoices(credentials ?? [], catalog ?? []),
-    [credentials, catalog],
-  );
-  const currentKey =
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "";
-  const activeChoice = choices.find((choice) => choice.key === currentKey);
-  const label = activeChoice
-    ? shortModelLabel(activeChoice.modelId)
-    : bot.modelId
-      ? shortModelLabel(bot.modelId)
-      : t`Model`;
-
-  return (
-    <div className="border-t border-border/60 pt-1">
-      <button
-        type="button"
-        onClick={() => setExpanded((open) => !open)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-start text-body-sm text-foreground transition-colors hover:bg-muted"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <ModelBrandIcon
-            modelProvider={bot.modelProvider}
-            modelId={bot.modelId}
-            className="size-3.5 shrink-0"
-          />
-          <span className="truncate">{label}</span>
-        </span>
-        <ChevronDown
-          size={13}
-          className={cn(
-            "shrink-0 text-muted-foreground transition-transform",
-            expanded && "rotate-180",
-          )}
-          aria-hidden="true"
-        />
-      </button>
-      {expanded ? (
-        <div className="mt-1 max-h-40 space-y-0.5 overflow-y-auto ps-2">
-          {choices.map((choice) => {
-            const selected = choice.key === currentKey;
-            return (
-              <button
-                key={choice.key}
-                type="button"
-                disabled={Boolean(pendingKey)}
-                onClick={async () => {
-                  if (selected) return;
-                  setPendingKey(choice.key);
-                  try {
-                    await onSwitch({ provider: choice.provider, modelId: choice.modelId });
-                    setExpanded(false);
-                  } finally {
-                    setPendingKey(null);
-                  }
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2 py-1 text-start text-caption transition-colors",
-                  selected ? "bg-muted font-medium text-foreground" : "hover:bg-muted/60",
-                )}
-              >
-                <ModelBrandIcon
-                  modelProvider={choice.provider}
-                  modelId={choice.modelId}
-                  className="size-3.5 shrink-0"
-                />
-                <span className="min-w-0 flex-1 truncate">{shortModelLabel(choice.modelId)}</span>
-                {selected ? <Check size={12} className="shrink-0 text-emerald-400" /> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
   );
 }

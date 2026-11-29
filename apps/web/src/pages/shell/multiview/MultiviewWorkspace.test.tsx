@@ -9,6 +9,7 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewWorkspace } from "./MultiviewWorkspace";
+import { useMultiviewTiles } from "./use-multiview-tiles";
 
 vi.mock("@lingui/core/macro", () => ({
   t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
@@ -71,39 +72,44 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderWorkspace(isMobile: boolean, onExit = vi.fn()) {
-  act(() =>
-    root.render(
-      <MultiviewWorkspace
-        spaceId="space-1"
-        isMobile={isMobile}
-        drawerOpen={false}
-        covered={false}
-        bots={bots}
-        botsRef={{ current: bots }}
-        archivedBots={[]}
-        activeBotId="b1"
-        rpc={{} as ReturnType<typeof createSpaceRpc>}
-        queries={{} as SpaceQueries}
-        meId="user-1"
-        streamReplies
-        showToolActivity={false}
-        sandboxProvider="docker"
-        vpn={{ overview: null } as unknown as ComputerVpnController}
-        maximizedBotId={null}
-        onOpenNavigation={vi.fn()}
-        onMaximize={vi.fn()}
-        onOpenFullChat={vi.fn()}
-        onOpenBot={vi.fn()}
-        onCreateBot={vi.fn()}
-        onExit={onExit}
-        refreshBots={vi.fn(async () => {})}
-        onBotUpdated={vi.fn()}
-        onUpgrade={vi.fn()}
-        onSendError={vi.fn()}
-      />,
-    ),
+function WorkspaceHarness({ isMobile, onExit }: { isMobile: boolean; onExit: () => void }) {
+  const tiles = useMultiviewTiles({ spaceId: "space-1", bots, activeBotId: "b1" });
+  return (
+    <MultiviewWorkspace
+      spaceId="space-1"
+      isMobile={isMobile}
+      drawerOpen={false}
+      covered={false}
+      bots={bots}
+      botsRef={{ current: bots }}
+      archivedBots={[]}
+      activeBotId="b1"
+      rpc={{} as ReturnType<typeof createSpaceRpc>}
+      queries={{} as SpaceQueries}
+      meId="user-1"
+      streamReplies
+      showToolActivity={false}
+      sandboxProvider="docker"
+      vpn={{ overview: null } as unknown as ComputerVpnController}
+      maximizedBotId={null}
+      onOpenNavigation={vi.fn()}
+      onMaximize={vi.fn()}
+      onOpenFullChat={vi.fn()}
+      onOpenBot={vi.fn()}
+      onCreateBot={vi.fn()}
+      onExit={onExit}
+      refreshBots={vi.fn(async () => {})}
+      onBotUpdated={vi.fn()}
+      onUpgrade={vi.fn()}
+      onSendError={vi.fn()}
+      tiles={tiles}
+      modelPicker={null}
+    />
   );
+}
+
+function renderWorkspace(isMobile: boolean, onExit = vi.fn()) {
+  act(() => root.render(<WorkspaceHarness isMobile={isMobile} onExit={onExit} />));
   return { onExit };
 }
 

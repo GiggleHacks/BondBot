@@ -69,7 +69,6 @@ export function useMultiviewTile({
   streamReplies,
   sandboxProvider,
   refreshBots,
-  onBotUpdated,
   onUpgrade,
   onSendError,
 }: {
@@ -83,7 +82,6 @@ export function useMultiviewTile({
   streamReplies: boolean;
   sandboxProvider: Me["sandboxProvider"] | undefined;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
-  onBotUpdated: (updated: Bot) => void;
   onUpgrade: () => void;
   onSendError: (message: string) => void;
 }) {
@@ -369,23 +367,6 @@ export function useMultiviewTile({
     [bot.id, onSendError, refreshThread, rpc, t],
   );
 
-  const switchModel = useCallback(
-    async (choice: { provider: string; modelId: string }) => {
-      const updated = await rpc.bots.update({
-        botId: bot.id,
-        modelProvider: choice.provider,
-        modelId: choice.modelId,
-      });
-      onBotUpdated(updated);
-      bestEffort("multiview.refreshBotsAfterModel", refreshBots());
-      return {
-        provider: updated.modelProvider ?? choice.provider,
-        modelId: updated.modelId ?? choice.modelId,
-      };
-    },
-    [bot.id, onBotUpdated, refreshBots, rpc],
-  );
-
   const wakeComputer = useCallback(
     () => void computerControls.openComputer(bot.id, false, true),
     [bot.id, computerControls],
@@ -407,7 +388,6 @@ export function useMultiviewTile({
     stop,
     answerMessage,
     reactToMessage,
-    switchModel,
     refreshThread: async () => {
       await refreshThread(bot.id);
     },

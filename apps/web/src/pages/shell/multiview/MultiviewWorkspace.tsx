@@ -21,18 +21,16 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewTile } from "./MultiviewTile";
-import type { MultiviewCount, MultiviewSpaceConfig } from "./multiview-state";
+import type { MultiviewCount } from "./multiview-state";
 import {
   MULTIVIEW_MAX_TILES,
   mobileMultiviewPageCount,
-  readMultiviewConfig,
   removeMultiviewTile,
   resizeMultiviewTiles,
-  resolveMultiviewTileIds,
   swapMultiviewTile,
   visibleMobileTileIds,
-  writeMultiviewConfig,
 } from "./multiview-state";
+import type { MultiviewTiles } from "./use-multiview-tiles";
 import "./multiview.css";
 
 /**
@@ -66,6 +64,8 @@ export function MultiviewWorkspace({
   onBotUpdated,
   onUpgrade,
   onSendError,
+  tiles,
+  modelPicker,
 }: {
   spaceId: string;
   isMobile: boolean;
@@ -93,32 +93,21 @@ export function MultiviewWorkspace({
   onBotUpdated: (updated: Bot) => void;
   onUpgrade: () => void;
   onSendError: (message: string) => void;
+  tiles: MultiviewTiles;
+  /** The model and effort picker each tile shows; null when the chat picker setting is off. */
+  modelPicker: { onConnect: () => void } | null;
 }) {
   const { t } = useLingui();
-  const [config, setConfig] = useState<MultiviewSpaceConfig>(() => readMultiviewConfig(spaceId));
+  const { config, tileIds, updateConfig } = tiles;
   const [mobilePage, setMobilePage] = useState(0);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    setConfig(readMultiviewConfig(spaceId));
     setMobilePage(0);
   }, [spaceId]);
 
-  const tileIds = useMemo(
-    () => resolveMultiviewTileIds(config.tileBotIds, bots, activeBotId),
-    [config.tileBotIds, bots, activeBotId],
-  );
-
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const liveBotCount = useMemo(() => bots.filter((bot) => !bot.archivedAt).length, [bots]);
-
-  function updateConfig(updater: (prev: MultiviewSpaceConfig) => MultiviewSpaceConfig) {
-    setConfig((prev) => {
-      const next = updater(prev);
-      writeMultiviewConfig(spaceId, next);
-      return next;
-    });
-  }
 
   const mobilePages = mobileMultiviewPageCount(tileIds.length);
   const clampedMobilePage = mobilePage >= mobilePages ? 0 : mobilePage;
@@ -427,6 +416,7 @@ export function MultiviewWorkspace({
                   onBotUpdated={onBotUpdated}
                   onUpgrade={onUpgrade}
                   onSendError={onSendError}
+                  modelPicker={modelPicker}
                 />
               </div>
             );

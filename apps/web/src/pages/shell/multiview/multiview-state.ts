@@ -72,6 +72,16 @@ export function writeMultiviewConfig(spaceId: string, config: MultiviewSpaceConf
   writeStoredString(multiviewStorageKey(spaceId), JSON.stringify(config));
 }
 
+/** The bots the sidebar highlights: every open tile in Multiview, otherwise the chat's bot. */
+export function multiviewHighlightedBotIds(
+  multiviewOpen: boolean,
+  tileIds: readonly string[],
+  activeBotId: string | undefined,
+): ReadonlySet<string> {
+  if (multiviewOpen) return new Set(tileIds);
+  return new Set(activeBotId ? [activeBotId] : []);
+}
+
 export function clampMultiviewChatHeight(height: number): number {
   return Math.min(
     MULTIVIEW_MAX_CHAT_HEIGHT,

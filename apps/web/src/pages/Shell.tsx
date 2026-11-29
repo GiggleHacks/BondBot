@@ -57,6 +57,8 @@ import { useComputerControls, useComputerState } from "./shell/computers/use-com
 import { useShellViewModes } from "./shell/computers/use-shell-view-modes";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
+import { multiviewHighlightedBotIds } from "./shell/multiview/multiview-state";
+import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
@@ -211,6 +213,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
   const { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot } =
     useShellViewModes({ inGroup, hasActiveBot: Boolean(active), navigate, setMobileSidebarOpen });
+  const multiview = useMultiviewTiles({
+    spaceId: bootstrapMe?.spaceId ?? shellSpaceId ?? "default",
+    bots,
+    activeBotId: active?.id,
+  });
+  const highlightedBotIds = useMemo(
+    () => multiviewHighlightedBotIds(multiviewOpen, multiview.tileIds, active?.id),
+    [multiviewOpen, multiview.tileIds, active?.id],
+  );
   const computerState = useComputerState({
     rpc,
     panel,
@@ -708,6 +719,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             toggleSidebarSection={toggleSidebarSection}
             inGroup={inGroup}
             active={active}
+            selectedBotIds={highlightedBotIds}
             activeGroup={activeGroup}
             botsSidebarDensity={botsSidebarDensity}
             dismissedRunErrorIds={composer.dismissedRunErrorIds}
@@ -760,6 +772,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         userId={userId}
         shellSpaceId={shellSpaceId}
         chatPreferences={chatPreferences}
+        multiview={multiview}
         userBubble={userBubble}
         active={active}
         activeGroup={activeGroup}

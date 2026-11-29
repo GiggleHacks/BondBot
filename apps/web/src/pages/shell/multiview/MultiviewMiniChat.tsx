@@ -9,7 +9,7 @@ import type {
 import { chatUserBubbleColors } from "@rakazo/core";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
-import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
+import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { useRef, useState } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
@@ -58,6 +58,7 @@ export function MultiviewMiniChat({
   onOpenFullChat,
   onOpenComputer,
   onReleaseComputer,
+  modelPicker,
 }: {
   bot: Bot;
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -98,6 +99,8 @@ export function MultiviewMiniChat({
     runId: string | undefined,
     reason: ComputerReleaseReason,
   ) => Promise<void>;
+  /** The model and effort picker beside Send, when the chat setting shows it. */
+  modelPicker: ReactNode;
 }) {
   const { t } = useLingui();
   const [draft, setDraft] = useState("");
@@ -285,6 +288,7 @@ export function MultiviewMiniChat({
           }}
           className="flex items-end gap-1.5 border-t border-border/50 px-2 py-1.5"
         >
+          {modelPicker}
           <textarea
             rows={fill ? 2 : 1}
             value={draft}

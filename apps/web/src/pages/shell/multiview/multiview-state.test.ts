@@ -2,6 +2,7 @@ import type { Bot } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   mobileMultiviewPageCount,
+  multiviewHighlightedBotIds,
   readMultiviewConfig,
   removeMultiviewTile,
   resizedChatHeight,
@@ -32,6 +33,11 @@ describe("multiview-state", () => {
     makeBot("b4", { computerMode: "team" }),
     makeBot("archived", { archivedAt: "2026-11-20T00:00:00Z" }),
   ];
+
+  it("highlights every open tile in Multiview and only the chat's bot otherwise", () => {
+    expect([...multiviewHighlightedBotIds(true, ["b2", "b3"], "b1")]).toEqual(["b2", "b3"]);
+    expect([...multiviewHighlightedBotIds(false, ["b2", "b3"], "b1")]).toEqual(["b1"]);
+  });
 
   it("auto-fills at least two live bots, preferring active and dedicated bots", () => {
     expect(resolveMultiviewTileIds([], bots, "b1")).toEqual(["b1", "b2"]);

@@ -18,6 +18,7 @@ import type { useComputerState } from "../computers/use-computer";
 import type { useComputerControls } from "../computers/use-computer-controls";
 import { DockedScreen } from "../DockedScreen";
 import type { MultiviewWorkspace as MultiviewWorkspaceType } from "../multiview/MultiviewWorkspace";
+import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
 import type { useShellDialogs } from "../shell-dialogs";
 import type { useMobileSidebar } from "../sidebar/use-mobile-sidebar";
 import type { useSpaceRoster } from "../sidebar/use-space-roster";
@@ -57,6 +58,7 @@ export function ShellChatArea({
   userId,
   shellSpaceId,
   chatPreferences,
+  multiview,
   userBubble,
   active,
   activeGroup,
@@ -172,6 +174,7 @@ export function ShellChatArea({
   call: ReturnType<typeof useBotCall>["call"];
   openCall: ReturnType<typeof useBotCall>["openCall"];
   toggleMultiview: () => void;
+  multiview: MultiviewTiles;
   screenDockActive: boolean;
   showNewBotPrompt: boolean;
   roster: Roster;
@@ -217,6 +220,12 @@ export function ShellChatArea({
             }
             onUpgrade={() => openSettings("billing")}
             onSendError={(message) => composer.setSendError(message)}
+            tiles={multiview}
+            modelPicker={
+              chatPreferences.composerModelPicker
+                ? { onConnect: () => openSettings("models") }
+                : null
+            }
           />
         </Suspense>
       ) : (

@@ -67,6 +67,7 @@ export function SidebarRoster({
   toggleSidebarSection,
   inGroup,
   active,
+  selectedBotIds,
   activeGroup,
   botsSidebarDensity,
   dismissedRunErrorIds,
@@ -97,6 +98,8 @@ export function SidebarRoster({
   toggleSidebarSection: (key: string) => void;
   inGroup: boolean;
   active: Pick<Bot, "id"> | undefined;
+  /** Bots shown as selected: the open Multiview tiles, or the chat's bot alone. */
+  selectedBotIds: ReadonlySet<string>;
   activeGroup: Pick<Group, "id"> | undefined;
   botsSidebarDensity: BotsSidebarDensity;
   dismissedRunErrorIds: ReadonlySet<string>;
@@ -270,7 +273,7 @@ export function SidebarRoster({
             >
               {group.bots.map((item) => {
                 const selected =
-                  (item.kind === "bot" && !inGroup && active?.id === item.chat.id) ||
+                  (item.kind === "bot" && !inGroup && selectedBotIds.has(item.chat.id)) ||
                   (item.kind === "group" && inGroup && activeGroup?.id === item.chat.id);
                 const compact = botsSidebarDensity === "compact";
                 const workStatusLabel =
