@@ -489,3 +489,9 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Verified live: services healthy, API reports 1.18.5, no api, worker, web or supervisor error lines, web carries 0.13.5 and the folding, 9 of 9 VPN tunnels up.
 - Checked before deploying: full typecheck, web and mobile unit tests, chat browser tests, and folding with find in a local copy of the app. Not checked: the live app while signed in, or a real phone.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0135-20261129/rollback.sh (0.13.4 app image; the database stays).
+
+## v0.14.0 / 1.19.0 (2026-11-29)  Rakazo base update
+
+- Merged upstream Rakazo main (43 commits, up to a4bd5113e). BondBot names, PIN sign-in, Stop all and the chat layout are kept.
+- New from upstream, among others: a page can be installed as its own app from the browser or the desktop app, a page can ask its bot and show the answer, cards for connecting apps continue the chat once connected, gallery photos can be enlarged and stepped through, a bot's Team Computer desktop closes after 30 idle minutes, clearer messages for content filters and image limits, Stop now reaches a quiet turn through a database signal instead of a once-a-second check, and lower API and worker memory use. Five migrations, all additive (one index drop is deferred to the next deploy).
+- Stop all: chats are now stopped one database transaction at a time, so stopping many busy chats at once no longer holds every database connection and slows the rest of the app. Open screens get one refresh signal instead of one per chat.
