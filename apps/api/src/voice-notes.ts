@@ -61,6 +61,8 @@ const STALE_MS = 3 * 60_000;
 const SWEEP_MS = 60_000;
 /** An upload untouched this long (a phone that never came back online) is dropped. */
 const ABANDONED_MS = 7 * 24 * 60 * 60_000;
+/** Files a processing pass makes from the parts. */
+const WORKING_FILES = ["source", "speech-source", "note.m4a", "speech.wav", "piece.ogg"];
 /** A note that failed and was never retried is dropped this long after. */
 const FAILED_KEEP_MS = 14 * 24 * 60 * 60_000;
 /** Folders no note owns are looked for this often, and only once they are this old. */
@@ -321,6 +323,19 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     throw lastError;
   }
 
+  /**
+   * Each pass rebuilds these from the parts, so none outlive it. A note that failed keeps only
+   * its parts while it waits for a retry, not several decoded copies of the whole recording.
+   */
+  async function removeWorkingCopies(id: string) {
+    const dir = noteDir(deps, id);
+    await Promise.all(
+      WORKING_FILES.map((name) =>
+        bestEffort("remove a voice note working file", rm(path.join(dir, name), { force: true })),
+      ),
+    );
+  }
+
   /** Joins the first `parts` parts into one file using a single file handle, one part in memory at a time. */
   async function assemble(
     id: string,
@@ -575,7 +590,14 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         deps.prisma,
         `voice-note:${id}`,
         { ttlMs: LEASE_TTL_MS, signal: shutdown.signal },
-        (lease) => limited(() => work(id, lease.signal), lease.signal),
+        (lease) =>
+          limited(async () => {
+            try {
+              await work(id, lease.signal);
+            } finally {
+              await removeWorkingCopies(id);
+            }
+          }, lease.signal),
       );
     } catch (error) {
       if (error instanceof LeaseHeldError || error instanceof LeaseLostError) return;

@@ -214,6 +214,12 @@ export class VoiceNoteRecorder {
         // Already gone.
       }
     }
+    // A slice the browser delivers after this would write the note back as recording, and a
+    // discarded note would then be recovered and sent.
+    if (this.media) {
+      this.media.ondataavailable = null;
+      this.media.onerror = null;
+    }
     this.media = null;
     this.stream = null;
     this.note = null;

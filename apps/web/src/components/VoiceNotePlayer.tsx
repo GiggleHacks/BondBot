@@ -20,9 +20,9 @@ const AUTOLOAD_MAX_BYTES = 8 * 1024 * 1024;
 let current: { pause: () => void } | null = null;
 let sharedSpeed = 1;
 
-// Reuse one AudioContext and cap concurrent waveform decodes so scrolling a long chat
+// Reuse one decoding context and cap concurrent waveform decodes so scrolling a long chat
 // never hits browser AudioContext limits or spikes mobile memory.
-let decodeCtx: AudioContext | null = null;
+let decodeCtx: BaseAudioContext | null = null;
 const MAX_CONCURRENT_DECODES = 2;
 let activeDecodes = 0;
 const decodeWaiters: Array<() => void> = [];
@@ -41,10 +41,21 @@ async function withDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-function getDecodeContext(): AudioContext | null {
-  if (typeof AudioContext === "undefined") return null;
-  if (!decodeCtx || decodeCtx.state === "closed") {
-    decodeCtx = new AudioContext();
+/**
+ * Only the waveform's 40 bars and the length come from decoding, so it decodes at a low rate:
+ * a 20-minute note takes about 40 MB this way instead of about 230 MB at the device's rate.
+ */
+const PEAK_SAMPLE_RATE = 8_000;
+
+function getDecodeContext(): BaseAudioContext | null {
+  if (decodeCtx && !(decodeCtx instanceof AudioContext && decodeCtx.state === "closed")) {
+    return decodeCtx;
+  }
+  try {
+    decodeCtx = new OfflineAudioContext(1, 1, PEAK_SAMPLE_RATE);
+  } catch {
+    // A browser without that rate decodes at the device's own.
+    decodeCtx = typeof AudioContext === "undefined" ? null : new AudioContext();
   }
   return decodeCtx;
 }
@@ -135,14 +146,14 @@ export function VoiceNotePlayer({
         const bytes = await fetchArtifactBytes(target, artifactId);
         if (state.gone) return;
         state.url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
-        const result = await analyse(bytes);
-        if (state.gone) return;
-        if (result) {
-          setPeaks(result.peaks);
-          setAnalysed(result.duration);
-        }
+        // Playback starts now; the real waveform replaces the placeholder once it is decoded.
         setSrc(state.url);
         setStatus("ready");
+        void analyse(bytes).then((result) => {
+          if (state.gone || !result) return;
+          setPeaks(result.peaks);
+          setAnalysed(result.duration);
+        });
       } catch {
         if (!state.gone) setStatus("error");
       } finally {
@@ -361,7 +372,14 @@ export function VoiceNotePlayer({
           const d = event.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setMetaDuration(d);
         }}
-        onError={() => setStatus("error")}
+        onError={() => {
+          // Forget the file, so tapping play again fetches it instead of returning at once.
+          const state = life.current;
+          if (state.url) URL.revokeObjectURL(state.url);
+          state.url = undefined;
+          setSrc(undefined);
+          setStatus("error");
+        }}
         className="hidden"
       />
     </div>

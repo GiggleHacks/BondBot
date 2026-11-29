@@ -274,7 +274,19 @@ export class VoiceNotes {
   async discard(clientId: string) {
     this.uploadAborts.get(clientId)?.abort();
     sendQueue.abortVoice(clientId);
+    const note = await this.store.getNote(clientId);
     await this.store.deleteNote(clientId);
+    // An upload that began left a note on the server that the person cannot see or delete, and
+    // enough of those block new notes until they expire.
+    if (note && note.state !== "recording") {
+      await bestEffort(
+        "delete a discarded voice note on the server",
+        send_(`/api/voice-notes/${encodeURIComponent(clientId)}`, {
+          method: "DELETE",
+          spaceId: note.spaceId,
+        }),
+      );
+    }
     await sendQueue.clearVoiceCompanions(clientId);
     this.clearNoteTracking(clientId);
     await this.refresh();
