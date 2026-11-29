@@ -324,6 +324,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Settings > Bot style opens a gallery of all 20 avatars with their names, grouped by family, instead of a list of names. Mobile keeps its native menu.
 
+## Deployed to cccbox: 0.13.3 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0133-20261129 built from main 296e385dd; api, web, worker and supervisor recreated. No schema, compose, updater or VPN manager change, so not rehearsed.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0133-20261129/ first (with .env and the compose files).
+- Verified live: services healthy, API reports 1.18.3, no api, worker or web error lines, web carries 0.13.3, 8 of 8 VPN tunnels up. One supervisor error line was a bot asking its computer for an action it does not support, not this change.
+- Checked before deploying in a local copy of the app: four columns with the screens on top, and dragging the chat bar shrinks a screen. Not checked: the live app while signed in.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0133-20261129/rollback.sh (0.13.2 app image; the database stays).
+
 ## v0.13.3 / 1.18.3 (2026-11-29)
 
 - Multiview: with four bots on Large screens, a new button beside 2 3 4 puts them in four columns. Each screen sits at the top of its column at its own shape, the chat fills the rest, and dragging the Chat bar sets how much screen shows. The button switches back to 2 by 2. Remembered per Space.
