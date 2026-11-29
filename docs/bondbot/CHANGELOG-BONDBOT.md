@@ -328,6 +328,14 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Settings previews the font and chat colours on a short sample chat, and hovering a palette swatch shows it before choosing.
 - Removed: the faint model-maker colour around the chat and its setting, the sidebar fold button (drag or click the sidebar edge, or Ctrl+B, still fold it), and the Activity bell with its run list.
 
+## Deployed to cccbox: 0.12.0 (2026-11-29, by hand)
+
+- Image rakazo-voice:v0120-20261129 built from what 0.11.0 ran plus only the commits since (shell cleanup, Settings preview, Sleek and Mint, version bump); GIT_SHA label left at c158b7c57. The glow removal was redone by hand on the live tree's older copies (it draws the glow from Shell.tsx there). Still no fix/main-ci merge (f23646e6d): no VPN manager or compose change, compose file on cccbox not changed. No schema change, so not rehearsed.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0120-20261129/ first (with .env and the compose files).
+- Verified live: services healthy, API reports 1.17.0, no API, web or supervisor error lines; one expected worker "run.queue_delayed" for a run caught by the restart, which resumed. Web carries 0.12.0, Dark gray, Text size and the new palettes.
+- Not checked while signed in: the new looks on live chats.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0120-20261129/rollback.sh (0.11.0 app image; the database stays).
+
 ## v0.11.0 / 1.16.0 (2026-11-29)
 
 - Settings > Chat colors picks a palette: Off, Quiet (the earlier muted colours; anyone who had Colorful chat on gets it), Midnight, Belge or Monokai. The vivid palettes colour thinking, each kind of tool step, headings, bold and italic words, inline code, links and numbers, and are darkened in the light theme. They never change the chat's background.
