@@ -86,12 +86,12 @@ describe("selectable bot icon sets", () => {
     expect(button("Original").getAttribute("aria-pressed")).toBe("true");
     expect(preview(".rakazo-organic-avatar")).not.toBeNull();
     expect(changed).not.toHaveBeenCalled();
-    await click("Rakazo");
+    await click("BondBot");
     expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
     expect(preview(".rakazo-logo-avatar")).not.toBeNull();
     await render("#10B981", "rakazo", "reload");
     await click("Customize bot avatar");
-    expect(button("Rakazo").getAttribute("aria-pressed")).toBe("true");
+    expect(button("BondBot").getAttribute("aria-pressed")).toBe("true");
     await click("Original");
     expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
     expect(preview(".rakazo-organic-avatar")).not.toBeNull();
@@ -114,7 +114,7 @@ describe("selectable bot icon sets", () => {
     await click("Customize bot avatar");
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
-    await click("Rakazo");
+    await click("BondBot");
     expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "rakazo");
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
@@ -126,7 +126,7 @@ describe("selectable bot icon sets", () => {
     await click("Color #00C972");
     expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
     expect(button("Original").getAttribute("aria-pressed")).toBe("true");
-    await click("Rakazo");
+    await click("BondBot");
     expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
   });
 });

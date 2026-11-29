@@ -521,7 +521,7 @@ it("offers every style and puts the saved one back when the save fails", async (
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(Alert.alert).toHaveBeenCalledWith("Couldn't update bot style");
-  expect(style.shown()).toContain("Rakazo");
+  expect(style.shown()).toContain("BondBot");
 });
 
 async function renderAccount(Screen: () => ReactNode = Account) {

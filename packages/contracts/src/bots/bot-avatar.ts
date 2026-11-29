@@ -31,7 +31,7 @@ export const BOT_AVATAR_SET_LIST: readonly {
   family: BotAvatarFamily;
 }[] = [
   { id: "organic", name: "Original", family: "classic" },
-  { id: "rakazo", name: "Rakazo", family: "classic" },
+  { id: "rakazo", name: "BondBot", family: "classic" },
   { id: "monolith", name: "Monolith", family: "aliens" },
   { id: "glyph", name: "Glyph", family: "aliens" },
   { id: "sentinel", name: "Sentinel", family: "aliens" },

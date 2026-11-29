@@ -19,19 +19,17 @@ test("bot style stays available when bootstrap omits the saved preference", asyn
   await completeOnboarding(page);
   const settings = await openUserSettings(page);
   const picker = settings.getByTestId("bot-style-select");
-  const original = picker.getByRole("button", { name: "Original", exact: true });
-  const rakazo = picker.getByRole("button", { name: "BondBot", exact: true });
-  await expect(original).toBeVisible();
-  await expect(original).toHaveAttribute("aria-pressed", "false");
-  await rakazo.click();
-  await expect(rakazo).toHaveAttribute("aria-pressed", "true");
-  await original.click();
-  await expect(original).toHaveAttribute("aria-pressed", "true");
+  const choose = async (name: string) => {
+    await picker.click();
+    await page.getByRole("option", { name, exact: true }).click();
+    await expect(picker).toContainText(name);
+  };
+  await expect(picker).toContainText("Original");
+  await choose("BondBot");
+  await choose("Original");
   await captureScreenshot(page, testInfo, "bot-style-original");
   await page.unroute("**/rpc/bootstrap");
   await page.reload();
   await openUserSettings(page);
-  await expect(
-    page.getByTestId("bot-style-select").getByRole("button", { name: "Original", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("bot-style-select")).toContainText("Original");
 });
