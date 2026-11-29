@@ -31,10 +31,14 @@ function prefersReducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** How often typed text advances. Each step re-renders the message (its markdown included), so
+ * stepping at 30 a second, twice as far each time, looks the same at half the work of 60. */
+const TYPING_STEP_MS = 32;
+
 /**
- * `text` typed out in a quick burst while `enabled`: each frame reveals a fifth of what is left,
- * at least a few characters, so text that grows runs out smoothly and a long reply still lands in
- * about half a second. Disabled, or with reduced motion, it is the whole text at once.
+ * `text` typed out in a quick burst while `enabled`: each step reveals about a third of what is
+ * left, at least a few characters, so text that grows runs out smoothly and a long reply still
+ * lands in about half a second. Disabled, or with reduced motion, it is the whole text at once.
  */
 export function useTypedText(text: string, enabled: boolean): string {
   const animate = enabled && !prefersReducedMotion();
@@ -43,8 +47,14 @@ export function useTypedText(text: string, enabled: boolean): string {
   const typing = animate && shown < length;
   useEffect(() => {
     if (!typing) return;
-    let frame = requestAnimationFrame(function step() {
-      setShown((count) => Math.min(length, count + Math.max(4, Math.ceil((length - count) / 5))));
+    let last = Number.NEGATIVE_INFINITY;
+    let frame = requestAnimationFrame(function step(now) {
+      if (now - last >= TYPING_STEP_MS) {
+        last = now;
+        setShown((count) =>
+          Math.min(length, count + Math.max(8, Math.ceil((length - count) * 0.36))),
+        );
+      }
       frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);

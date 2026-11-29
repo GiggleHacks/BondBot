@@ -123,7 +123,9 @@ export function ToolActivityDisclosure({
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent hiddenUntilFound>
-        <div className="ms-[7px] mt-0.5 border-s border-border ps-3">{children}</div>
+        <div className="ms-[7px] mt-0.5 border-s border-border ps-3" data-tool-rail>
+          {children}
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );

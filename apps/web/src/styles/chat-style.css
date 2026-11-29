@@ -156,7 +156,8 @@
     color: var(--cc-other);
   }
 
-  [data-testid="tool-activity"] :has(> [data-testid="tool-rows"]) {
+  /* An attribute, not :has(), so rows mounting while the chat scrolls do not restyle every step. */
+  [data-testid="tool-activity"] [data-tool-rail] {
     border-color: color-mix(in oklab, var(--cc-think) 40%, transparent);
   }
 
