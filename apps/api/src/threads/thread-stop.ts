@@ -84,18 +84,37 @@ export async function stopSpaceRuns(deps: Parameters<typeof stopThreadRuns>[0], 
         : { kind: "bot", threadId: thread.id, botId: run.botId },
     );
   }
+  // One chat's transaction at a time, so a Space with many busy chats never holds the whole
+  // connection pool; teardown runs in parallel after, under one "runs" signal for the Space.
+  const failures: unknown[] = [];
+  const stops: Array<[Parameters<typeof cancelThreadRuns>[1], ThreadStop]> = [];
+  for (const target of targets.values()) {
+    try {
+      stops.push([
+        target,
+        await deps.prisma.$transaction(
+          cancelThreadRuns(actor, target),
+          THREAD_LOCK_TRANSACTION_OPTIONS,
+        ),
+      ]);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  const quietEvents = { notify: deps.events.notify.bind(deps.events) };
   const results = await Promise.allSettled(
-    [...targets.values()].map(async (target) => {
-      const stop = await deps.prisma.$transaction(
-        cancelThreadRuns(actor, target),
-        THREAD_LOCK_TRANSACTION_OPTIONS,
-      );
-      await finishThreadStop(deps, actor, target, stop);
-    }),
+    stops.map(([target, stop]) =>
+      finishThreadStop({ ...deps, events: quietEvents }, actor, target, stop),
+    ),
   );
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed) throw failed.reason;
+  if (stops.some(([, stop]) => stop.runIds.length > 0)) {
+    await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
+  }
+  for (const result of results) if (result.status === "rejected") failures.push(result.reason);
+  if (failures.length) throw failures[0];
 }
+
+type ThreadStop = Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>;
 
 /**
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
@@ -244,13 +263,7 @@ export async function finishThreadStop(
   },
   actor: Pick<Actor, "spaceId" | "userId">,
   target: { threadId: string },
-  {
-    runIds,
-    computers,
-    leases,
-    eventSeq,
-    stoppedHelpers,
-  }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
+  { runIds, computers, leases, eventSeq, stoppedHelpers }: ThreadStop,
 ) {
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.

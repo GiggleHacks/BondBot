@@ -1268,9 +1268,6 @@ model Thread {
   @@map("threads")
 }
 
-/// One member's personal state for a chat: how far they've read, and whether they've snoozed
-/// it. Named for its first use (reads). No row means caught up and not snoozed.
-/// Leaving the Space deletes it with the membership.
 /// A recorded voice note on its way into a chat: uploaded in parts, transcribed after it
 /// arrives, then sent as the member's message (the audio plus its transcript).
 model VoiceNote {
@@ -1308,6 +1305,9 @@ model VoiceNote {
   @@map("voice_notes")
 }
 
+/// One member's personal state for a chat: how far they've read, and whether they've snoozed
+/// it. Named for its first use (reads). No row means caught up and not snoozed.
+/// Leaving the Space deletes it with the membership.
 model ThreadRead {
   threadId    String
   thread      Thread      @relation(fields: [threadId], references: [id], onDelete: Cascade)
