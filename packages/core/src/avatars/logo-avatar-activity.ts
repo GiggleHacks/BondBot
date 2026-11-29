@@ -1,4 +1,8 @@
-import { hasThinkingActivityMarker, parseBotAvatarValue } from "@rakazo/contracts";
+import {
+  hasThinkingActivityMarker,
+  isAnimatedBotAvatarSet,
+  parseBotAvatarValue,
+} from "@rakazo/contracts";
 import { isBackgroundRunTrigger, isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
 
 /** Minimal public stream fields used by web and native activity projections. */
@@ -27,8 +31,16 @@ export function botAvatarActivity(
   bot: { avatarSet?: string; color: string; archivedAt?: string | null },
   activity: LogoAvatarActivity,
 ): LogoAvatarActivity {
-  if (bot.archivedAt || !usesLogoAvatar(bot)) return "idle";
+  if (bot.archivedAt || !showsBotActivity(bot)) return "idle";
   return activity;
+}
+
+/** The Rakazo logo and the pixel sets act out what their bot is doing; a photo or shape does not. */
+export function showsBotActivity(bot: { avatarSet?: string; color: string }): boolean {
+  const parsed = parseBotAvatarValue(bot.color);
+  return (
+    isAnimatedBotAvatarSet(bot.avatarSet) && parsed.kind !== "image" && parsed.kind !== "shape"
+  );
 }
 
 export function usesLogoAvatar(bot: { avatarSet?: string; color: string }): boolean {

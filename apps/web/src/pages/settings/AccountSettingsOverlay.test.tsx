@@ -604,7 +604,7 @@ it("closes the name editor before refresh finishes and ignores a refresh failure
   }
 });
 
-it("keeps bot style available without a saved value and saves an explicit Original choice", async () => {
+it("keeps bot style available without a saved value and saves any style", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const onChange = vi.fn(async () => {});
   const container = document.createElement("div");
@@ -614,14 +614,14 @@ it("keeps bot style available without a saved value and saves an explicit Origin
     await act(async () => {
       root.render(<GeneralSettingsPanels name="Tester" onBotAvatarSetChange={onChange} />);
     });
-    const picker = container.querySelector('[data-testid="bot-style-select"]');
-    expect(picker).not.toBeNull();
-    const original = Array.from(picker!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Original",
-    )!;
-    expect(original.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => original.click());
-    expect(onChange).toHaveBeenCalledWith("organic");
+    const picker = container.querySelector<HTMLElement>('[data-testid="bot-style-select"]');
+    expect(picker?.textContent).toContain("Original");
+    await act(async () => picker!.click());
+    const wraith = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent === "Ghosts: Wraith",
+    );
+    await act(async () => wraith!.click());
+    expect(onChange).toHaveBeenCalledWith("wraith");
   } finally {
     await act(async () => root.unmount());
     container.remove();

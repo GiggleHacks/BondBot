@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
+import { isPixelBotAvatarSet } from "@rakazo/contracts";
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -24,7 +25,7 @@ import {
   organicAvatarPath,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
-  usesLogoAvatar,
+  showsBotActivity,
 } from "@rakazo/core";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
@@ -41,6 +42,7 @@ import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { LogoAvatar } from "./logo-avatar";
+import { PixelAvatar } from "./pixel-avatar";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -132,14 +134,16 @@ export interface BotAvatarProps {
 
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
-  if (usesLogoAvatar(props)) {
-    return <RakazoBotAvatar {...props} />;
+  if (showsBotActivity(props)) {
+    return <ActivityBotAvatar {...props} />;
   }
   return <LegacyBotAvatar {...props} />;
 });
 
-function RakazoBotAvatar({
+/** The Rakazo logo or a pixel set, acting out what the bot is doing. */
+function ActivityBotAvatar({
   color,
+  avatarSet,
   identity,
   size = 54,
   status,
@@ -155,7 +159,7 @@ function RakazoBotAvatar({
     (): LogoAvatarActivity => "idle",
   );
   const resolved = botAvatarActivity(
-    { color, avatarSet: "rakazo" },
+    { color, avatarSet },
     activity ??
       (composing && (liveActivity === "working" || liveActivity === "idle")
         ? "writing"
@@ -164,14 +168,25 @@ function RakazoBotAvatar({
   const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
   return (
     <View style={{ width: size, height: size }}>
-      <LogoAvatar
-        color={color}
-        identity={identity}
-        size={size}
-        activity={resolved}
-        motion={motion}
-        pokeable={pokeable}
-      />
+      {isPixelBotAvatarSet(avatarSet) ? (
+        <PixelAvatar
+          set={avatarSet}
+          color={color}
+          identity={identity}
+          size={size}
+          activity={resolved}
+          motion={motion}
+        />
+      ) : (
+        <LogoAvatar
+          color={color}
+          identity={identity}
+          size={size}
+          activity={resolved}
+          motion={motion}
+          pokeable={pokeable}
+        />
+      )}
       {working ? <WorkingDot size={size} muted={muted} /> : null}
       {muted ? <MutedBadge size={size} /> : null}
     </View>

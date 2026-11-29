@@ -1,18 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
+import { resolveBotAvatarSet } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { normalizeAppearancePreference } from "@rakazo/ui-tokens";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, AppState, Platform, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { supportsComposerHardwareEnter } from "../../components/composer/composer-keyboard";
-import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import {
   SettingsGroup,
-  SettingsLabel,
   SettingsRow,
   SettingsSwitch,
   useStackedSettings,
@@ -29,6 +28,7 @@ import {
   setAppearancePreference,
   subscribeAppearance,
 } from "../../lib/appearance/appearance";
+import { useBotAvatarSetChoices } from "../../lib/bots/bot-avatar-sets";
 import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
@@ -87,6 +87,7 @@ export default function General() {
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
   useLiveStream(useIsFocused());
+  const botStyleChoices = useBotAvatarSetChoices();
   const botStyle = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (botAvatarSet: NonNullable<MobileMe["botAvatarSet"]>, send) => {
@@ -239,8 +240,8 @@ export default function General() {
       />
     );
 
-  function updateBotStyle(botAvatarSet: MobileMe["botAvatarSet"] | "") {
-    if (me && botAvatarSet) botStyle.run(botAvatarSet);
+  function updateBotStyle(botAvatarSet: MobileMe["botAvatarSet"]) {
+    if (me && botAvatarSet && botAvatarSet !== me.botAvatarSet) botStyle.run(botAvatarSet);
   }
 
   return (
@@ -266,19 +267,15 @@ export default function General() {
         </SettingsGroup>
 
         {me ? (
-          <View accessibilityLabel={t`Bot style`} style={styles.section}>
-            <SettingsLabel>{t`Bot style`}</SettingsLabel>
-            <NativeSegmentedControl
-              accessibilityLabel={t`Bot style`}
+          <SettingsGroup>
+            <MenuPicker
+              label={t`Bot style`}
               disabled={botStyle.pending}
-              onChange={updateBotStyle}
-              options={[
-                { value: "organic", label: t`Original` },
-                { value: "rakazo", label: t`Rakazo` },
-              ]}
-              value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? ""}
+              choices={botStyleChoices}
+              onChange={(next) => updateBotStyle(resolveBotAvatarSet(next))}
+              value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? "organic"}
             />
-          </View>
+          </SettingsGroup>
         ) : null}
 
         <SettingsGroup>

@@ -95,9 +95,9 @@ export default function NewBot() {
     if (error) AccessibilityInfo.announceForAccessibility(error);
   }, [failure, error]);
 
-  // The logo has no studio shapes; drop one picked while the Original set was shown.
+  // Only the Original set has studio shapes; drop one picked while it was shown.
   useEffect(() => {
-    if (currentSet === "rakazo")
+    if (currentSet !== undefined && currentSet !== "organic")
       setLook((current) => ({ ...current, color: botLookState(current.color).color }));
   }, [currentSet]);
 
