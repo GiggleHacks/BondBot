@@ -322,7 +322,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.13.0 / 1.18.0 (2026-11-29)
 
-- Any bot can wear any of 14 avatar styles: Original, BondBot and twelve pixel sets (aliens, evil robots, ghosts) that blink, think and work like the logo. Avatar Studio shows them as a grid; the account's default bot style is now a dropdown (a native menu on mobile).
+- Any bot can wear any of 20 avatar styles: Original, BondBot and eighteen pixel sets (aliens, evil robots, ghosts including Glitch and Daemon, and constructs) that blink, think and work like the logo. Avatar Studio shows them as a grid; the account's default bot style is now a dropdown (a native menu on mobile).
 - Multiview tiles have the model and effort picker beside Send, and the sidebar highlights every bot shown in a tile.
 - Chat colours are now Off, Steel, Cobalt, Glacier, Carbon and Mint. The purple and orange palettes are gone, and anyone who had one gets Steel.
 - Resizing the window is smoother: Multiview's four-tile layout no longer restyles the whole app at one width.
