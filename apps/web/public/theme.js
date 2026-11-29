@@ -31,7 +31,7 @@
     const chatColors = localStorage.getItem("bondbot.chatColors");
     // The earlier on/off switch saved "on" for what is now the quiet palette.
     if (chatColors === "on") root.dataset.chatColors = "quiet";
-    else if (["quiet", "midnight", "belge", "monokai"].includes(chatColors))
+    else if (["quiet", "sleek", "mint", "midnight", "belge", "monokai"].includes(chatColors))
       root.dataset.chatColors = chatColors;
     // The earlier terminal font switch became the mono choice.
     if (localStorage.getItem("bondbot.terminalFont") === "on") {

@@ -35,6 +35,40 @@
 }
 
 /* The vivid palettes name their source colours (--ccs-*); the theme decides how they are used. */
+/* Silver with green, and purple only for numbers and italics. */
+[data-chat-colors="sleek"] {
+  --ccs-think: #a9b1bd;
+  --ccs-shell: #8fe3b0;
+  --ccs-web: #b8c4d6;
+  --ccs-computer: #c4b5fd;
+  --ccs-files: #86efac;
+  --ccs-memory: #d1d5db;
+  --ccs-other: #8b93a1;
+  --ccs-heading: #e4e8ee;
+  --ccs-strong: #a7f3d0;
+  --ccs-em: #c4b5fd;
+  --ccs-code: #86efac;
+  --ccs-number: #b4a0f8;
+  --ccs-link: #c7d2fe;
+}
+
+/* Silver and green, no purple. */
+[data-chat-colors="mint"] {
+  --ccs-think: #9ca3af;
+  --ccs-shell: #6ee7b7;
+  --ccs-web: #a7c4bc;
+  --ccs-computer: #5eead4;
+  --ccs-files: #86efac;
+  --ccs-memory: #d1d5db;
+  --ccs-other: #8b93a1;
+  --ccs-heading: #e5e7eb;
+  --ccs-strong: #6ee7b7;
+  --ccs-em: #a7f3d0;
+  --ccs-code: #34d399;
+  --ccs-number: #5eead4;
+  --ccs-link: #99f6e4;
+}
+
 [data-chat-colors="midnight"] {
   --ccs-think: #c088e0;
   --ccs-shell: #fefc7f;
@@ -84,7 +118,13 @@
 }
 
 /* Dark themes use the colours as they are; light keeps their hue but darkens them to read on white. */
-:is([data-chat-colors="midnight"], [data-chat-colors="belge"], [data-chat-colors="monokai"]) {
+:is(
+  [data-chat-colors="sleek"],
+  [data-chat-colors="mint"],
+  [data-chat-colors="midnight"],
+  [data-chat-colors="belge"],
+  [data-chat-colors="monokai"]
+) {
   --cc-think: var(--ccs-think);
   --cc-shell: var(--ccs-shell);
   --cc-web: var(--ccs-web);
@@ -101,6 +141,8 @@
 }
 
 :is([data-theme="light"], [data-theme="light"] *):is(
+  [data-chat-colors="sleek"],
+  [data-chat-colors="mint"],
   [data-chat-colors="midnight"],
   [data-chat-colors="belge"],
   [data-chat-colors="monokai"]

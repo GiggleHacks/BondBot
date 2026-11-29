@@ -77,6 +77,8 @@ export function ChatPalettePicker({
   const labels: Record<ChatPalette, string> = {
     off: t`Off`,
     quiet: t`Quiet`,
+    sleek: "Sleek",
+    mint: "Mint",
     midnight: "Midnight",
     belge: "Belge",
     monokai: "Monokai",

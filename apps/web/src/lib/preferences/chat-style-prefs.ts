@@ -1,7 +1,15 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { createStoredPreference } from "./stored-preference";
 
-export const CHAT_PALETTES = ["off", "quiet", "midnight", "belge", "monokai"] as const;
+export const CHAT_PALETTES = [
+  "off",
+  "quiet",
+  "sleek",
+  "mint",
+  "midnight",
+  "belge",
+  "monokai",
+] as const;
 
 export type ChatPalette = (typeof CHAT_PALETTES)[number];
 
