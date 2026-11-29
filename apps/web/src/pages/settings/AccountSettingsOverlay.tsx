@@ -66,6 +66,7 @@ import {
   mutedChatSoundsPreference,
   setChatSoundMuted,
 } from "../../lib/preferences/chat-sound-mutes-pref";
+import type { ChatPalette } from "../../lib/preferences/chat-style-prefs";
 import {
   appFontPreference,
   chatPalettePreference,
@@ -80,6 +81,7 @@ import { authErrorText } from "../../lib/query/user-error";
 import { reasoningPreference } from "../../lib/reasoning-preference";
 import { AppIconPicker } from "./AppIconPicker";
 import { AppearancePicker, AppFontPicker, ChatPalettePicker } from "./appearance-pickers";
+import { ChatStylePreview } from "./ChatStylePreview";
 import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
 
 export type SettingsGeneralProps = {
@@ -158,6 +160,8 @@ export function GeneralSettingsPanels({
   const chatPalette = chatPalettePreference.use();
   const typingEffect = typingEffectPreference.use();
   const appFont = appFontPreference.use();
+  // A colour hovered or focused in the picker, shown in the sample only until it is left or chosen.
+  const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
@@ -363,9 +367,11 @@ export function GeneralSettingsPanels({
             <ChatPalettePicker
               value={chatPalette}
               onChange={(next) => chatPalettePreference.set(next)}
+              onPreview={setPreviewPalette}
             />
           }
         />
+        <ChatStylePreview palette={previewPalette ?? chatPalette} />
         {onBotAvatarSetChange ? (
           <SettingsRow
             label={

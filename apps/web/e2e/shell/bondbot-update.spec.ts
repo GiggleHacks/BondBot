@@ -121,8 +121,7 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
   await expect(html).not.toHaveAttribute("data-font");
 
   const settings = await openUserSettings(page);
-  await settings.getByTestId("chat-palette-select").click();
-  await page.getByRole("option", { name: "Midnight", exact: true }).click();
+  await settings.getByRole("button", { name: "Midnight", exact: true }).click();
   await settings.getByTestId("app-font-select").click();
   await page.getByRole("option", { name: "Mono", exact: true }).click();
   await page.evaluate(() => {

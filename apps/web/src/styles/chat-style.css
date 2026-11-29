@@ -1,7 +1,9 @@
 /* Optional looks, chosen in Settings > General: colour in the chat, and the app's typeface.
    Quiet keeps the colours muted and close to the text; the other palettes are vivid terminal
    themes. Each only colours parts of the chat, never its surfaces. */
-html[data-chat-colors="quiet"] {
+/* Scoped to any element with the attribute, not only <html>: the Settings preview and its swatches
+   carry their own palette, and the page's palette never reaches them unless they set one. */
+[data-chat-colors="quiet"] {
   --cc-think: oklch(0.5 0.06 295);
   --cc-shell: oklch(0.5 0.05 75);
   --cc-web: oklch(0.5 0.06 250);
@@ -17,7 +19,7 @@ html[data-chat-colors="quiet"] {
   --cc-link: var(--cc-web);
 }
 
-html[data-theme="dark"][data-chat-colors="quiet"] {
+:is([data-theme="dark"], [data-theme="dark"] *)[data-chat-colors="quiet"] {
   --cc-think: oklch(0.72 0.05 300);
   --cc-shell: oklch(0.74 0.045 80);
   --cc-web: oklch(0.72 0.05 240);
@@ -33,7 +35,7 @@ html[data-theme="dark"][data-chat-colors="quiet"] {
 }
 
 /* The vivid palettes name their source colours (--ccs-*); the theme decides how they are used. */
-html[data-chat-colors="midnight"] {
+[data-chat-colors="midnight"] {
   --ccs-think: #c088e0;
   --ccs-shell: #fefc7f;
   --ccs-web: #349bf0;
@@ -49,7 +51,7 @@ html[data-chat-colors="midnight"] {
   --ccs-link: #2e9cfb;
 }
 
-html[data-chat-colors="belge"] {
+[data-chat-colors="belge"] {
   --ccs-think: #deb887;
   --ccs-shell: #fd971f;
   --ccs-web: #6495ed;
@@ -65,7 +67,7 @@ html[data-chat-colors="belge"] {
   --ccs-link: #6495ed;
 }
 
-html[data-chat-colors="monokai"] {
+[data-chat-colors="monokai"] {
   --ccs-think: #9d65ff;
   --ccs-shell: #fa8419;
   --ccs-web: #58d1eb;
@@ -82,7 +84,7 @@ html[data-chat-colors="monokai"] {
 }
 
 /* Dark themes use the colours as they are; light keeps their hue but darkens them to read on white. */
-html:is([data-chat-colors="midnight"], [data-chat-colors="belge"], [data-chat-colors="monokai"]) {
+:is([data-chat-colors="midnight"], [data-chat-colors="belge"], [data-chat-colors="monokai"]) {
   --cc-think: var(--ccs-think);
   --cc-shell: var(--ccs-shell);
   --cc-web: var(--ccs-web);
@@ -98,7 +100,7 @@ html:is([data-chat-colors="midnight"], [data-chat-colors="belge"], [data-chat-co
   --cc-link: var(--ccs-link);
 }
 
-html[data-theme="light"]:is(
+:is([data-theme="light"], [data-theme="light"] *):is(
   [data-chat-colors="midnight"],
   [data-chat-colors="belge"],
   [data-chat-colors="monokai"]
@@ -118,7 +120,24 @@ html[data-theme="light"]:is(
   --cc-link: oklch(from var(--ccs-link) min(l, 0.5) c h);
 }
 
-html[data-chat-colors] {
+/* Off, on the Settings preview: the page's palette must not leak into a sample set to Off. */
+[data-chat-colors="off"] {
+  --cc-think: initial;
+  --cc-shell: initial;
+  --cc-web: initial;
+  --cc-computer: initial;
+  --cc-files: initial;
+  --cc-memory: initial;
+  --cc-other: initial;
+  --cc-heading: initial;
+  --cc-strong: initial;
+  --cc-em: initial;
+  --cc-code: initial;
+  --cc-number: initial;
+  --cc-link: initial;
+}
+
+[data-chat-colors] {
   /* Thinking */
   [data-chat-part="reasoning"] [data-chat-part-toggle],
   [data-chat-part="reasoning"] [data-chat-part-body] {
@@ -173,7 +192,7 @@ html[data-chat-colors] {
   }
 
   /* Replies: headings, the words the bot stressed, numbers, code, links, lists and quotes */
-  [data-testid="message-bot-bubble"] {
+  :is([data-testid="message-bot-bubble"], [data-chat-sample="bot"]) {
     :is(h1, h2, h3, h4) {
       color: var(--cc-heading);
     }
@@ -215,6 +234,33 @@ html[data-chat-colors] {
     background: color-mix(in oklab, var(--destructive) 6%, transparent);
     padding: 6px 10px;
   }
+}
+
+/* The palette chips in Settings: two of the palette's colours, or two neutral halves for Off. */
+.chat-swatch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 1.75rem;
+  height: 1rem;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.chat-swatch > span:first-child {
+  background: var(--cc-heading);
+}
+
+.chat-swatch > span:last-child {
+  background: var(--cc-strong);
+}
+
+.chat-swatch[data-chat-colors="off"] > span:first-child {
+  background: var(--muted-foreground);
+}
+
+.chat-swatch[data-chat-colors="off"] > span:last-child {
+  background: var(--faint-foreground);
 }
 
 /* The typeface picked in Settings. Its font files load only once chosen (chat-style-prefs.ts). */

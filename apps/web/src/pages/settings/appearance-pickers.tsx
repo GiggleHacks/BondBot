@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { OptionSelect } from "@rakazo/ui-web";
+import { OptionSelect, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import type { AppFont, ChatPalette } from "../../lib/preferences/chat-style-prefs";
 import { APP_FONTS, CHAT_PALETTES } from "../../lib/preferences/chat-style-prefs";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
@@ -59,12 +59,18 @@ export function AppFontPicker({
   );
 }
 
+/**
+ * A swatch per palette. Hovering or focusing one calls `onPreview` so the sample shows it without
+ * saving; leaving calls it with null, which goes back to the chosen palette.
+ */
 export function ChatPalettePicker({
   value,
   onChange,
+  onPreview,
 }: {
   value: ChatPalette;
   onChange: (palette: ChatPalette) => void;
+  onPreview: (palette: ChatPalette | null) => void;
 }) {
   const { t } = useLingui();
   const labels: Record<ChatPalette, string> = {
@@ -75,13 +81,34 @@ export function ChatPalettePicker({
     monokai: "Monokai",
   };
   return (
-    <OptionSelect
-      className="w-56 max-w-full"
+    <ToggleGroup
+      variant="segmented"
+      size="sm"
+      spacing={1}
       data-testid="chat-palette-select"
       aria-label={t`Chat colors`}
-      options={CHAT_PALETTES.map((palette) => ({ value: palette, label: labels[palette] }))}
-      value={value}
-      onValueChange={onChange}
-    />
+      value={[value]}
+      onValueChange={([next]) => {
+        const palette = CHAT_PALETTES.find((option) => option === next);
+        if (palette) onChange(palette);
+      }}
+    >
+      {CHAT_PALETTES.map((palette) => (
+        <ToggleGroupItem
+          key={palette}
+          value={palette}
+          onPointerEnter={() => onPreview(palette)}
+          onPointerLeave={() => onPreview(null)}
+          onFocus={() => onPreview(palette)}
+          onBlur={() => onPreview(null)}
+        >
+          <span className="chat-swatch" data-chat-colors={palette} aria-hidden="true">
+            <span />
+            <span />
+          </span>
+          {labels[palette]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 }
