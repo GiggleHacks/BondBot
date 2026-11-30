@@ -280,6 +280,7 @@ export function ShellChatArea({
                 <DockedScreen
                   bot={active}
                   computer={computerState.computer}
+                  working={view.transcriptProps.running}
                   embeddedScreenUrl={computerControls.embeddedScreenUrl}
                   screenBotId={computerState.screenBotId ?? null}
                   screenFrameKey={computerState.screenFrameKey}

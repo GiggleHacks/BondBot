@@ -37,6 +37,7 @@ import {
   computersAreUnavailable,
 } from "../../components/computers/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
+import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
@@ -167,12 +168,14 @@ export function GeneralSettingsPanels({
   const typingEffect = typingEffectPreference.use();
   const textSize = textSizePreference.use();
   const appFont = appFontPreference.use();
+  const screenBackdrop = screenBackdropPreference.use();
   // A colour hovered or focused in the picker, shown in the sample only until it is left or chosen.
   const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const streamRepliesId = useId();
+  const screenBackdropId = useId();
   const showToolActivity = toolActivityPreference.use();
   const showToolActivityId = useId();
   const showReasoning = reasoningPreference.use();
@@ -384,6 +387,21 @@ export function GeneralSettingsPanels({
           }
         />
         <ChatStylePreview palette={previewPalette ?? chatPalette} />
+        <SettingsRow
+          label={
+            <Label htmlFor={screenBackdropId} className="text-body font-normal text-foreground">
+              <Trans>Screen backdrop</Trans>
+            </Label>
+          }
+          control={
+            <Switch
+              id={screenBackdropId}
+              data-testid="screen-backdrop-toggle"
+              checked={screenBackdrop}
+              onCheckedChange={(checked) => screenBackdropPreference.set(checked)}
+            />
+          }
+        />
         {onBotAvatarSetChange ? (
           <SettingsRow
             label={

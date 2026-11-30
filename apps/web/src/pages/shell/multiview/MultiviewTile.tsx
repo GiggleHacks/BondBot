@@ -32,6 +32,7 @@ import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { screenshotFileName } from "../../../components/computers/SaveScreenshotButton";
+import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
 import { ASLEEP_AVATAR_CLASS, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
@@ -575,6 +576,7 @@ export function MultiviewTile({
               <DesktopKindEmptyState className="grid h-full place-items-center px-4 text-center text-body-sm text-muted-foreground" />
             ) : showing && embeddedScreenUrl ? (
               <>
+                <ScreenBackdrop botColor={bot.color} computer={computer} working={tile.running} />
                 {screenFrames(tile.computerState.screenFrameKey, embeddedScreenUrl, heldScreen).map(
                   (frame) => (
                     <iframe
@@ -588,8 +590,8 @@ export function MultiviewTile({
                       allow="clipboard-read; clipboard-write"
                       style={{ pointerEvents: controlling && !frame.held ? "auto" : "none" }}
                       className={cn(
-                        "h-full w-full border-0 bg-black",
-                        frame.held && "absolute inset-0",
+                        "h-full w-full border-0 bg-transparent [color-scheme:normal]",
+                        frame.held ? "absolute inset-0" : "relative",
                       )}
                     />
                   ),

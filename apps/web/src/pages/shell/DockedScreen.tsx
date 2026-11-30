@@ -9,6 +9,7 @@ import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { Maximize2, MessageSquare, RefreshCw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ScreenBackdrop } from "../../components/screen-backdrop/ScreenBackdrop";
 import { screenFrames, screenIframeSandbox } from "../../lib/computers/computer-screen";
 import {
   clampDockHeight,
@@ -55,9 +56,12 @@ export function DockedScreen({
   onRelease,
   onOpenFullWindow,
   onClose,
+  working = false,
 }: {
   bot: Bot;
   computer: ComputerStatus | null;
+  /** The bot is running a task, which livens the backdrop around the screen. */
+  working?: boolean;
   embeddedScreenUrl: string | null;
   screenBotId?: string | null;
   screenFrameKey?: string;
@@ -345,6 +349,9 @@ export function DockedScreen({
         }}
       >
         {showing ? (
+          <ScreenBackdrop botColor={bot.color} computer={owned.computer} working={working} />
+        ) : null}
+        {showing ? (
           <div
             ref={zoomLayer}
             data-testid="docked-screen-zoom"
@@ -361,7 +368,7 @@ export function DockedScreen({
                   ref={frame.held ? undefined : screenFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
-                  className={`h-full w-full border-0 bg-black${frame.held ? " absolute inset-0" : ""}`}
+                  className={`h-full w-full border-0 bg-transparent [color-scheme:normal]${frame.held ? " absolute inset-0" : ""}`}
                   allow="clipboard-read; clipboard-write"
                   style={{ pointerEvents: controlling ? "auto" : "none" }}
                 />
