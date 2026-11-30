@@ -504,3 +504,8 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Verified live: services healthy, API reports 1.19.0, the four migrations recorded, no api, worker, web or supervisor error lines, web serves 0.14.0, 9 of 9 VPN tunnels up.
 - Checked before deploying: full typecheck, repo checks, unit tests (only the known local-only compose smoke failure), the Stop all Postgres suite, and 40 browser tests for sign-in, Stop all, Multiview, chat, composer and billing. Not checked: the live app while signed in.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0140-20261129/rollback.sh (0.13.5 app image; the additive migrations stay).
+
+## v0.15.0 / 1.20.0 (2026-11-30)  Screen backdrop and Multiview fixes
+
+- Screen backdrop: the bars around a scaled computer screen (Multiview tiles, full screen, docked screen) show a slow network of pixel dots in the bot's own color instead of flat gray. It livens up and pulses while the bot is working and winds down to a drift when it stops. Settings > Appearance > Screen backdrop turns it off. The screen page now reports its frame rate to the app and turns see-through only when the app asks, so the mobile app is unchanged.
+- Multiview: dividers snap level with the tile beside them and replace the Even out button; double-click or Enter resets one. Full screen opened from a tile stops that bot, replies seen in a tile are marked read without a notification, and tiles share one live stream (threads.subscribeMany) so four tiles no longer use up the browser's connections.
