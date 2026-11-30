@@ -4,7 +4,6 @@ import { Button, cn } from "@rakazo/ui-web";
 import {
   Columns3,
   Columns4,
-  Equal,
   LayoutGrid,
   Menu,
   MessageSquareText,
@@ -25,14 +24,13 @@ import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewTile } from "./MultiviewTile";
 import type { MultiviewCount } from "./multiview-state";
 import {
-  evenMultiviewTiles,
   MULTIVIEW_MAX_TILES,
   mobileMultiviewPageCount,
-  multiviewTilesUneven,
   removeMultiviewTile,
   resizeMultiviewTiles,
   swapMultiviewTile,
   visibleMobileTileIds,
+  withChatHeight,
 } from "./multiview-state";
 import type { MultiviewTiles } from "./use-multiview-tiles";
 import "./multiview.css";
@@ -71,7 +69,7 @@ export function MultiviewWorkspace({
   refreshBots,
   onBotUpdated,
   onUpgrade,
-  onSendError,
+  onSeen,
   tiles,
   modelPicker,
 }: {
@@ -100,7 +98,8 @@ export function MultiviewWorkspace({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   onBotUpdated: (updated: Bot) => void;
   onUpgrade: () => void;
-  onSendError: (message: string) => void;
+  /** A tile's chat showed an unread reply. */
+  onSeen: (botId: string) => void;
   tiles: MultiviewTiles;
   /** The model and effort picker each tile shows; null when the chat picker setting is off. */
   modelPicker: { onConnect: () => void } | null;
@@ -310,14 +309,14 @@ export function MultiviewWorkspace({
 
         <div className="app-no-drag flex items-center gap-1.5">
           <fieldset
-            aria-label="Layout"
+            aria-label={t`Layout`}
             className="m-0 inline-flex items-center gap-0.5 rounded-full border-0 bg-muted/70 p-0.5"
           >
             {(
               [
-                ["screens", "Large screens", PanelTop],
-                ["chats", "Large chats", PictureInPicture2],
-                ["text", "Text only", MessageSquareText],
+                ["screens", t`Large screens`, PanelTop],
+                ["chats", t`Large chats`, PictureInPicture2],
+                ["text", t`Text only`, MessageSquareText],
               ] as const
             ).map(([layout, label, Icon]) => (
               <Button
@@ -335,21 +334,6 @@ export function MultiviewWorkspace({
               </Button>
             ))}
           </fieldset>
-          {config.layout === "text" || tileIds.length < 2 ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={t`Even out tiles`}
-              title={t`Even out tiles`}
-              disabled={!multiviewTilesUneven(config, tileIds)}
-              onClick={() => updateConfig((prev) => evenMultiviewTiles(prev, tileIds))}
-              className="gap-1 text-muted-foreground hover:text-foreground"
-            >
-              <Equal size={15} strokeWidth={1.9} aria-hidden="true" />
-              <span className="hidden sm:inline">{t`Even out`}</span>
-            </Button>
-          )}
           <ConnectionBars />
           {!isMobile && tileIds.length < MULTIVIEW_MAX_TILES && liveBotCount > tileIds.length ? (
             <Button
@@ -450,7 +434,7 @@ export function MultiviewWorkspace({
                   onChangeChatHeight={(height) =>
                     updateConfig((prev) => ({
                       ...prev,
-                      chatHeights: { ...prev.chatHeights, [bot.id]: height },
+                      chatHeights: withChatHeight(prev.chatHeights, bot.id, height),
                     }))
                   }
                   onSwapBot={(nextBotId) =>
@@ -471,7 +455,8 @@ export function MultiviewWorkspace({
                   refreshBots={refreshBots}
                   onBotUpdated={onBotUpdated}
                   onUpgrade={onUpgrade}
-                  onSendError={onSendError}
+                  onSeen={onSeen}
+                  outOfSight={drawerOpen || covered || maximizedBotId !== null}
                   modelPicker={modelPicker}
                 />
               </div>

@@ -45,8 +45,13 @@ import { DesktopKindEmptyState, resolveOwnedComputerScreen } from "../computers/
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewMiniChat } from "./MultiviewMiniChat";
 import type { MultiviewLayout } from "./multiview-state";
-import { MULTIVIEW_DEFAULT_CHAT_HEIGHT, resizedChatHeight, wheelPixels } from "./multiview-state";
+import {
+  clampMultiviewChatHeight,
+  MULTIVIEW_DEFAULT_CHAT_HEIGHT,
+  resizedChatHeight,
+} from "./multiview-state";
 import { useMultiviewTile } from "./use-multiview-tile";
+import { useWatchedChat } from "./use-watched-chat";
 
 const DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i;
 
@@ -69,6 +74,8 @@ export function MultiviewTile({
   sandboxProvider,
   vpn,
   maximizedHere,
+  outOfSight = false,
+  onSeen,
   isMobile,
   layout = "screens",
   screenOnTop = false,
@@ -85,7 +92,6 @@ export function MultiviewTile({
   refreshBots,
   onBotUpdated,
   onUpgrade,
-  onSendError,
   modelPicker,
 }: {
   bot: Bot;
@@ -100,6 +106,10 @@ export function MultiviewTile({
   sandboxProvider: Me["sandboxProvider"] | undefined;
   vpn: ComputerVpnController;
   maximizedHere: boolean;
+  /** Something covers the whole workspace, so nothing in this tile is being read. */
+  outOfSight?: boolean;
+  /** The tile's chat showed an unread reply. */
+  onSeen: (botId: string) => void;
   isMobile: boolean;
   layout?: MultiviewLayout;
   /** In a column: the screen keeps its shape at the top and the chat takes the rest, until the
@@ -110,7 +120,8 @@ export function MultiviewTile({
   onToggleScreen?: () => void;
   chatHeight: number | undefined;
   canRemove: boolean;
-  onChangeChatHeight: (height: number) => void;
+  /** Undefined leaves the height to the layout again. */
+  onChangeChatHeight: (height: number | undefined) => void;
   onSwapBot: (nextBotId: string) => void;
   onRemoveTile: () => void;
   onMaximize: (botId: string) => void;
@@ -119,11 +130,12 @@ export function MultiviewTile({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   onBotUpdated: (updated: Bot) => void;
   onUpgrade: () => void;
-  onSendError: (message: string) => void;
   /** The model and effort picker for this tile; null when the chat picker setting is off. */
   modelPicker: { onConnect: () => void } | null;
 }) {
   const { t } = useLingui();
+  // What this tile's own actions report; the chat composer that shows it elsewhere is hidden here.
+  const [tileError, setTileError] = useState<string | null>(null);
   const tile = useMultiviewTile({
     bot,
     bots,
@@ -136,7 +148,7 @@ export function MultiviewTile({
     sandboxProvider,
     refreshBots,
     onUpgrade,
-    onSendError,
+    onSendError: setTileError,
   });
 
   const [swapOpen, setSwapOpen] = useState(false);
@@ -235,6 +247,20 @@ export function MultiviewTile({
     const next = resizedChatHeight(height, delta);
     if (next !== effectiveChatHeight) setMovingHeight(next);
   }
+  function moveChat(height: number) {
+    const next = clampMultiviewChatHeight(height);
+    if (chatGrows || next !== effectiveChatHeight) setMovingHeight(next);
+  }
+  function resetChat() {
+    setMovingHeight(null);
+    onChangeChatHeight(undefined);
+  }
+  useWatchedChat({
+    botId: bot.id,
+    unread: bot.unread,
+    watched: !outOfSight && (fillChat || effectiveChatHeight > 0),
+    onSeen,
+  });
   const botVpn = vpn.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
   const liveBots = bots.filter((candidate) => !candidate.archivedAt);
 
@@ -358,8 +384,8 @@ export function MultiviewTile({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={`${closed ? "Show" : "Close"} screen of ${bot.name}`}
-              title={closed ? "Show screen" : "Close screen"}
+              aria-label={closed ? t`Show screen of ${bot.name}` : t`Close screen of ${bot.name}`}
+              title={closed ? t`Show screen` : t`Close screen`}
               onClick={onToggleScreen}
               className="text-muted-foreground"
             >
@@ -532,7 +558,6 @@ export function MultiviewTile({
         <div className={chats ? "relative z-10 h-0 shrink-0" : "contents"}>
           <div
             data-testid={`multiview-screen-${bot.id}`}
-            onWheel={chats || controlling ? undefined : (event) => resizeChat(-wheelPixels(event))}
             className={cn(
               "flex items-center justify-center overflow-hidden",
               chats
@@ -572,8 +597,8 @@ export function MultiviewTile({
                 {chats && !controlling ? (
                   <button
                     type="button"
-                    aria-label={`Full screen ${bot.name}`}
-                    title="Full screen"
+                    aria-label={t`Full screen ${bot.name}`}
+                    title={t`Full screen`}
                     onClick={() => onMaximize(bot.id)}
                     className="absolute inset-0 rounded-lg outline-none hover:ring-2 hover:ring-foreground/25 hover:ring-inset focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   />
@@ -674,6 +699,10 @@ export function MultiviewTile({
         <div role="alert" className="bg-destructive/10 px-2.5 py-1 text-caption text-destructive">
           {t`Could not save screenshot`}
         </div>
+      ) : tileError ? (
+        <div role="alert" className="bg-destructive/10 px-2.5 py-1 text-caption text-destructive">
+          {tileError}
+        </div>
       ) : null}
 
       <MultiviewMiniChat
@@ -689,13 +718,19 @@ export function MultiviewTile({
         fill={fillChat}
         grow={chatGrows}
         chatHeight={effectiveChatHeight}
+        automatic={chatHeight === undefined && movingHeight === null}
         drawerRef={drawerRef}
         onChangeChatHeight={onChangeChatHeight}
         onResizeChat={resizeChat}
+        onMoveChat={moveChat}
+        onResetChat={resetChat}
         sending={tile.send.pending}
         sendError={tile.send.error?.message ?? null}
         stopping={tile.stop.pending}
-        onSend={(text, onSent) => tile.send.run({ text, onSent })}
+        onSend={(text, onSent) => {
+          setTileError(null);
+          tile.send.run({ text, onSent });
+        }}
         onStop={() => tile.stop.run(undefined)}
         onLoadOlder={tile.loadOlder}
         onAnswer={tile.answerMessage}

@@ -219,7 +219,7 @@ export function ShellChatArea({
               setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
             }
             onUpgrade={() => openSettings("billing")}
-            onSendError={(message) => composer.setSendError(message)}
+            onSeen={read.markWatchedBotRead}
             tiles={multiview}
             modelPicker={
               chatPreferences.composerModelPicker

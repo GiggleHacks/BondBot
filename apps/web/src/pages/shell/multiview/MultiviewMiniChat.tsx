@@ -11,6 +11,11 @@ import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { useMemo, useRef, useState } from "react";
+import {
+  composerDraftKey,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../../../lib/composer/composer-draft";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
@@ -18,6 +23,7 @@ import {
   MULTIVIEW_DEFAULT_CHAT_HEIGHT,
   MULTIVIEW_MAX_CHAT_HEIGHT,
   MULTIVIEW_MIN_CHAT_HEIGHT,
+  snapChatHeight,
   wheelPixels,
 } from "./multiview-state";
 
@@ -25,6 +31,32 @@ import {
 const KEY_STEP = 24;
 
 const ignore = () => {};
+
+/** A height that levels this divider with a neighbour's; `auto` when that neighbour sizes itself. */
+type LevelHeight = { height: number; auto: boolean };
+
+/** The chat heights that would level this divider with those of the tiles beside it. */
+function levelChatHeights(divider: Element, height: number): LevelHeight[] {
+  const tile = divider.closest(".mv-tile");
+  if (!tile) return [];
+  const own = tile.getBoundingClientRect();
+  const { top } = divider.getBoundingClientRect();
+  const others = divider.closest("main")?.querySelectorAll("[data-multiview-divider]") ?? [];
+  return [...others].flatMap((other) => {
+    const rect = other.closest(".mv-tile")?.getBoundingClientRect();
+    const beside =
+      rect &&
+      (rect.right <= own.left || rect.left >= own.right) &&
+      rect.top < own.bottom &&
+      rect.bottom > own.top;
+    if (!beside) return [];
+    const level = height + top - other.getBoundingClientRect().top;
+    if (level < MULTIVIEW_MIN_CHAT_HEIGHT || level > MULTIVIEW_MAX_CHAT_HEIGHT) return [];
+    // Sizing itself only lands on the same line in a tile of the same size.
+    const sameSize = Math.abs(rect.top - own.top) < 1 && Math.abs(rect.bottom - own.bottom) < 1;
+    return [{ height: level, auto: sameSize && other.hasAttribute("data-multiview-auto") }];
+  });
+}
 
 /**
  * A Multiview tile's chat. Under a screen it is a drawer with a divider that drags, scrolls or
@@ -44,9 +76,12 @@ export function MultiviewMiniChat({
   fill = false,
   grow = false,
   chatHeight,
+  automatic = false,
   drawerRef,
   onChangeChatHeight,
   onResizeChat,
+  onMoveChat,
+  onResetChat,
   sending,
   sendError,
   stopping,
@@ -76,10 +111,16 @@ export function MultiviewMiniChat({
   /** Takes the tile's leftover height, divider kept, until a height is chosen by moving it. */
   grow?: boolean;
   chatHeight: number;
+  /** No height was chosen, so the layout sizes the drawer. */
+  automatic?: boolean;
   drawerRef: RefObject<HTMLDivElement | null>;
   onChangeChatHeight: (height: number) => void;
   /** Grows the drawer by this many pixels; negative shrinks it. */
   onResizeChat: (delta: number) => void;
+  /** Sets the drawer to this height as its divider is dragged or stepped. */
+  onMoveChat: (height: number) => void;
+  /** Drops the chosen height, back to the layout's own sizing. */
+  onResetChat: () => void;
   sending: boolean;
   sendError: string | null;
   stopping: boolean;
@@ -152,7 +193,12 @@ export function MultiviewMiniChat({
     [],
   );
   const userBubble = useMemo(() => chatUserBubbleColors(bot.color, bot.id), [bot.color, bot.id]);
-  const [draft, setDraft] = useState("");
+  const draftKey = composerDraftKey({ botId: bot.id });
+  const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  function editDraft(text: string) {
+    setDraft(text);
+    writeComposerDraft(draftKey, text);
+  }
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -160,7 +206,15 @@ export function MultiviewMiniChat({
   const lastOpenHeightRef = useRef(chatHeight > 0 ? chatHeight : MULTIVIEW_DEFAULT_CHAT_HEIGHT);
   if (chatHeight > 0) lastOpenHeightRef.current = chatHeight;
 
-  const dragRef = useRef<number | null>(null);
+  /** Where a drag began: measured from there, so a snapped divider can be pulled free. */
+  const dragRef = useRef<{
+    y: number;
+    height: number;
+    targets: LevelHeight[];
+    moved: boolean;
+    /** Resting on the line of a neighbour that sizes itself. */
+    auto: boolean;
+  } | null>(null);
   // Set by the show and hide button, so only that animates.
   const [animate, setAnimate] = useState(false);
 
@@ -169,7 +223,8 @@ export function MultiviewMiniChat({
 
   function submit() {
     if (!trimmed || sending) return;
-    onSend(trimmed, () => setDraft(""));
+    // Words typed while it sends are a new draft and stay.
+    onSend(trimmed, () => setDraft((current) => (current.trim() === trimmed ? "" : current)));
   }
 
   function resize(delta: number) {
@@ -177,23 +232,60 @@ export function MultiviewMiniChat({
     onResizeChat(delta);
   }
 
+  function shownHeight() {
+    return drawerRef.current?.offsetHeight || chatHeight;
+  }
+
+  /** Moves the drawer; true when it clicked into line with a neighbour that sizes itself. */
+  function moveChat(height: number, targets: readonly LevelHeight[]): boolean {
+    setAnimate(false);
+    const snapped = snapChatHeight(
+      height,
+      targets.map((target) => target.height),
+    );
+    onMoveChat(snapped);
+    return targets.some((target) => target.auto && target.height === snapped);
+  }
+
   function startDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (collapsed || (event.target as Element).closest("button")) return;
     event.preventDefault();
     // Captured, so the drag keeps following over the screen's frame.
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragRef.current = event.clientY;
+    const height = shownHeight();
+    const targets = levelChatHeights(event.currentTarget, height);
+    dragRef.current = { y: event.clientY, height, targets, moved: false, auto: false };
   }
 
   function drag(event: ReactPointerEvent<HTMLDivElement>) {
-    if (dragRef.current === null) return;
-    const delta = dragRef.current - event.clientY;
-    dragRef.current = event.clientY;
-    if (delta) resize(delta);
+    const start = dragRef.current;
+    if (!start || (!start.moved && event.clientY === start.y)) return;
+    start.moved = true;
+    start.auto = moveChat(start.height + start.y - event.clientY, start.targets);
   }
 
   function endDrag() {
+    const ended = dragRef.current;
     dragRef.current = null;
+    if (!ended?.moved) return;
+    // Sizing itself keeps it level when the window changes, which a fixed height would not.
+    if (ended.auto) {
+      onResetChat();
+      return;
+    }
+    // A drag past what the tile can show keeps the height on screen.
+    const shown = drawerRef.current?.offsetHeight;
+    if (shown && shown < chatHeight) onMoveChat(shown);
+  }
+
+  function stepChat(divider: Element, delta: number) {
+    if (collapsed) {
+      resize(delta);
+      return;
+    }
+    const height = shownHeight();
+    const line = divider.closest("[data-multiview-divider]");
+    if (moveChat(height + delta, line ? levelChatHeights(line, height) : [])) onResetChat();
   }
 
   return (
@@ -205,8 +297,17 @@ export function MultiviewMiniChat({
       )}
     >
       {fill ? null : (
+        // biome-ignore lint/a11y/noStaticElementInteractions: the separator inside takes the keys.
         <div
           data-testid={`multiview-divider-${bot.id}`}
+          // Only an open chat's divider is a line for others to snap to.
+          data-multiview-divider={collapsed ? undefined : ""}
+          data-multiview-auto={automatic && !collapsed ? "" : undefined}
+          onDoubleClick={(event) => {
+            if (collapsed || (event.target as Element).closest("button")) return;
+            setAnimate(false);
+            onResetChat();
+          }}
           onPointerDown={startDrag}
           onPointerMove={drag}
           onPointerUp={endDrag}
@@ -242,15 +343,20 @@ export function MultiviewMiniChat({
             role="separator"
             tabIndex={0}
             aria-orientation="horizontal"
-            aria-label={`Resize chat for ${bot.name}`}
+            aria-label={t`Resize chat for ${bot.name}`}
             aria-valuemin={MULTIVIEW_MIN_CHAT_HEIGHT}
             aria-valuemax={MULTIVIEW_MAX_CHAT_HEIGHT}
             aria-valuenow={chatHeight}
-            title="Drag or scroll to resize"
+            title={t`Drag or scroll to resize. Double-click to reset`}
             onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                onResetChat();
+                return;
+              }
               if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
               event.preventDefault();
-              resize(event.key === "ArrowUp" ? KEY_STEP : -KEY_STEP);
+              stepChat(event.currentTarget, event.key === "ArrowUp" ? KEY_STEP : -KEY_STEP);
             }}
             className="flex h-4 flex-1 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -343,7 +449,7 @@ export function MultiviewMiniChat({
           <textarea
             rows={fill ? 2 : 1}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => editDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();

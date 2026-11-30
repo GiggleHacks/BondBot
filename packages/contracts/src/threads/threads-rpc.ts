@@ -56,6 +56,22 @@ export const threadsRpc = {
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
+    /**
+     * Several bot chats over one connection, since a browser on plain HTTP has only a few to give.
+     * A frame without a bot is a heartbeat; a bot without an event cannot be followed.
+     */
+    subscribeMany: oc
+      .input(
+        z.object({
+          bots: z
+            .array(z.object({ botId: Id, cursor: z.number().int().min(-1) }))
+            .min(1)
+            .max(8),
+        }),
+      )
+      .output(
+        eventIterator(z.object({ botId: Id.optional(), event: ProductEventSchema.optional() })),
+      ),
     send: oc.input(threadSendInput).output(threadSendOutput),
     /**
      * A send that also test-runs the mentioned routines: the message and every run commit

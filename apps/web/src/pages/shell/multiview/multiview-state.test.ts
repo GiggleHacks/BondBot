@@ -8,6 +8,7 @@ import {
   resizedChatHeight,
   resizeMultiviewTiles,
   resolveMultiviewTileIds,
+  snapChatHeight,
   swapMultiviewTile,
   visibleMobileTileIds,
   wheelPixels,
@@ -83,6 +84,12 @@ describe("multiview-state", () => {
     [0, -120, 0],
   ])("resizes a %ipx chat by %i to %ipx", (height, delta, expected) => {
     expect(resizedChatHeight(height, delta)).toBe(expected);
+  });
+
+  it("clicks a chat into line with the nearest neighbour, and lets go farther out", () => {
+    expect(snapChatHeight(210, [300, 200, 218])).toBe(218);
+    expect(snapChatHeight(188, [200])).toBe(200);
+    expect(snapChatHeight(187, [200])).toBe(187);
   });
 
   it("reads a wheel step given in lines as pixels", () => {

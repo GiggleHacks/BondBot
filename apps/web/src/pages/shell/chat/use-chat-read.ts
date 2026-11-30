@@ -1,6 +1,7 @@
 import type { Bot, Group } from "@rakazo/contracts";
 import type { ReadBoundary } from "@rakazo/core";
 import { chatWoke, createChatQueues, settleReadBoundary } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../../lib/chat/auto-read";
@@ -172,6 +173,19 @@ export function useChatRead({
     [markGroupReadIfVisible],
   );
 
+  /** A chat seen outside the open one, such as a Multiview tile; a Mark as Unread hold stays. */
+  const markWatchedBotRead = useCallback(
+    (id: string) => {
+      if (manuallyUnread.current.has(id)) return;
+      if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+      bestEffort(
+        "chat.markWatchedRead",
+        markBotRead(id, () => !manuallyUnread.current.has(id)),
+      );
+    },
+    [markBotRead],
+  );
+
   useEffect(() => {
     if (!active) return;
     // Opening a bot clears the manual unread flag so it can auto-read again.
@@ -256,6 +270,7 @@ export function useChatRead({
     markBotRead,
     markBotUnread,
     markBotReadIfVisible,
+    markWatchedBotRead,
     markGroupReadOnReply,
     markGroupUnreadFrom,
     toggleGroupUnread,

@@ -2,6 +2,7 @@ import type { Bot } from "@rakazo/contracts";
 import { useEffect, useMemo, useState } from "react";
 import type { MultiviewSpaceConfig } from "./multiview-state";
 import {
+  MULTIVIEW_MIN_TILES,
   multiviewHighlightedBotIds,
   readMultiviewConfig,
   resolveMultiviewTileIds,
@@ -33,6 +34,20 @@ export function useMultiviewTiles({
     () => resolveMultiviewTileIds(config.tileBotIds, bots, activeBotId),
     [config.tileBotIds, bots, activeBotId],
   );
+
+  // Tiles filled in automatically are kept, so reopening from another chat shows the same ones.
+  useEffect(() => {
+    // A roster from the Space just left must not be saved as this one's.
+    const ownRoster = tileIds.every((id) =>
+      bots.some((bot) => bot.id === id && bot.spaceId === spaceId),
+    );
+    if (!open || tileIds.length < MULTIVIEW_MIN_TILES || !ownRoster) return;
+    const saved = readMultiviewConfig(spaceId);
+    if (saved.tileBotIds.length) return;
+    const next = { ...saved, tileBotIds: tileIds };
+    writeMultiviewConfig(spaceId, next);
+    setConfig(next);
+  }, [open, spaceId, tileIds, bots]);
 
   function updateConfig(updater: (prev: MultiviewSpaceConfig) => MultiviewSpaceConfig) {
     setConfig((prev) => {

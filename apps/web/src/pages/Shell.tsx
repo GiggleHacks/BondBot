@@ -50,7 +50,7 @@ import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import type { PendingVpnChoice } from "./shell/computer-vpn-control";
-import { ComputerOverlay } from "./shell/computers/computer-overlay";
+import { ShellComputerOverlay } from "./shell/computers/shell-computer-overlay";
 import { ShellComputerPanel } from "./shell/computers/shell-computer-panel";
 import { TeamComputerVpnChoice } from "./shell/computers/team-computer-vpn-choice";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
@@ -956,7 +956,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       />
 
       {computerOpen && computerBot ? (
-        <ComputerOverlay
+        <ShellComputerOverlay
+          key={computerBot.id}
+          ownsChat={computerBot.id === active?.id || (inGroup && !multiviewOpen)}
+          refreshBots={refreshBots}
           {...computerControls.screenProps}
           screenBotId={computerState.screenBotId ?? null}
           bot={computerBot}

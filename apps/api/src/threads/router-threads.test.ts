@@ -339,6 +339,9 @@ describe("thread stream authorization", () => {
         return waiting.promise;
       },
       return: vi.fn(async () => ({ done: true as const, value: undefined })),
+      [Symbol.asyncIterator]() {
+        return this;
+      },
     };
     const emit = (seq: number, text: string, extra?: Partial<ProductEvent>) => {
       const event: ProductEvent = {
@@ -359,14 +362,13 @@ describe("thread stream authorization", () => {
         queued.push(event);
       }
     };
+    const findBot = vi.fn().mockResolvedValue({
+      id: "bot-1",
+      thread: { id: "thread-1" },
+      computer: null,
+    });
     const prisma = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-1",
-          thread: { id: "thread-1" },
-          computer: null,
-        }),
-      },
+      bot: { findFirst: findBot },
       run: {
         findUnique: vi.fn().mockResolvedValue({ trigger }),
       },
@@ -387,7 +389,7 @@ describe("thread stream authorization", () => {
     const client = createRouterClient(createRouter(deps), {
       context: { actor, stillAuthorized },
     });
-    return { client, emit, follow, stillAuthorized };
+    return { client, emit, findBot, follow, stillAuthorized };
   }
 
   it("stops delivering a busy thread once the session is revoked", async () => {
@@ -408,6 +410,29 @@ describe("thread stream authorization", () => {
     emit(3, "after revocation");
     await expect(stream.next()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     expect(follow.return).toHaveBeenCalled();
+  });
+
+  it("follows several chats on one stream and refuses the one it may not", async () => {
+    const { client, emit, findBot } = threadStream();
+    findBot.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "bot-1" ? { id: "bot-1", thread: { id: "thread-1" }, computer: null } : null,
+    );
+    const stream = await client.threads.subscribeMany({
+      bots: [
+        { botId: "bot-1", cursor: -1 },
+        { botId: "someone-elses", cursor: -1 },
+      ],
+    });
+
+    await expect(stream.next()).resolves.toEqual({
+      done: false,
+      value: { botId: "someone-elses" },
+    });
+    emit(1, "hello");
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { botId: "bot-1", event: { seq: 1 } },
+    });
+    await stream.return(undefined);
   });
 
   it("ends an idle stream at its next heartbeat once the session is revoked", async () => {

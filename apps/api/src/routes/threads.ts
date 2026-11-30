@@ -9,7 +9,7 @@ import {
   settleCallRequest,
   wakeRun,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, ProductEvent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -66,6 +66,7 @@ import type { RouterContext } from "./context.js";
 import {
   botsRunOwnModels,
   HEARTBEAT,
+  mergeStreams,
   modelSetup,
   THREAD_MESSAGE_PAGE_SIZE,
   withHeartbeats,
@@ -95,6 +96,10 @@ function calendarDevice(
     : undefined;
 }
 
+async function* botFrames(botId: string, events: AsyncGenerator<ProductEvent>) {
+  for await (const event of events) yield { botId, event };
+}
+
 export function threadsRoutes(ctx: RouterContext) {
   const { deps, authed, callsEnabled, codexCatalog, repos, agentSkills } = ctx;
   /** The bot a reaction can wake: the thread's bot, or in a group the bot that wrote the message. */
@@ -107,6 +112,20 @@ export function threadsRoutes(ctx: RouterContext) {
             select: { botId: true },
           })
         )?.botId ?? target.memberBotIds[0]!);
+  /** Peer and background runs show a chat only some of their events. One filter per stream. */
+  const threadEventFilter = () => {
+    const peerRunCache = new Map<string, Promise<boolean>>();
+    const backgroundRunCache = new Map<string, Promise<boolean>>();
+    return async (event: ProductEvent) => {
+      if (await isPeerRun(deps.prisma, event.runId, peerRunCache)) {
+        return shouldForwardPeerThreadEvent(event);
+      }
+      if (await isBackgroundRun(deps.prisma, event.runId, backgroundRunCache)) {
+        return shouldForwardBackgroundThreadEvent(event);
+      }
+      return true;
+    };
+  };
   const send = (
     actor: Actor,
     input: UserSendInput,
@@ -141,22 +160,12 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const peerRunCache = new Map<string, Promise<boolean>>();
-        const backgroundRunCache = new Map<string, Promise<boolean>>();
         // Filter before the event becomes a frame. A dropped peer or background event still
         // re-checks the session, and it must not restart the silence window.
         const events = withHeartbeats(
           context,
           (signal) => deps.events.follow(target.threadId, input.cursor, signal),
-          async (event) => {
-            if (await isPeerRun(deps.prisma, event.runId, peerRunCache)) {
-              return shouldForwardPeerThreadEvent(event);
-            }
-            if (await isBackgroundRun(deps.prisma, event.runId, backgroundRunCache)) {
-              return shouldForwardBackgroundThreadEvent(event);
-            }
-            return true;
-          },
+          threadEventFilter(),
         );
         for await (const event of events) {
           if (event === HEARTBEAT) {
@@ -175,6 +184,34 @@ export function threadsRoutes(ctx: RouterContext) {
           }
           yield event;
         }
+      }),
+      subscribeMany: authed.threads.subscribeMany.handler(async function* ({ context, input }) {
+        const followed: { botId: string; cursor: number; threadId: string }[] = [];
+        const refused: string[] = [];
+        // Each chat is authorized as on its own; one that has gone must not end the others.
+        for (const { botId, cursor } of input.bots) {
+          try {
+            const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, { botId });
+            followed.push({ botId, cursor, threadId });
+          } catch (error) {
+            if (!(error instanceof IsolationError)) throw error;
+            refused.push(botId);
+          }
+        }
+        if (!followed.length) throw new IsolationError();
+        for (const botId of refused) yield { botId };
+        const forward = threadEventFilter();
+        const frames = withHeartbeats(
+          context,
+          (signal) =>
+            mergeStreams(
+              ...followed.map(({ botId, cursor, threadId }) =>
+                botFrames(botId, deps.events.follow(threadId, cursor, signal)),
+              ),
+            ),
+          ({ event }) => forward(event),
+        );
+        for await (const frame of frames) yield frame === HEARTBEAT ? {} : frame;
       }),
       send: authed.threads.send.handler(({ context, input }) =>
         send(context.actor, input, undefined, context.nativeSessionId),

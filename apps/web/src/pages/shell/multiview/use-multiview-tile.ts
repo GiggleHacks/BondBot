@@ -26,6 +26,11 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { transcriptIsNearEnd } from "../../../lib/chat/transcript-scroll";
+import {
+  beginComposerDraftSubmission,
+  composerDraftKey,
+  settleComposerDraftSubmission,
+} from "../../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient, useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -35,6 +40,7 @@ import {
   prependThreadMessagePage,
   reduceComputerStatus,
 } from "../../../lib/query/thread-events";
+import { threadFeed } from "../../../lib/query/thread-feed";
 import { useThreadState } from "../chat/use-thread-state";
 import { useTranscriptView } from "../chat/use-transcript-view";
 import { useComputerControls, useComputerState } from "../computers/use-computer";
@@ -83,7 +89,8 @@ export function useMultiviewTile({
   sandboxProvider: Me["sandboxProvider"] | undefined;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   onUpgrade: () => void;
-  onSendError: (message: string) => void;
+  /** Shows an error in the tile; null clears it. */
+  onSendError: (message: string | null) => void;
 }) {
   const { t } = useLingui();
   const botIdRef = useRef<string | undefined>(bot.id);
@@ -185,7 +192,8 @@ export function useMultiviewTile({
       loadHead: () => rpc.threads.head({ botId: bot.id }, { signal: abort.signal }),
       refresh: () => refreshThread(bot.id, abort.signal),
       currentSnapshot: () => snapshotRef.current,
-      subscribe: (cursor, signal) => rpc.threads.subscribe({ botId: bot.id, cursor }, { signal }),
+      // One stream for every tile: a stream each would use up the browser's connections.
+      subscribe: (cursor, signal) => threadFeed(rpc)(bot.id, cursor, signal),
       beforeEvent: (event) => rememberTerminalRun(terminalRunReceipts.current, event),
       applyEvent: (event) =>
         applyTileEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef),
@@ -294,12 +302,22 @@ export function useMultiviewTile({
   const send = useSave({
     save: async ({ text }: { text: string; onSent?: () => void }, client) => {
       const clientNonce = newClientId();
-      return client.threads.send({
-        botId: bot.id,
-        clientNonce,
-        imageHandling: "confirm",
-        text,
-      });
+      // Settled here, not in onSaved, so a send finishing after the tile closed clears its draft.
+      const draftKey = composerDraftKey({ botId: bot.id });
+      const submission = beginComposerDraftSubmission(draftKey, text);
+      let accepted = false;
+      try {
+        const sent = await client.threads.send({
+          botId: bot.id,
+          clientNonce,
+          imageHandling: "confirm",
+          text,
+        });
+        accepted = true;
+        return sent;
+      } finally {
+        settleComposerDraftSubmission(draftKey, submission, accepted);
+      }
     },
     onSaved: (sent, input) => {
       input.onSent?.();
@@ -352,6 +370,7 @@ export function useMultiviewTile({
 
   const reactToMessage = useCallback(
     async (message: ThreadMessage, reaction: MessageReaction) => {
+      onSendError(null);
       try {
         await rpc.threads.react({
           botId: bot.id,

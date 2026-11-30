@@ -33,6 +33,7 @@ afterEach(async () => {
 
 async function render(fill: boolean) {
   const onResizeChat = vi.fn();
+  const onMoveChat = vi.fn();
   const props = {
     bot: { id: "b1", name: "Ada", color: "#22c55e" } as Bot,
     view: { activeSnapshot: null },
@@ -40,20 +41,22 @@ async function render(fill: boolean) {
     chatHeight: 200,
     drawerRef: { current: null },
     onResizeChat,
+    onMoveChat,
     fill,
   } as unknown as ComponentProps<typeof MultiviewMiniChat>;
   await act(async () => root.render(<MultiviewMiniChat {...props} />));
-  return onResizeChat;
+  return { onResizeChat, onMoveChat };
 }
 
 it("grows the chat when the divider is scrolled up or arrowed up", async () => {
-  const onResizeChat = await render(false);
+  const { onResizeChat, onMoveChat } = await render(false);
   const divider = container.querySelector('[role="separator"]')!;
   await act(async () => {
     divider.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
   });
-  expect(onResizeChat.mock.calls).toEqual([[100], [24]]);
+  expect(onResizeChat.mock.calls).toEqual([[100]]);
+  expect(onMoveChat.mock.calls).toEqual([[224]]);
 });
 
 it("has no divider when the chat fills its column", async () => {

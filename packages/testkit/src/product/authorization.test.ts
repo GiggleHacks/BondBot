@@ -409,6 +409,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
+      ["threads/subscribeMany", { bots: [{ botId: "missing-bot", cursor: -1 }] }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
         "threads/nativeCalendarPending",
@@ -868,6 +869,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/get", { botId: ownerBot.id }],
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
+      ["threads/subscribeMany", { bots: [{ botId: ownerBot.id, cursor: -1 }] }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],
       ["threads/stop", { botId: ownerBot.id }],
@@ -2814,7 +2816,7 @@ async function expectDenied(
   spaceId?: string,
 ) {
   const response = await raw(app, cookie, procedure, body, spaceId);
-  if (procedure === "threads/subscribe" && response.status === 200) {
+  if (procedure.startsWith("threads/subscribe") && response.status === 200) {
     // Streaming transports commit the HTTP 200 before advancing the async iterator. The
     // ownership error is therefore encoded in the iterator response instead of the status.
     expect(await response.text(), procedure).toMatch(/error|forbidden|not.found|unauthorized/i);

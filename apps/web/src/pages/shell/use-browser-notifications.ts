@@ -3,6 +3,7 @@ import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
+import { chatIsWatched } from "../../lib/chat/watched-chats";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
@@ -126,6 +127,14 @@ export function useBrowserNotifications(
       const isOpen = alert.groupId
         ? alert.groupId === activeGroupId.current
         : !activeGroupId.current && alert.botId === activeBotId.current;
+      // A Multiview tile showing this chat in a focused window has already shown it.
+      if (
+        !alert.groupId &&
+        chatIsWatched(alert.botId) &&
+        document.visibilityState === "visible" &&
+        document.hasFocus()
+      )
+        return;
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds

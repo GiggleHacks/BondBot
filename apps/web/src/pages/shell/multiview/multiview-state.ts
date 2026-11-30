@@ -26,6 +26,8 @@ export const MULTIVIEW_DEFAULT_CHAT_HEIGHT = 176;
 export const MULTIVIEW_MIN_CHAT_HEIGHT = 96;
 /** Only a bound on stored values: the tile itself keeps room for the screen. */
 export const MULTIVIEW_MAX_CHAT_HEIGHT = 1200;
+/** How close a moved divider has to come to a neighbour's to click into line with it. */
+export const MULTIVIEW_SNAP_DISTANCE = 12;
 
 export function multiviewStorageKey(spaceId: string): string {
   return `bondbot.multiview:${spaceId}`;
@@ -94,35 +96,27 @@ export function clampMultiviewChatHeight(height: number): number {
   );
 }
 
-/** Whether anything chosen tile by tile, or the featured tile, keeps the shown tiles unequal. */
-export function multiviewTilesUneven(
-  config: MultiviewSpaceConfig,
-  tileIds: readonly string[],
-): boolean {
-  if (config.layout === "text") return false;
-  if (tileIds.some((id) => config.closedScreens.includes(id))) return true;
-  if (config.layout !== "screens") return false;
-  return (
-    tileIds.some((id) => config.chatHeights[id] !== undefined) ||
-    (tileIds.length === 3 && config.threeLayout === "featured")
-  );
+/** Per-bot chat heights with `botId` set, or left to the layout when `height` is undefined. */
+export function withChatHeight(
+  heights: Record<string, number>,
+  botId: string,
+  height: number | undefined,
+): Record<string, number> {
+  const others = Object.entries(heights).filter(([id]) => id !== botId);
+  return Object.fromEntries(height === undefined ? others : [...others, [botId, height]]);
 }
 
-/**
- * Snaps the shown tiles back to the layout's own sizes: screens open, chats at the default
- * height, three screens in equal columns. What only another layout draws is left alone.
- */
-export function evenMultiviewTiles(
-  config: MultiviewSpaceConfig,
-  tileIds: readonly string[],
-): MultiviewSpaceConfig {
-  const closedScreens = config.closedScreens.filter((id) => !tileIds.includes(id));
-  if (config.layout !== "screens") return { ...config, closedScreens };
-  const chatHeights = Object.fromEntries(
-    Object.entries(config.chatHeights).filter(([id]) => !tileIds.includes(id)),
-  );
-  const threeLayout = tileIds.length === 3 ? "columns" : config.threeLayout;
-  return { ...config, closedScreens, chatHeights, threeLayout };
+/** The nearest of `targets` within the snap distance of `height`, otherwise `height`. */
+export function snapChatHeight(height: number, targets: readonly number[]): number {
+  let snapped = height;
+  let nearest = MULTIVIEW_SNAP_DISTANCE;
+  for (const target of targets) {
+    const distance = Math.abs(target - height);
+    if (distance > nearest) continue;
+    nearest = distance;
+    snapped = target;
+  }
+  return snapped;
 }
 
 /** Rank available bots so dedicated or active computers fill empty Multiview slots first. */
