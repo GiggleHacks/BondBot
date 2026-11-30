@@ -509,3 +509,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - Screen backdrop: the bars around a scaled computer screen (Multiview tiles, full screen, docked screen) show a slow network of pixel dots in the bot's own color instead of flat gray. It livens up and pulses while the bot is working and winds down to a drift when it stops. Settings > Appearance > Screen backdrop turns it off. The screen page now reports its frame rate to the app and turns see-through only when the app asks, so the mobile app is unchanged.
 - Multiview: dividers snap level with the tile beside them and replace the Even out button; double-click or Enter resets one. Full screen opened from a tile stops that bot, replies seen in a tile are marked read without a notification, and tiles share one live stream (threads.subscribeMany) so four tiles no longer use up the browser's connections.
+
+## Deployed to cccbox: 0.15.0 (2026-11-30, by hand)
+
+- Image rakazo-voice:v0150-20261130 built on cccbox from main b601ca677 (pushed first to the release-0.15.0 branch). api, web, worker and supervisor recreated. No compose, updater or VPN manager change.
+- Database dumped to /mnt/user/appdata/rakazo/backup-pre-v0150-20261130/ first (with .env and the compose files).
+- Rehearsed on a copy of that dump in a throwaway Postgres with no internet: the one pending migration (the index drop deferred from 0.14.0) applied, and the new API booted on it with health 1.20.0 and no error lines.
+- Verified live: services healthy, API reports 1.20.0, the deferred index drop recorded, no api, worker, web or supervisor error lines, web serves 0.15.0 and the screen page with the see-through change.
+- Checked before deploying: full typecheck, repo checks, and the whole unit suite in four capped shards (only the known local-only compose smoke and translation catalog failures). The backdrop itself was checked in a browser against a stand-in screen. Not checked: the live app while signed in.
+- Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0150-20261130/rollback.sh (0.14.0 app image; the dropped index stays dropped).
