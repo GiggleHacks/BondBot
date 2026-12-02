@@ -114,16 +114,34 @@ function renderMessage(
   return { mention, onOpenBot };
 }
 
-it("keeps a received peer marker off the user's side while user replies align to the end", () => {
+it("keeps my messages on the left with the bot's", () => {
   renderView("user", [
     { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Atlas", text: "Done." },
   ]);
-  const chip = container.querySelector('[data-testid="peer-receipt-chip"]');
-  expect(chip?.textContent).toBe("Message from Atlas");
-  expect(chip?.closest(".items-end")).toBeNull();
+  expect(container.querySelector('[data-testid="peer-receipt-chip"]')?.textContent).toBe(
+    "Message from Atlas",
+  );
 
   renderView("user", [{ kind: "text", text: "Thanks." }]);
-  expect(container.querySelector(".items-end")?.textContent).toContain("Thanks.");
+  expect(container.textContent).toContain("Thanks.");
+  expect(container.querySelector(".items-end, .justify-end, .text-end")).toBeNull();
+});
+
+it("folds a long sent message until asked for the rest", () => {
+  const text = Array.from({ length: 30 }, (_, line) => `Step ${line + 1}`).join("\n");
+  renderView("user", [{ kind: "text", text }]);
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const toggle = bubble.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  expect(toggle.textContent).toBe("Show more");
+  expect(bubble.querySelector(".line-clamp-8")?.textContent).toBe(text);
+
+  act(() => toggle.click());
+  expect(toggle.textContent).toBe("Show less");
+  expect(bubble.querySelector(".line-clamp-8")).toBeNull();
+
+  renderView("user", [{ kind: "text", text: "Short one." }]);
+  const short = container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(short.querySelector("button")).toBeNull();
 });
 
 it("names a new bot inline in the reply, in its color", () => {
@@ -282,11 +300,11 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message and keeps it on the people side", () => {
+it("names someone else's message in a muted bubble", () => {
   const { bubble, row } = renderAuthored(authored);
 
   expect(container.textContent).toBe("AnaBook the table");
-  expect(row.className).toContain("justify-end");
+  expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-muted");
   expect(bubble.className).not.toContain("bg-chat-user");
 });
@@ -310,11 +328,11 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed on the right", () => {
+it("keeps my own message unnamed in its own color", () => {
   const { bubble, row } = renderAuthored(authored, ana.id);
 
   expect(container.textContent).toBe("Book the table");
-  expect(row.className).toContain("justify-end");
+  expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-chat-user");
 });
 
@@ -331,38 +349,46 @@ it("names the person a reply quotes instead of saying You", () => {
   );
 });
 
-it("speaks the message it renders", () => {
+function readAloudItem() {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (entry) => entry.textContent === "Read aloud",
+  );
+}
+
+async function openMore() {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  await act(async () => trigger?.click());
+}
+
+it("reads the message aloud from its menu", async () => {
   const onSpeak = vi.fn();
   renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });
-  const button = [...container.querySelectorAll("button")].find(
-    (node) => node.textContent === "Speak",
-  );
-  act(() => button?.click());
+  await openMore();
+  await act(async () => readAloudItem()?.click());
   expect(onSpeak).toHaveBeenCalledTimes(1);
   expect(onSpeak.mock.calls[0]?.[0]).toMatchObject({ id: "message" });
 });
 
-it("disables starting a read while a call holds the speaker, keeping stop available", () => {
+it("disables starting a read while a call holds the speaker, keeping stop available", async () => {
   renderView("bot", [{ kind: "text", text: "Hello" }], {
     voiceReady: true,
     callHoldsSpeaker: true,
   });
-  const startButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Speak this reply"]'),
-  ];
-  expect(startButtons().length).toBeGreaterThan(0);
-  for (const button of startButtons()) expect(button.disabled).toBe(true);
+  await openMore();
+  expect(readAloudItem()?.getAttribute("aria-disabled")).toBe("true");
 
+  const onSpeak = vi.fn();
   renderView("bot", [{ kind: "text", text: "Hello" }], {
     voiceReady: true,
     callHoldsSpeaker: true,
     speaking: true,
+    onSpeak,
   });
-  const stopButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop speaking"]'),
-  ];
-  expect(stopButtons().length).toBeGreaterThan(0);
-  for (const button of stopButtons()) expect(button.disabled).toBe(false);
+  const stop = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Stop reading aloud"]',
+  );
+  act(() => stop?.click());
+  expect(onSpeak).toHaveBeenCalledTimes(1);
 });
 
 it("opens one counted peer line without an inline reply toggle", () => {
@@ -431,4 +457,28 @@ it("stops a background helper from its saved running card, never a turn's live o
     botId: "bot-1",
     messageId: "card-1",
   });
+});
+
+it("draws a reply's pictures in one row instead of one under another", async () => {
+  vi.mocked(rpc.artifacts.get).mockResolvedValue({
+    contentBase64: btoa("image"),
+    mimeType: "image/png",
+  } as never);
+  vi.stubGlobal("URL", {
+    createObjectURL: () => "blob:image",
+    revokeObjectURL: () => undefined,
+  });
+  renderView("bot", [
+    { kind: "image", artifactId: "a", mimeType: "image/png", name: "a.png" },
+    { kind: "image", artifactId: "b", mimeType: "image/png", name: "b.png" },
+    { kind: "image", artifactId: "c", mimeType: "image/png", name: "c.png" },
+  ]);
+  await act(async () => {});
+  const tiles = [...container.querySelectorAll('[aria-label^="Show "]')];
+  expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual([
+    "Show a.png",
+    "Show b.png",
+    "Show c.png",
+  ]);
+  expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
 });

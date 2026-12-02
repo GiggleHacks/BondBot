@@ -31,24 +31,18 @@ export function shortModelLabel(modelId: string): string {
   const tokens = id.split(/[-_:\s]+/).filter(Boolean);
   if (tokens.length === 0) return modelId;
   // DeepSeek's "flash" is its everyday tier; the version and variant are what tell them apart.
-  const kept = tokens[0]?.toLowerCase() === "deepseek" ? tokens.filter((token) => token.toLowerCase() !== "flash") : tokens;
+  const kept =
+    tokens[0]?.toLowerCase() === "deepseek"
+      ? tokens.filter((token) => token.toLowerCase() !== "flash")
+      : tokens;
   return kept
     .map((token) => WORDS[token.toLowerCase()] ?? token.charAt(0).toUpperCase() + token.slice(1))
     .join(" ");
 }
 
-/** The colour of the faint edge around the chat; Grok follows the text colour (silver on dark, black on light). */
-export const MODEL_GLOW_COLORS: Record<string, string> = {
+/** Each model maker's colour, for the switch note and effect; Grok follows the text colour. */
+export const MODEL_BRAND_COLORS: Record<string, string> = {
   xai: "currentColor",
   deepseek: "#4d6bfe",
   anthropic: "#D97757",
 };
-
-/** Inset shadow for a colour; `currentColor` is mixed so it never turns solid. */
-export function glowShadow(color: string): string {
-  const mix = (percent: number) =>
-    color === "currentColor"
-      ? `color-mix(in srgb, currentColor ${percent}%, transparent)`
-      : `color-mix(in srgb, ${color} ${percent}%, transparent)`;
-  return `inset 0 0 0 1px ${mix(24)}, inset 0 0 34px ${mix(10)}`;
-}

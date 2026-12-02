@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BondBot</string>
+    <string name="title_activity_main">BondBot</string>
+    <string name="package_name">app.bondbot.pixel</string>
+    <string name="custom_url_scheme">app.bondbot.pixel</string>
+</resources>

@@ -23,6 +23,8 @@ function newLine() {
   return { text: codeLine(), accent: Math.random() < 0.07 };
 }
 
+const FRAME_MS = 1000 / 20;
+
 export function CodeBackdrop() {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -78,7 +80,13 @@ export function CodeBackdrop() {
     function draw(now: number) {
       frame = 0;
       if (!ctx) return;
-      const dt = last ? Math.min(50, now - last) : 16;
+      // The columns drift a few pixels a second, so 20 frames a second looks the same as 60 and
+      // repaints the canvas (and the blurred card over it) a third as often.
+      if (last && now - last < FRAME_MS) {
+        if (!reduced) frame = requestAnimationFrame(draw);
+        return;
+      }
+      const dt = last ? Math.min(100, now - last) : 16;
       last = now;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas!.width, canvas!.height);

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { darkPaletteOverrides, webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
 import { describe, expect, it } from "vitest";
+import { parseChatPalette } from "./chat-style-prefs";
 
 // index.html sets theme-color before any module loads, so it cannot import the
 // tokens; this pins its fallbacks to the web palette instead.
@@ -19,7 +20,7 @@ describe("index.html theme bootstrap", () => {
       `theme === "light" ? "${webLightTokens.background.toLowerCase()}" : "${webDarkTokens.background.toLowerCase()}"`,
     );
     expect(script).toContain(
-      `{ blue: "${darkPaletteOverrides.blue.background.toLowerCase()}", purple: "${darkPaletteOverrides.purple.background.toLowerCase()}" }`,
+      `{ gray: "${darkPaletteOverrides.gray.background.toLowerCase()}", blue: "${darkPaletteOverrides.blue.background.toLowerCase()}", purple: "${darkPaletteOverrides.purple.background.toLowerCase()}" }`,
     );
   });
 
@@ -44,6 +45,22 @@ describe("index.html theme bootstrap", () => {
     );
     expect(root.dataset.os).toBe(os);
   });
+
+  it.each(["on", "monokai", "steel", "mint", "neon", null])(
+    "paints a saved chat palette (%s) the way the preference reads it",
+    (saved) => {
+      const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+      const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
+      run(
+        { documentElement: root, querySelector: () => null },
+        { platform: "Linux x86_64", maxTouchPoints: 0 },
+        { getItem: (key: string) => (key === "bondbot.chatColors" ? saved : null) },
+        () => ({ matches: false }),
+      );
+      const palette = parseChatPalette(saved);
+      expect(root.dataset.chatColors).toBe(palette === "off" ? undefined : palette);
+    },
+  );
 
   it("raises regular text to 420 only on macOS", () => {
     const css = read("../../../../../packages/ui-web/src/styles.css");

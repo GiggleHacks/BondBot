@@ -1,11 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import type {
-  BotVpnStatus,
-  ComputerVpnOverview,
-  VpnProfileInfo,
-} from "@rakazo/contracts";
+import type { BotVpnStatus, ComputerVpnOverview, VpnProfileInfo } from "@rakazo/contracts";
 import {
   Button,
+  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -16,7 +13,6 @@ import {
   PopoverContent,
   PopoverTrigger,
   Switch,
-  cn,
 } from "@rakazo/ui-web";
 import {
   AlertTriangle,
@@ -27,9 +23,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   Unlock,
+  Upload,
 } from "lucide-react";
 import { useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
+import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import type { ComputerVpnController } from "./use-computer-vpn";
 
 export type PendingVpnChoice = {
@@ -40,26 +38,15 @@ export type PendingVpnChoice = {
   label: string;
 };
 
-const COUNTRY_LABELS: Record<string, string> = {
-  AU: "Australia",
-  BR: "Brazil",
-  CA: "Canada",
-  CH: "Switzerland",
-  DE: "Germany",
-  FR: "France",
-  GB: "United Kingdom",
-  HK: "Hong Kong",
-  JP: "Japan",
-  KR: "South Korea",
-  NL: "Netherlands",
-  SG: "Singapore",
-  TH: "Thailand",
-  TW: "Taiwan",
-  US: "United States",
-};
-
 function countryLabelFor(code: string): string {
-  return COUNTRY_LABELS[code.toUpperCase()] ?? code.toUpperCase();
+  return countryNameFor(code);
+}
+
+/** A file that never said where it goes is known by its name until a test finds out. */
+function profileCountry(profile: VpnProfileInfo): string {
+  return profile.countryCode === UNKNOWN_COUNTRY
+    ? profile.name
+    : countryNameFor(profile.countryCode);
 }
 
 export function resolveBotVpnDisplay(
@@ -77,13 +64,13 @@ export function resolveBotVpnDisplay(
   const profile = botVpn.vpnProfile
     ? overview.profiles.find((p) => p.id === botVpn.vpnProfile)
     : undefined;
-  const hostCountry = overview.hostCountry ?? "TH";
+  const hostCountry = overview.hostCountry ?? UNKNOWN_COUNTRY;
   const state = botVpn.state;
 
   if (state === "vpn" && profile) {
     return {
       countryCode: profile.countryCode,
-      countryName: profile.countryName,
+      countryName: profileCountry(profile),
       serverLabel: profile.serverLabel,
       state,
       locked: botVpn.vpnLocked,
@@ -93,7 +80,7 @@ export function resolveBotVpnDisplay(
   if (state === "blocked") {
     return {
       countryCode: profile?.countryCode ?? hostCountry,
-      countryName: profile?.countryName ?? "Blocked",
+      countryName: profile ? profileCountry(profile) : "Blocked",
       serverLabel: profile?.serverLabel ?? null,
       state,
       locked: botVpn.vpnLocked,
@@ -103,7 +90,7 @@ export function resolveBotVpnDisplay(
   if (state === "stopped" && profile) {
     return {
       countryCode: profile.countryCode,
-      countryName: profile.countryName,
+      countryName: profileCountry(profile),
       serverLabel: profile.serverLabel,
       state,
       locked: botVpn.vpnLocked,
@@ -185,27 +172,39 @@ export function ComputerVpnFlagChip({
   const shortStatus = isBlocked
     ? "VPN BLOCKED"
     : isWarning
-      ? `FALLBACK · ${display.countryCode}`
+      ? "FALLBACK"
       : isVpn
-        ? `${display.locked ? "VPN LOCKED" : "VPN ON"} · ${display.countryCode}`
+        ? display.locked
+          ? "VPN LOCKED"
+          : "VPN ON"
         : isArmedStopped
-          ? `${display.locked ? "VPN LOCKED" : "VPN READY"} · ${display.countryCode}`
-          : `VPN OFF · ${display.countryCode}`;
+          ? display.locked
+            ? "VPN LOCKED"
+            : "VPN READY"
+          : "VPN OFF";
+  // The blocked chip names no country: nothing is getting out.
+  const shortCountry = isBlocked ? null : display.countryCode;
 
+  const exit = display.exitIp ? ` (${display.exitIp})` : "";
   const tooltip = isBlocked
-    ? `Kill Switch active — internet blocked`
+    ? "Kill Switch active: internet blocked"
     : isWarning
-      ? `VPN tunnel down — fell back to ${display.countryName}${display.exitIp ? ` (${display.exitIp})` : ""}`
+      ? `VPN tunnel down. Fell back to ${display.countryName}${exit}`
       : isVpn
-        ? `VPN ON${display.locked ? " (Locked)" : ""} · ${display.countryName}${display.exitIp ? ` (${display.exitIp})` : ""}`
+        ? `VPN ON${display.locked ? " (Locked)" : ""}: ${display.countryName}${exit}`
         : isArmedStopped
-          ? `VPN ${display.locked ? "Locked" : "Ready"} · ${display.countryName} (computer asleep — boots on VPN when woken)`
-          : `VPN OFF · Direct (${display.countryName}${display.exitIp ? ` · ${display.exitIp}` : ""})`;
+          ? `VPN ${display.locked ? "Locked" : "Ready"}: ${display.countryName}. The computer is asleep and boots on VPN when woken.`
+          : `VPN OFF: direct from ${display.countryName}${exit}`;
 
   return (
     <span
       title={tooltip}
-      {...(iconsOnly ? { role: "img", "aria-label": shortStatus } : {})}
+      {...(iconsOnly
+        ? {
+            role: "img",
+            "aria-label": shortCountry ? `${shortStatus}, ${shortCountry}` : shortStatus,
+          }
+        : {})}
       className={cn(
         "relative inline-flex items-center rounded-md border transition-colors",
         compact ? "gap-0.5 px-1 py-px" : "gap-1.5 rounded-full px-2 py-0.5",
@@ -221,9 +220,16 @@ export function ComputerVpnFlagChip({
     >
       <span
         aria-hidden="true"
-        className={cn(compact ? "size-1" : "size-1.5", "inline-block shrink-0 rounded-full", ledClass)}
+        className={cn(
+          compact ? "size-1" : "size-1.5",
+          "inline-block shrink-0 rounded-full",
+          ledClass,
+        )}
       />
-      <NetworkIcon className={cn(compact ? "size-2.5" : "size-3", "shrink-0", iconTone)} aria-hidden="true" />
+      <NetworkIcon
+        className={cn(compact ? "size-2.5" : "size-3", "shrink-0", iconTone)}
+        aria-hidden="true"
+      />
       <CountryFlag
         code={display.countryCode}
         className={cn(
@@ -236,6 +242,7 @@ export function ComputerVpnFlagChip({
       {!compact && !iconsOnly ? (
         <span
           className={cn(
+            // off-scale: status text inside the VPN chip.
             "text-[11px] font-medium tracking-tight tabular-nums",
             isBlocked
               ? "text-red-300"
@@ -247,6 +254,7 @@ export function ComputerVpnFlagChip({
           )}
         >
           {shortStatus}
+          {shortCountry ? <span className="ms-1.5 opacity-70">{shortCountry}</span> : null}
         </span>
       ) : null}
     </span>
@@ -256,16 +264,20 @@ export function ComputerVpnFlagChip({
 /** Bare monitor icon indicating a bot has its own dedicated computer (lit when running, muted when asleep). */
 export function DedicatedComputerBadge({
   botVpn,
+  asleep,
   className,
 }: {
   botVpn: BotVpnStatus | undefined;
+  /** The roster's own sleep state, so the badge never disagrees with the dimmed avatar. */
+  asleep?: boolean;
   className?: string;
 }) {
   if (botVpn?.computerMode !== "dedicated") return null;
-  const running = botVpn.state !== "stopped";
-  const label = running ? "Dedicated computer · Running" : "Dedicated computer · Asleep";
+  const running = asleep === undefined ? botVpn.state !== "stopped" : !asleep;
+  const label = running ? "Dedicated computer: running" : "Dedicated computer: asleep";
   return (
     <span
+      role="img"
       title={label}
       aria-label={label}
       data-roster-dedicated-computer={running ? "running" : "stopped"}
@@ -343,7 +355,7 @@ export function ComputerVpnPopover({
         botName,
         profile: selectedProfile,
         locked: true,
-        label: prof ? `${prof.countryName} (${prof.serverLabel})` : selectedProfile,
+        label: prof ? vpnProfileLabel(prof) : selectedProfile,
       });
       return;
     }
@@ -365,7 +377,7 @@ export function ComputerVpnPopover({
 
   const statusText =
     display.state === "vpn"
-      ? "Protected via Proton VPN"
+      ? "Protected by VPN"
       : display.state === "blocked"
         ? "Kill Switch active — internet blocked"
         : display.state === "fallback"
@@ -389,6 +401,7 @@ export function ComputerVpnPopover({
             <div className="flex items-center gap-1.5 text-body-sm font-semibold text-foreground">
               <CountryFlag code={display.countryCode} />
               <span className="truncate">{botName}</span>
+              {/* off-scale: badge beside the bot name. */}
               <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {isTeam ? "Team computer" : t`Own computer`}
               </span>
@@ -445,12 +458,7 @@ export function ComputerVpnPopover({
             >
               Apply to whole Team Computer
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setTeamConfirm(null)}
-            >
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTeamConfirm(null)}>
               {t`Cancel`}
             </Button>
           </div>
@@ -469,9 +477,13 @@ export function ComputerVpnPopover({
                   locked && "cursor-not-allowed opacity-50",
                 )}
               >
-                <CountryFlag code={overview.hostCountry ?? "TH"} />
+                <CountryFlag code={overview.hostCountry} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate">{`Direct (${countryLabelFor(overview.hostCountry ?? "TH")})`}</div>
+                  <div className="truncate">
+                    {overview.hostCountry
+                      ? `Direct (${countryLabelFor(overview.hostCountry)})`
+                      : "Direct"}
+                  </div>
                   <div className="text-label text-muted-foreground">
                     {locked ? "Unlock Kill Switch to switch to Direct" : "Your host IP"}
                   </div>
@@ -486,13 +498,7 @@ export function ComputerVpnPopover({
                     key={prof.id}
                     type="button"
                     disabled={busy}
-                    onClick={() =>
-                      void applySelection(
-                        prof.id,
-                        locked,
-                        `${prof.countryName} (${prof.serverLabel})`,
-                      )
-                    }
+                    onClick={() => void applySelection(prof.id, locked, vpnProfileLabel(prof))}
                     className={cn(
                       "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-body-sm transition-colors",
                       active
@@ -503,8 +509,12 @@ export function ComputerVpnPopover({
                     <CountryFlag code={prof.countryCode} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate">{prof.countryName}</span>
-                        <span className="text-label text-muted-foreground">{prof.serverLabel}</span>
+                        <span className="truncate">{profileCountry(prof)}</span>
+                        {prof.serverLabel !== prof.name || prof.countryCode !== UNKNOWN_COUNTRY ? (
+                          <span className="text-label text-muted-foreground">
+                            {prof.serverLabel}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-1 text-label text-muted-foreground">
                         <span
@@ -520,12 +530,31 @@ export function ComputerVpnPopover({
                   </button>
                 );
               })}
+              {vpn.openVpnSettings ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    vpn.openVpnSettings?.();
+                  }}
+                  className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-body-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                >
+                  <Upload className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {overview.profiles.length ? "Add or test VPN files" : "Add a VPN file"}
+                  </span>
+                </button>
+              ) : null}
             </div>
 
             <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2.5">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-body-sm font-medium text-foreground">
-                  {locked ? <Lock className="size-3.5 text-emerald-400" /> : <Unlock className="size-3.5 text-muted-foreground" />}
+                  {locked ? (
+                    <Lock className="size-3.5 text-emerald-400" />
+                  ) : (
+                    <Unlock className="size-3.5 text-muted-foreground" />
+                  )}
                   <span>Lock to VPN (Kill Switch)</span>
                 </div>
                 <p className="text-label text-muted-foreground">

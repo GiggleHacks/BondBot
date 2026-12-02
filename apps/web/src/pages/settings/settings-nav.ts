@@ -7,10 +7,13 @@ import {
   CreditCard,
   FlaskConical,
   Gauge,
+  Globe,
   KeyRound,
   Layers,
   MessageCircle,
+  Mic,
   Monitor,
+  Plug,
   Settings,
   ShieldCheck,
   Wallet,
@@ -31,6 +34,7 @@ export function useSettingsNavItems(available: {
   messaging: boolean;
   wallet: boolean;
   computer: boolean;
+  vpn: boolean;
   billing: boolean;
   updates: boolean;
   labs: boolean;
@@ -41,6 +45,18 @@ export function useSettingsNavItems(available: {
     // the account's usage and admin pages.
     { id: "general", label: t`General`, icon: Settings },
     { id: "models", label: t`Models`, icon: Cpu, description: t`Which LLMs your bots use.` },
+    {
+      id: "voice",
+      label: "Voice",
+      icon: Mic,
+      description: "Voice notes, calls and the voice your bots speak with.",
+    },
+    {
+      id: "integrations",
+      label: t`Integrations`,
+      icon: Plug,
+      description: "Apps your bots can use.",
+    },
     {
       id: "confirmations",
       label: t`Approvals`,
@@ -81,6 +97,16 @@ export function useSettingsNavItems(available: {
       : []),
     ...(available.computer
       ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
+      : []),
+    ...(available.vpn
+      ? [
+          {
+            id: "vpn" as const,
+            label: "VPN",
+            icon: Globe,
+            description: "Connect bots to the internet through your own VPN.",
+          },
+        ]
       : []),
     ...(available.labs ? [{ id: "labs" as const, label: t`Labs`, icon: FlaskConical }] : []),
     { id: "usage", label: t`Usage`, icon: Gauge },

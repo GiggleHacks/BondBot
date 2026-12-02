@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   attachHostClipboardPaste,
@@ -282,19 +281,22 @@ describe("mobile paste control", () => {
     const { button, listeners } = pasteButton();
     const rfb = connectedRfb();
     const fallbackFocus = pasteTarget("___");
-    const clipboardText = deferred<string>();
-    const readText = vi.fn(() => clipboardText.promise);
+    let settle: ((value: string) => void) | undefined;
     attachMobilePaste(rfb, {
       button,
-      clipboard: { readText },
+      clipboard: {
+        readText: () =>
+          new Promise((resolve) => {
+            settle = resolve;
+          }),
+      },
       fallbackFocus,
     });
     const pending = listeners.get("click")?.({});
     expect(fallbackFocus.focus).toHaveBeenCalledOnce();
     expect(fallbackFocus.setSelectionRange).toHaveBeenCalledWith(3, 3);
     expect(rfb.clipboardPasteFrom).not.toHaveBeenCalled();
-    expect(readText).toHaveBeenCalledOnce();
-    clipboardText.resolve("from-phone");
+    settle?.("from-phone");
     await pending;
     expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("from-phone");
     expect(fallbackFocus.blur).toHaveBeenCalledOnce();

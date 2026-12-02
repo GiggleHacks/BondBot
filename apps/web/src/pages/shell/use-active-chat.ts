@@ -1,7 +1,10 @@
 import type { Bot, Group } from "@rakazo/contracts";
-import { chatSnoozed, chatUserBubbleColors } from "@rakazo/core";
+import { chatSnoozed } from "@rakazo/core";
 import { useMemo, useRef } from "react";
 import type { ChatTarget } from "../../lib/query/query";
+
+/** My messages keep one colour in every chat; the bot's colour tints the bot's own bubbles. */
+export const FIXED_USER_BUBBLE = { background: "#2b2f3a", foreground: "#ffffff" };
 
 /** The chat the shell shows: the one the route names, or one to stand in for it. */
 export function useActiveChat({
@@ -31,7 +34,7 @@ export function useActiveChat({
         bots.find((b) => !chatSnoozed(b, now)) ??
         bots[0]);
   const userBubble = useMemo(
-    () => (active ? chatUserBubbleColors(active.color, active.id) : undefined),
+    () => (active ? FIXED_USER_BUBBLE : undefined),
     [active?.color, active?.id],
   );
   const activeGroup = groups.find((group) => group.id === groupId);

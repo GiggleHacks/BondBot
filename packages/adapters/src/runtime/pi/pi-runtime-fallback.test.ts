@@ -246,6 +246,51 @@ afterEach(() => {
 });
 
 describe("Pi runtime transient model retries", () => {
+  it("regenerates a malformed function call without replaying a completed tool", async () => {
+    const input = request();
+    const call = {
+      type: "toolCall" as const,
+      id: "saved",
+      name: "write_effect",
+      arguments: { value: "once" },
+    };
+    const failure = {
+      ...message(primary, [], "error", "Provider stopped with: MALFORMED_FUNCTION_CALL"),
+      rawStopReason: "MALFORMED_FUNCTION_CALL",
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() => stream(primary, failure))
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Done." }], "stop")),
+      );
+
+    const events = await run(input);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+    expect(input.executeTool).toHaveBeenCalledTimes(1);
+    expect(providerState.stream).toHaveBeenCalledTimes(3);
+    const contexts = providerState.stream.mock.calls.map(([, context]) => context.messages);
+    expect(contexts[2]).toEqual(contexts[1]);
+    expect(contexts[2]).toContainEqual(
+      expect.objectContaining({ role: "toolResult", toolCallId: "saved" }),
+    );
+  });
+
+  it.each([
+    ["MALFORMED_FUNCTION_CALL", "", 2],
+    ["MALFORMED_FUNCTION_CALL", "Already visible.", 1],
+    ["SAFETY", "", 1],
+  ] as const)("bounds recovery for %s with visible text %j", async (reason, text, attempts) => {
+    const details = `Provider stopped with: ${reason}`;
+    const failure = {
+      ...message(primary, text ? [{ type: "text", text }] : [], "error", details),
+      rawStopReason: reason,
+    };
+    providerState.stream.mockImplementation(() => stream(primary, failure));
+    await expect(run(request())).rejects.toThrow(details);
+    expect(providerState.stream).toHaveBeenCalledTimes(attempts);
+  });
+
   it("recovers one empty idle stream after the header retry budget expires", async () => {
     vi.useFakeTimers();
     providerState.delay.mockImplementation(async (delay) => {
@@ -1767,6 +1812,19 @@ describe("Pi runtime ordered model fallback", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses more user images than the model's limit as a model choice the user fixes", async () => {
+    const input = request([]);
+    input.model = { ...input.model, maxImagesPerPrompt: 1 };
+    input.currentTurnImages = [
+      { name: "first.png", mimeType: "image/png", data: new Uint8Array([1]) },
+      { name: "second.png", mimeType: "image/png", data: new Uint8Array([2]) },
+    ];
+    await expect(run(input)).rejects.toMatchObject({
+      name: "ModelAccountError",
+      message: "This model's image limit is 1. Send fewer images or choose another model.",
+    });
+  });
+
   it("uses a smaller backup on the context its own policy shortens to fit", async () => {
     const input = request([{ provider: backupA.provider, id: backupA.id }]);
     input.resolveFallbackModel = async (provider, id) => ({
@@ -1989,28 +2047,7 @@ describe("Pi runtime ordered model fallback", () => {
     expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: undefined });
   });
 
-  it("runs a reasoning backup at its own effort, not the main model's", async () => {
-    const reasoningPrimary = { ...primary, reasoning: true };
-    const reasoningBackup = { ...backupA, reasoning: true };
-    providerState.models.set(`${primary.provider}/${primary.id}`, reasoningPrimary);
-    providerState.models.set(`${backupA.provider}/${backupA.id}`, reasoningBackup);
-    const input = request([
-      { provider: backupA.provider, id: backupA.id, apiKey: "reasoning-backup-key" },
-    ]);
-    input.model.reasoning = true;
-    input.model.thinkingLevel = "high";
-    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
-      target.provider === primary.provider
-        ? stream(target, message(target, [], "error", "429 rate_limit_error"))
-        : stream(target, message(target, [{ type: "text", text: "backup answer" }], "stop")),
-    );
-
-    await run(input);
-
-    expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: "medium" });
-  });
-
-  it("keeps a backup's own effort when its role row sets one", async () => {
+  it("runs a reasoning backup at high even when its role row sets a lower effort", async () => {
     const reasoningPrimary = { ...primary, reasoning: true };
     providerState.models.set(`${primary.provider}/${primary.id}`, reasoningPrimary);
     providerState.models.set(`${backupA.provider}/${backupA.id}`, {
@@ -2035,7 +2072,7 @@ describe("Pi runtime ordered model fallback", () => {
 
     await run(input);
 
-    expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: "low" });
+    expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: "high" });
   });
 
   it.each([...IMAGE_RETURNING_COMPUTER_TOOLS, "write_effect"])(
@@ -2962,27 +2999,23 @@ describe("Pi runtime fallback error classes and mid-run switches", () => {
 });
 
 describe("Pi runtime reasoning efforts an endpoint refuses", () => {
-  const refused =
-    '400: {"message":"reasoning_effort must be one of: low, medium, high, max","type":"invalid_request_error","param":"","code":null}';
-
+  // BondBot asks for high, so that is the effort an endpoint can refuse.
   it.each([
-    [refused, "minimal", ["minimal", "low", "low"]],
-    [refused, "off", ["off", "off", "off"]],
     [
-      'Compatible API error (400): {"message":"Unsupported value: \'minimal\' is not supported with this model. Supported values are: \'medium\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}',
-      "minimal",
-      ["minimal", "medium", "medium"],
+      '400: {"message":"reasoning_effort must be one of: low, medium","type":"invalid_request_error","param":"","code":null}',
+    ],
+    [
+      'Compatible API error (400): {"message":"Unsupported value: \'high\' is not supported with this model. Supported values are: \'medium\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}',
     ],
   ] as const)(
-    "retries %s at %s with an accepted effort for the rest of the run",
-    async (errorMessage, thinkingLevel, sentLevels) => {
+    "retries %s with an accepted effort for the rest of the run",
+    async (errorMessage) => {
       providerState.models.set(`${primary.provider}/${primary.id}`, {
         ...primary,
         reasoning: true,
         thinkingLevelMap: { off: "none", xhigh: "xhigh", max: "max" },
       });
       const input = request();
-      input.model.thinkingLevel = thinkingLevel;
       providerState.stream
         .mockImplementationOnce((target: Model<"openai-completions">) =>
           stream(target, message(target, [], "error", errorMessage)),
@@ -3011,7 +3044,7 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
       ][];
       expect(
         calls.map(([target, , options]) => clampThinkingLevel(target, options?.reasoning ?? "off")),
-      ).toEqual(sentLevels);
+      ).toEqual(["high", "medium", "medium"]);
       expect(calls.slice(1).map(([target]) => target.thinkingLevelMap?.off)).toEqual([
         undefined,
         undefined,

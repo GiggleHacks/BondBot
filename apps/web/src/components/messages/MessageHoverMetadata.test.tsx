@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { MessageHoverMetadata } from "./MessageHoverMetadata";
 
 describe("MessageHoverMetadata", () => {
-  it("places bot actions flush to the right of the bubble", () => {
+  it("places actions flush to the right of the bubble", () => {
     const html = renderToStaticMarkup(
-      <MessageHoverMetadata side="end">
+      <MessageHoverMetadata>
         <div data-testid="message-actions" />
       </MessageHoverMetadata>,
     );
@@ -23,42 +23,22 @@ describe("MessageHoverMetadata", () => {
     expect(html).toContain("focus-within:opacity-100");
   });
 
-  it("mirrors user actions flush to the left of the bubble", () => {
-    const html = renderToStaticMarkup(
-      <MessageHoverMetadata side="start">
-        <div data-testid="message-actions" />
-      </MessageHoverMetadata>,
-    );
-
-    expect(html).toContain("end-full");
-    expect(html).toContain("me-1");
-    expect(html).not.toContain("start-full");
-  });
-
   it("drops the rail in-flow below the bubble on touch", () => {
-    const bot = renderToStaticMarkup(
-      <MessageHoverMetadata side="end">
-        <div data-testid="message-actions" />
-      </MessageHoverMetadata>,
-    );
-    const user = renderToStaticMarkup(
-      <MessageHoverMetadata side="start">
+    const html = renderToStaticMarkup(
+      <MessageHoverMetadata>
         <div data-testid="message-actions" />
       </MessageHoverMetadata>,
     );
 
-    for (const html of [bot, user]) {
-      expect(html).toContain("[@media(hover:none)]:static");
-      expect(html).toContain("[@media(hover:none)]:w-full");
-      expect(html).toContain("[@media(hover:none)]:translate-y-0");
-    }
-    expect(bot).toContain("[@media(hover:none)]:justify-start");
-    expect(user).toContain("[@media(hover:none)]:justify-end");
+    expect(html).toContain("[@media(hover:none)]:static");
+    expect(html).toContain("[@media(hover:none)]:w-full");
+    expect(html).toContain("[@media(hover:none)]:translate-y-0");
+    expect(html).toContain("[@media(hover:none)]:justify-start");
   });
 
   it("pins the rail open while a nested menu is active", () => {
     const html = renderToStaticMarkup(
-      <MessageHoverMetadata pinned side="end">
+      <MessageHoverMetadata pinned>
         <div data-testid="message-actions" />
       </MessageHoverMetadata>,
     );

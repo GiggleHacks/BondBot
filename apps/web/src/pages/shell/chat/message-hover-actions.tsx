@@ -14,7 +14,16 @@ import {
   PopoverTrigger,
   useCopyText,
 } from "@rakazo/ui-web";
-import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
+import {
+  Check,
+  Copy,
+  MessageSquareDot,
+  MoreHorizontal,
+  Reply,
+  Smile,
+  Square,
+  Volume2,
+} from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
@@ -24,21 +33,21 @@ const SHOW_REACTION_BUTTON = false;
 
 export function MessageHoverActions({
   message,
-  side,
   speakerName,
   onReply,
   onMarkUnread,
   markedUnread = false,
   onReact,
+  speech,
 }: {
   message: ThreadMessage;
-  side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
   speakerName?: string;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
 }) {
   const { t } = useLingui();
   const [copiedNow, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
@@ -78,7 +87,7 @@ export function MessageHoverActions({
     "grid h-11 w-11 place-items-center text-muted-foreground transition-colors hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7";
 
   return (
-    <MessageHoverMetadata pinned={moreOpen || reactionsOpen || copied} side={side}>
+    <MessageHoverMetadata pinned={moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}>
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling the rail does not want */}
       <div
         data-testid="message-hover-actions"
@@ -92,7 +101,7 @@ export function MessageHoverActions({
               <Smile size={15} strokeWidth={1.7} />
             </PopoverTrigger>
             <PopoverContent
-              align={side === "end" ? "start" : "end"}
+              align="start"
               className="w-auto flex-row gap-0 rounded-2xl p-1.5"
               aria-label={t`Reactions`}
             >
@@ -113,6 +122,16 @@ export function MessageHoverActions({
             </PopoverContent>
           </Popover>
         ) : null}
+        {speech?.speaking ? (
+          <button
+            type="button"
+            aria-label={t`Stop reading aloud`}
+            onClick={speech.onSpeak}
+            className={iconButtonClass}
+          >
+            <Square size={13} strokeWidth={1.7} />
+          </button>
+        ) : null}
         <button
           type="button"
           aria-label={t`Reply`}
@@ -130,18 +149,14 @@ export function MessageHoverActions({
             onClick={copyMessage}
             className={iconButtonClass}
           >
-            {copied ? (
-              <Check size={15} strokeWidth={1.7} />
-            ) : (
-              <Copy size={15} strokeWidth={1.7} />
-            )}
+            {copied ? <Check size={15} strokeWidth={1.7} /> : <Copy size={15} strokeWidth={1.7} />}
           </button>
         ) : null}
         <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
           <DropdownMenuTrigger aria-label={t`More`} className={iconButtonClass}>
             <MoreHorizontal size={15} strokeWidth={1.7} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
+          <DropdownMenuContent align="start" className="w-auto">
             <DropdownMenuItem
               onClick={() => {
                 setMoreOpen(false);
@@ -166,6 +181,18 @@ export function MessageHoverActions({
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>
             </DropdownMenuItem>
+            {speech && !speech.speaking ? (
+              <DropdownMenuItem
+                disabled={speech.disabled}
+                onClick={() => {
+                  setMoreOpen(false);
+                  speech.onSpeak();
+                }}
+              >
+                <Volume2 size={14} strokeWidth={1.7} />
+                <Trans>Read aloud</Trans>
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         <span role="status" className="sr-only">

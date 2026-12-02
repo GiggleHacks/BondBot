@@ -17,13 +17,10 @@
   "schema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["screenshots", "complete", "blocker"],
+    "required": ["screenshots", "complete"],
     "properties": {
       "complete": {
         "type": "boolean"
-      },
-      "blocker": {
-        "type": "string"
       },
       "screenshots": {
         "type": "array",
@@ -31,12 +28,9 @@
         "items": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["file", "before", "caption"],
+          "required": ["file", "caption"],
           "properties": {
             "file": {
-              "type": "string"
-            },
-            "before": {
               "type": "string"
             },
             "caption": {

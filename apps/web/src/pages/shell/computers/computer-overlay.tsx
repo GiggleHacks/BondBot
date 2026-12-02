@@ -7,6 +7,7 @@ import { BotAvatar, Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
+import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
 import {
@@ -92,7 +93,7 @@ export function ComputerOverlay({
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
   return (
-    <div className="fixed inset-0 z-30 bg-background">
+    <div className="fixed inset-0 z-30 animate-in bg-background fade-in-0 duration-150 motion-reduce:animate-none">
       <div
         data-testid="computer-viewport"
         className="fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
@@ -209,6 +210,7 @@ export function ComputerOverlay({
             <DesktopKindEmptyState className="grid h-full place-items-center px-8 text-center text-body text-muted-foreground/80" />
           ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
             <>
+              <ScreenBackdrop botColor={bot.color} computer={computer} working={composerRunning} />
               {screenFrames(screenFrameKey, embeddedScreenUrl, heldScreen).map((frame) => (
                 <iframe
                   key={frame.key}
@@ -218,7 +220,7 @@ export function ComputerOverlay({
                   ref={frame.held ? undefined : screenFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
-                  className={`h-full w-full border-0 bg-black${frame.held ? " absolute inset-0" : ""}`}
+                  className={`h-full w-full border-0 bg-transparent [color-scheme:normal] ${frame.held ? "absolute inset-0" : "relative"}`}
                   allow="clipboard-read; clipboard-write; fullscreen"
                   style={{
                     pointerEvents: frame.held || recordingSkill || !hasControl ? "none" : "auto",

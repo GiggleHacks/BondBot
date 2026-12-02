@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useTypedText } from "@rakazo/chat-ui/hooks";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -9,20 +10,30 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
+import { consecutiveImageRun, isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@rakazo/core";
-import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { ChevronRight, UserRound } from "lucide-react";
+import {
+  BotAvatar,
+  CopyTextFallback,
+  cn,
+  resolvePersonaColorDef,
+  useCopyText,
+} from "@rakazo/ui-web";
+import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
+import type { ComponentProps } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { authClient } from "../../../lib/auth/auth";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
+import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
+import { ModelSwitchNote } from "../../../components/ModelSwitchNote";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { McpAppCard } from "../../../components/messages/McpAppCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
-import { ModelSwitchNote } from "../../../components/ModelSwitchNote";
 import {
   LIVE_TOOL_STEP_WINDOW,
   StandaloneToolActivity,
@@ -43,12 +54,16 @@ import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
 import { useOpenPage } from "../../../lib/pages/pages";
+import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { reasoningPreference } from "../../../lib/reasoning-preference";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import { FoldableText } from "./foldable-text";
+import type { GalleryImage } from "./image-gallery";
+import { MessageImageRow } from "./image-gallery";
 import {
   AppConnectCard,
   ArtifactImage,
@@ -58,6 +73,31 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+
+/** My photo beside the "You" header, or my initial when I have not set one. */
+function OwnAvatar({ image, name }: { image?: string | null; name?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (image && !failed) {
+    return (
+      <img
+        src={image}
+        alt=""
+        width={22}
+        height={22}
+        onError={() => setFailed(true)}
+        className="size-[22px] shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-[22px] shrink-0 place-items-center rounded-full bg-chat-user text-[11px] font-bold text-chat-user-foreground"
+    >
+      {(name?.trim()?.[0] ?? "Y").toUpperCase()}
+    </span>
+  );
+}
 
 export const MessageView = memo(function MessageView({
   artifactTarget,
@@ -96,6 +136,7 @@ export const MessageView = memo(function MessageView({
   onMarkUnread,
   markedUnread = false,
   onReact,
+  arrivedLive = false,
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
@@ -153,8 +194,11 @@ export const MessageView = memo(function MessageView({
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  /** A finished reply that arrived while the chat was open and was not streamed, so it types in. */
+  arrivedLive?: boolean;
 }) {
   const { t } = useLingui();
+  const me = authClient.useSession().data?.user;
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -169,16 +213,20 @@ export const MessageView = memo(function MessageView({
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
-  const blocks = useMemo(
-    () =>
-      mentions?.length
-        ? withBlockMentions(
-            message.blocks,
-            mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
-          )
-        : message.blocks,
-    [message.blocks, mentions],
-  );
+  const blocks = useMemo(() => {
+    const withMentions = mentions?.length
+      ? withBlockMentions(
+          message.blocks,
+          mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
+        )
+      : message.blocks;
+    // A voice note's words sit under the player, not above it.
+    const audio = withMentions.filter(
+      (block) => block.kind === "file" && isAttachmentAudioMimeType(block.mimeType),
+    );
+    if (!audio.length) return withMentions;
+    return [...audio, ...withMentions.filter((block) => !audio.includes(block))];
+  }, [message.blocks, mentions]);
   const openPage = useOpenPage();
   const pageCards = pages?.length ? (
     <div className="mt-3 flex flex-col gap-3">
@@ -206,7 +254,6 @@ export const MessageView = memo(function MessageView({
     },
     [mentions, onOpenBot, peerBot],
   );
-  const speak = () => onSpeak(message);
   const replyBotId = message.replyPreview?.botId ?? replyParent?.botId;
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
   const replyAuthor = otherAuthor(message.replyPreview?.author ?? replyParent?.author, meId);
@@ -214,6 +261,14 @@ export const MessageView = memo(function MessageView({
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
+  );
+  // The bot's own colour softly tints its bubbles; my bubbles keep one fixed colour.
+  const botTint = useMemo(
+    () =>
+      speakerColorDef.id === "white"
+        ? undefined
+        : { backgroundColor: `color-mix(in srgb, ${speakerColorDef.hex} 16%, var(--background))` },
+    [speakerColorDef.id, speakerColorDef.hex],
   );
   const messageContext = (
     <>
@@ -233,10 +288,19 @@ export const MessageView = memo(function MessageView({
         </div>
       ) : author ? (
         <div
-          className="mb-1.5 text-end text-body-sm font-semibold tracking-tight text-muted-foreground"
+          className="mb-1.5 text-body-sm font-semibold tracking-tight text-muted-foreground"
           dir="auto"
         >
           {author.name}
+        </div>
+      ) : message.role === "user" && !isPeerReceiptBlocks(message.blocks) ? (
+        <div
+          data-testid="own-sender-label"
+          className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight text-foreground"
+          dir="auto"
+        >
+          <OwnAvatar image={me?.image} name={me?.name ?? me?.email} />
+          You
         </div>
       ) : null}
       <ReplyLine
@@ -256,21 +320,25 @@ export const MessageView = memo(function MessageView({
   );
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = message.blocks.findIndex((block) => block.kind === "text");
+  const textAnchorIndex = blocks.findIndex((block) => block.kind === "text");
+  const canReadAloud =
+    textAnchorIndex !== -1 || blocks.some((block) => block.kind === "feedback_receipt");
   const hoverAnchorIndex =
-    textAnchorIndex === -1
-      ? message.blocks.findIndex((block) => block.kind === "ask")
-      : textAnchorIndex;
+    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions = peerReceipt ? null : (
     <MessageHoverActions
       message={message}
-      side={message.role === "user" ? "start" : "end"}
       speakerName={speakerName ?? author?.name}
       onReply={onReply}
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
       onReact={onReact}
+      speech={
+        voiceReady && !isLive && canReadAloud && message.role !== "user"
+          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
+          : undefined
+      }
     />
   );
   if (isNarration) {
@@ -293,6 +361,7 @@ export const MessageView = memo(function MessageView({
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
+              style={botTint}
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
@@ -319,13 +388,13 @@ export const MessageView = memo(function MessageView({
                       key={i}
                       data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
                     >
-                      <ChatMarkdown
+                      <TypedMarkdown
+                        text={block.text}
                         streaming={block.kind === "progress"}
+                        typeIn={arrivedLive}
                         renderMention={renderMention}
                         onOpenPage={openPage}
-                      >
-                        {block.text}
-                      </ChatMarkdown>
+                      />
                     </div>
                   );
                 }
@@ -334,19 +403,6 @@ export const MessageView = memo(function MessageView({
                 }
                 return null;
               })}
-              {!isLive && voiceReady && message.blocks.some((block) => block.kind === "text") ? (
-                <Button
-                  variant="text"
-                  size="xs"
-                  aria-label={speaking ? t`Stop speaking` : t`Speak this reply`}
-                  // Stopping the speech in progress stays available; a call blocks new reads.
-                  disabled={callHoldsSpeaker && !speaking}
-                  onClick={speak}
-                  className="font-normal"
-                >
-                  {speaking ? <Trans>Stop</Trans> : <Trans>Speak</Trans>}
-                </Button>
-              ) : null}
             </div>
           </div>
           {hoverActions}
@@ -358,12 +414,7 @@ export const MessageView = memo(function MessageView({
   return (
     <>
       {messageContext}
-      <div
-        className={cn(
-          "relative flex flex-col gap-2",
-          message.role === "user" && !peerReceipt && "items-end",
-        )}
-      >
+      <div className="relative flex flex-col gap-2">
         {blocks.map((block, i) => {
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
@@ -469,12 +520,16 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
+                  style={botTint}
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
-                  <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
-                    {block.text}
-                  </ChatMarkdown>
+                  <TypedMarkdown
+                    text={block.text}
+                    streaming
+                    renderMention={renderMention}
+                    onOpenPage={openPage}
+                  />
                 </div>
               </div>
             );
@@ -562,6 +617,29 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "feedback_receipt") {
+            return (
+              <BuiCard
+                key={i}
+                data-testid="feedback-receipt"
+                className="grid min-w-0 gap-1.5 px-4 py-3"
+              >
+                <div className="font-medium text-label">
+                  {block.reportKind === "bug" ? (
+                    <Trans>Bug report sent</Trans>
+                  ) : (
+                    <Trans>Feedback sent</Trans>
+                  )}
+                </div>
+                <p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-body">
+                  {block.description}
+                </p>
+                <div className="wrap-anywhere text-caption text-muted-foreground">
+                  <Trans>Receipt {block.reportId}</Trans>
+                </div>
+              </BuiCard>
+            );
+          }
           if (block.kind === "import_setup") {
             return (
               <div key={i} className="flex justify-start">
@@ -583,25 +661,31 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "image") {
+            // A message's pictures sit in one row, so only the first of a run draws it.
+            const run = consecutiveImageRun(blocks, i);
+            if (!run) return null;
+            const pictures: GalleryImage[] = run.map((next) => ({
+              artifactId: next.artifactId,
+              name: next.name,
+              target: artifactTarget,
+            }));
             return (
-              <div
-                key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                <ArtifactImage
-                  target={artifactTarget}
-                  artifactId={block.artifactId}
-                  name={block.name}
-                />
+              <div key={i} className="flex justify-start">
+                {pictures.length === 1 ? (
+                  <ArtifactImage
+                    target={artifactTarget}
+                    artifactId={block.artifactId}
+                    name={block.name}
+                  />
+                ) : (
+                  <MessageImageRow images={pictures} />
+                )}
               </div>
             );
           }
           if (block.kind === "file") {
             return (
-              <div
-                key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
+              <div key={i} className="flex justify-start">
                 <ArtifactFileCard
                   target={artifactTarget}
                   artifactId={block.artifactId}
@@ -620,7 +704,7 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
                 <div
                   data-testid="message-user-bubble"
@@ -633,7 +717,9 @@ export const MessageView = memo(function MessageView({
                   )}
                   dir="auto"
                 >
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  <FoldableText text={block.text}>
+                    <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  </FoldableText>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
@@ -647,27 +733,18 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
+                  style={botTint}
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
                   <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
-                      {block.text}
-                    </ChatMarkdown>
+                    <TypedMarkdown
+                      text={block.text}
+                      typeIn={arrivedLive}
+                      renderMention={renderMention}
+                      onOpenPage={openPage}
+                    />
                   </div>
-                  {voiceReady ? (
-                    <Button
-                      variant="text"
-                      size="xs"
-                      aria-label={speaking ? t`Stop speaking` : t`Speak this reply`}
-                      // Stopping the speech in progress stays available; a call blocks new reads.
-                      disabled={callHoldsSpeaker && !speaking}
-                      onClick={speak}
-                      className="mt-2 font-normal"
-                    >
-                      {speaking ? <Trans>Stop</Trans> : <Trans>Speak</Trans>}
-                    </Button>
-                  ) : null}
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
@@ -791,36 +868,92 @@ function BotMention({
   );
 }
 
+/**
+ * Reply text, typed out in a quick burst while it streams in, or once when a finished reply
+ * arrives while the chat is open. Whether to type in is fixed when it first shows, so a reply
+ * that has typed out never types again.
+ */
+function TypedMarkdown({
+  text,
+  streaming = false,
+  typeIn = false,
+  renderMention,
+  onOpenPage,
+}: {
+  text: string;
+  streaming?: boolean;
+  typeIn?: boolean;
+} & Pick<ComponentProps<typeof ChatMarkdown>, "renderMention" | "onOpenPage">) {
+  const typingEffect = typingEffectPreference.use();
+  const [typesIn] = useState(typeIn);
+  const shown = useTypedText(text, typingEffect && (streaming || typesIn));
+  return (
+    <ChatMarkdown
+      streaming={streaming || shown.length < text.length}
+      renderMention={renderMention}
+      onOpenPage={onOpenPage}
+    >
+      {shown}
+    </ChatMarkdown>
+  );
+}
+
 /** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
 export function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
+  const { t } = useLingui();
   const show = reasoningPreference.use();
+  const typingEffect = typingEffectPreference.use();
+  const shown = useTypedText(reasoning, typingEffect && live);
   const [open, setOpen] = useState(true);
+  const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const box = useRef<HTMLDivElement>(null);
   // While it streams, follow the newest line.
   useEffect(() => {
     if (live && open && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [reasoning, live, open]);
+  }, [shown, live, open]);
   if (!show) return null;
   return (
-    <div className="w-full max-w-full">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-1 rounded-md py-0.5 text-body-sm font-medium text-muted-foreground hover:text-foreground"
-      >
-        <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-        <span>{live ? "Thinking…" : "Reasoning"}</span>
-      </button>
+    <div className="group/reasoning w-full max-w-full" data-chat-part="reasoning">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          data-chat-part-toggle
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex items-center gap-1 rounded-md py-0.5 text-body-sm font-medium text-muted-foreground hover:text-foreground"
+        >
+          <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
+          <span>{live ? "Thinking…" : "Reasoning"}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="reasoning-copy-button"
+          aria-label={copied ? t`Copied` : t`Copy reasoning`}
+          onClick={() => void copy(reasoning)}
+          className="grid size-7 place-items-center rounded-md text-muted-foreground transition-opacity hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/reasoning:opacity-100"
+        >
+          {copied ? <Check size={15} strokeWidth={1.7} /> : <Copy size={15} strokeWidth={1.7} />}
+        </button>
+        <span role="status" className="sr-only">
+          {copied ? t`Copied` : null}
+        </span>
+      </div>
       {open ? (
         <div
           ref={box}
           dir="auto"
+          data-chat-part-body
           className="mt-0.5 max-h-[50vh] overflow-y-auto whitespace-pre-wrap border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
         >
-          {reasoning}
+          {shown}
         </div>
       ) : null}
+      <CopyTextFallback
+        open={copyFailed}
+        onOpenChange={resetCopy}
+        text={copyFailedText}
+        label={t`Copy reasoning`}
+      />
     </div>
   );
 }

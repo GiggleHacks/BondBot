@@ -20,9 +20,9 @@ const AUTOLOAD_MAX_BYTES = 8 * 1024 * 1024;
 let current: { pause: () => void } | null = null;
 let sharedSpeed = 1;
 
-// Reuse one AudioContext and cap concurrent waveform decodes so scrolling a long chat
+// Reuse one decoding context and cap concurrent waveform decodes so scrolling a long chat
 // never hits browser AudioContext limits or spikes mobile memory.
-let decodeCtx: AudioContext | null = null;
+let decodeCtx: BaseAudioContext | null = null;
 const MAX_CONCURRENT_DECODES = 2;
 let activeDecodes = 0;
 const decodeWaiters: Array<() => void> = [];
@@ -41,10 +41,21 @@ async function withDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-function getDecodeContext(): AudioContext | null {
-  if (typeof AudioContext === "undefined") return null;
-  if (!decodeCtx || decodeCtx.state === "closed") {
-    decodeCtx = new AudioContext();
+/**
+ * Only the waveform's 40 bars and the length come from decoding, so it decodes at a low rate:
+ * a 20-minute note takes about 40 MB this way instead of about 230 MB at the device's rate.
+ */
+const PEAK_SAMPLE_RATE = 8_000;
+
+function getDecodeContext(): BaseAudioContext | null {
+  if (decodeCtx && !(decodeCtx instanceof AudioContext && decodeCtx.state === "closed")) {
+    return decodeCtx;
+  }
+  try {
+    decodeCtx = new OfflineAudioContext(1, 1, PEAK_SAMPLE_RATE);
+  } catch {
+    // A browser without that rate decodes at the device's own.
+    decodeCtx = typeof AudioContext === "undefined" ? null : new AudioContext();
   }
   return decodeCtx;
 }
@@ -135,14 +146,14 @@ export function VoiceNotePlayer({
         const bytes = await fetchArtifactBytes(target, artifactId);
         if (state.gone) return;
         state.url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
-        const result = await analyse(bytes);
-        if (state.gone) return;
-        if (result) {
-          setPeaks(result.peaks);
-          setAnalysed(result.duration);
-        }
+        // Playback starts now; the real waveform replaces the placeholder once it is decoded.
         setSrc(state.url);
         setStatus("ready");
+        void analyse(bytes).then((result) => {
+          if (state.gone || !result) return;
+          setPeaks(result.peaks);
+          setAnalysed(result.duration);
+        });
       } catch {
         if (!state.gone) setStatus("error");
       } finally {
@@ -238,11 +249,13 @@ export function VoiceNotePlayer({
   };
 
   const playedBars = Math.round(fraction * peaks.length);
-  const label = started ? `${formatVoiceTime(time)} / ${formatVoiceTime(duration)}` : formatVoiceTime(duration);
-  const colors = fromUser
-    ? "bg-chat-user text-chat-user-foreground"
-    : "bg-muted text-foreground";
-  const buttonColors = fromUser ? "bg-chat-user-foreground text-chat-user" : "bg-foreground text-muted";
+  const label = started
+    ? `${formatVoiceTime(time)} / ${formatVoiceTime(duration)}`
+    : formatVoiceTime(duration);
+  const colors = fromUser ? "bg-chat-user text-chat-user-foreground" : "bg-muted text-foreground";
+  const buttonColors = fromUser
+    ? "bg-chat-user-foreground text-chat-user"
+    : "bg-foreground text-muted";
   const pillColors = fromUser ? "bg-chat-user-foreground/25" : "bg-foreground/15";
 
   return (
@@ -250,24 +263,24 @@ export function VoiceNotePlayer({
       ref={root}
       title={name}
       data-testid="voice-note"
-      className={`flex w-[260px] max-w-full select-none items-center gap-2.5 rounded-2xl px-2.5 py-1.5 ${colors}`}
+      className={`flex w-[188px] max-w-full select-none items-center gap-1.5 rounded-full px-1.5 py-0.5 ${colors}`}
     >
       <button
         type="button"
         aria-label={playing ? `Pause voice note` : `Play voice note`}
         aria-busy={status === "loading"}
         onClick={toggle}
-        className={`grid size-8 shrink-0 place-items-center rounded-full ${buttonColors}`}
+        className={`grid size-5 shrink-0 place-items-center rounded-full ${buttonColors}`}
       >
         {status === "loading" && !src ? (
           <Spinner aria-label={`Loading voice note…`} />
         ) : playing ? (
-          <Pause className="size-4 fill-current" aria-hidden="true" />
+          <Pause className="size-2.5 fill-current" aria-hidden="true" />
         ) : (
-          <Play className="ms-0.5 size-4 fill-current" aria-hidden="true" />
+          <Play className="ms-0.5 size-2.5 fill-current" aria-hidden="true" />
         )}
       </button>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0">
         {/* biome-ignore lint/a11y/useSemanticElements: a draggable waveform is a custom slider. */}
         <div
           role="slider"
@@ -277,7 +290,7 @@ export function VoiceNotePlayer({
           aria-valuemax={Math.round(duration)}
           aria-valuenow={Math.round(time)}
           aria-valuetext={label}
-          className="flex h-5 cursor-pointer items-center gap-[2px] [touch-action:none]"
+          className="flex h-3 cursor-pointer items-center gap-[1px] [touch-action:none]"
           onPointerDown={(event) => {
             if (status !== "ready") {
               toggle();
@@ -291,7 +304,8 @@ export function VoiceNotePlayer({
           }}
           onKeyDown={(event) => {
             if (event.key === "ArrowRight") seekTo(Math.min(1, (time + 5) / Math.max(duration, 1)));
-            else if (event.key === "ArrowLeft") seekTo(Math.max(0, (time - 5) / Math.max(duration, 1)));
+            else if (event.key === "ArrowLeft")
+              seekTo(Math.max(0, (time - 5) / Math.max(duration, 1)));
             else if (event.key === " " || event.key === "Enter") toggle();
             else return;
             event.preventDefault();
@@ -309,7 +323,8 @@ export function VoiceNotePlayer({
             />
           ))}
         </div>
-        <div className="flex items-center justify-between text-[11px] leading-none tabular-nums">
+        {/* off-scale: time inside the small voice note pill. */}
+        <div className="flex items-center justify-between text-[9px] leading-none tabular-nums">
           <span className="opacity-80">
             {status === "error" ? `Could not load. Tap play to retry.` : label}
           </span>
@@ -319,6 +334,7 @@ export function VoiceNotePlayer({
                 type="button"
                 aria-label={`Playback speed ${speed}×`}
                 onClick={cycleSpeed}
+                // off-scale: speed pill inside the voice note.
                 className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${pillColors}`}
               >
                 {speed}×
@@ -330,7 +346,7 @@ export function VoiceNotePlayer({
               onClick={() => void onDownload()}
               className="opacity-70 hover:opacity-100"
             >
-              <Download className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              <Download className="size-2.5" strokeWidth={2} aria-hidden="true" />
             </button>
           </span>
         </div>
@@ -356,7 +372,14 @@ export function VoiceNotePlayer({
           const d = event.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) setMetaDuration(d);
         }}
-        onError={() => setStatus("error")}
+        onError={() => {
+          // Forget the file, so tapping play again fetches it instead of returning at once.
+          const state = life.current;
+          if (state.url) URL.revokeObjectURL(state.url);
+          state.url = undefined;
+          setSrc(undefined);
+          setStatus("error");
+        }}
         className="hidden"
       />
     </div>

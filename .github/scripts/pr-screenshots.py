@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Turns the screenshot agent's JSON into a section of the pull request description.
 
-The agent browsed a preview built from the pull request (and one built from main, for
-"before" views), so its JSON and images are untrusted. Only PNG files it saved, and plain-text captions, get through.
+The agent browsed a preview built from the pull request, so its JSON and images are
+untrusted. Only PNG files it saved, and plain-text captions, get through.
 
   pr-screenshots.py ready REPO PR SHA
       prints "ready" when trusted preview deployment and E2E publication have finished
@@ -113,7 +113,6 @@ SOURCE_WORKFLOWS = {
     "preview": ".github/workflows/preview-deploy.yml",
     "e2e": ".github/workflows/publish-playwright-report.yml",
 }
-MANUAL_WORKFLOW = ".github/workflows/pr-screenshots-manual.yml"
 
 
 def trusted_artifact(repo: str, name: str, workflows: list[str]) -> bool:
@@ -129,7 +128,7 @@ def trusted_artifact(repo: str, name: str, workflows: list[str]) -> bool:
                 continue
             run = api(f"repos/{repo}/actions/runs/{artifact['workflow_run']['id']}")
             if (
-                run["event"] == ("workflow_dispatch" if run["path"].split("@", 1)[0] == MANUAL_WORKFLOW else "workflow_run")
+                run["event"] == "workflow_run"
                 and run["path"].split("@", 1)[0] in workflows
                 and run["head_repository"]["full_name"] == repo
             ):
@@ -154,7 +153,7 @@ def sources_ready(repo: str, pr: str, sha: str) -> bool:
 def assessed(repo: str, pr: str, sha: str) -> bool:
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not re.fullmatch(r"[1-9][0-9]*", pr):
         raise ValueError("Expected a pull request number and commit SHA")
-    return trusted_artifact(repo, f"pr-screenshot-reviewed-{pr}-{sha}", [*SOURCE_WORKFLOWS.values(), MANUAL_WORKFLOW])
+    return trusted_artifact(repo, f"pr-screenshot-reviewed-{pr}-{sha}", list(SOURCE_WORKFLOWS.values()))
 
 
 def clean_caption(value: object) -> str:
@@ -166,76 +165,45 @@ def clean_caption(value: object) -> str:
     return re.sub(r"([\\`*_{}\[\]()<>#!|@~])", r"\\\1", text)
 
 
-def saved_png(name: object, shots_dir: Path) -> bool:
-    if not isinstance(name, str) or not FILE_NAME.match(name) or ".." in name:
-        return False
-    path = shots_dir / name
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
-        return False
-    with path.open("rb") as image:
-        return image.read(len(PNG_MAGIC)) == PNG_MAGIC
-
-
-# (after file, before file or "", caption)
-Shot = tuple[str, str, str]
-
-
-def select(result: object, shots_dir: Path) -> list[Shot]:
+def select(result: object, shots_dir: Path) -> list[tuple[str, str]]:
     shots = result.get("screenshots") if isinstance(result, dict) else None
     if not isinstance(shots, list):
         return []
-    selected: list[Shot] = []
-    used: set[str] = set()
+    selected: list[tuple[str, str]] = []
     for shot in shots:
         if len(selected) == MAX_SHOTS:
             break
         if not isinstance(shot, dict):
             continue
         name = shot.get("file")
-        if name in used or not saved_png(name, shots_dir):
+        if not isinstance(name, str) or not FILE_NAME.match(name) or ".." in name:
             continue
-        before = shot.get("before") or ""
-        if before == name or before in used or (before and not saved_png(before, shots_dir)):
-            before = ""
-        used.update(filter(None, (name, before)))
-        selected.append((name, before, clean_caption(shot.get("caption", ""))))
+        if any(name == chosen for chosen, _ in selected):
+            continue
+        path = shots_dir / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            continue
+        with path.open("rb") as image:
+            if image.read(len(PNG_MAGIC)) != PNG_MAGIC:
+                continue
+        selected.append((name, clean_caption(shot.get("caption", ""))))
     return selected
 
 
-def image_block(after_url: str, before_url: str, number: int) -> str:
-    if not before_url:
-        return f"![Screenshot {number}]({after_url})"
-    # "Before N" / "After N" alt text lets review tools pair the two images.
-    return "\n".join([
-        "| Before | After |",
-        "| --- | --- |",
-        f"| ![Before {number}]({before_url}) | ![After {number}]({after_url}) |",
-    ])
-
-
-def section(selected: list[Shot], base_url: str) -> str:
+def section(selected: list[tuple[str, str]], base_url: str) -> str:
     if not selected:
         return ""
-    base = base_url.rstrip("/")
     lines = [START, "## Screenshots", ""]
-    for number, (name, before, caption) in enumerate(selected, 1):
+    for name, caption in selected:
         if caption:
             lines.append(caption)
             lines.append("")
-        lines.append(image_block(f"{base}/{name}", f"{base}/{before}" if before else "", number))
+        lines.append(f"![{name}]({base_url.rstrip('/')}/{name})")
         lines.append("")
     lines.append(END)
     return "\n".join(lines)
-
-
-IMAGE_BLOCK = re.compile(
-    r"!\[[^\n]*\]\((https://[^\s]+)\)"
-    r"|\| Before \| After \|\n\| --- \| --- \|\n\| !\[[^\n]*\]\((https://[^\s)]+)\) \| !\[[^\n]*\]\((https://[^\s)]+)\) \|"
-)
-
-
-def renumber(block: str, number: int) -> str:
-    return re.sub(r"!\[(Screenshot|Before|After) \d+\]", lambda m: f"![{m[1]} {number}]", block)
 
 
 def retain_section(body: str, new_section: str, sha: str) -> str:
@@ -254,9 +222,9 @@ def retain_section(body: str, new_section: str, sha: str) -> str:
         caption = ""
         for block in text.replace("\r\n", "\n").split("\n\n"):
             block = block.strip()
-            match = IMAGE_BLOCK.fullmatch(block)
+            match = re.fullmatch(r"!\[[^\n]*\]\((https://[^\s]+)\)", block)
             if match:
-                url = match[1] or match[3]
+                url = match[1]
                 if url not in seen:
                     entries.append((caption, block))
                     seen.add(url)
@@ -268,10 +236,10 @@ def retain_section(body: str, new_section: str, sha: str) -> str:
     if not entries:
         return ""
     lines = [START, marker, "## Screenshots", ""]
-    for number, (caption, image) in enumerate(entries, 1):
+    for caption, image in entries:
         if caption:
             lines.extend([caption, ""])
-        lines.extend([renumber(image, number), ""])
+        lines.extend([image, ""])
     lines.append(END)
     return "\n".join(lines)
 
@@ -340,20 +308,15 @@ def main(argv: list[str]) -> int:
         if not isinstance(result, dict) or not isinstance(result.get("screenshots"), list) or type(result.get("complete")) is not bool:
             return 2
         requested = result["screenshots"]
-        if len(requested) > MAX_SHOTS or any(
-            not isinstance(shot, dict) or not isinstance(shot.get("file"), str) or not isinstance(shot.get("before", ""), str)
-            for shot in requested
-        ):
+        if len(requested) > MAX_SHOTS or any(not isinstance(shot, dict) or not isinstance(shot.get("file"), str) for shot in requested):
             return 2
         selected = select(result, Path(shots_dir))
-        wanted = {(shot["file"], shot.get("before", "")) for shot in requested}
-        if {(name, before) for name, before, _ in selected} != wanted:
+        if len(selected) != len({shot["file"] for shot in requested}):
             sys.stderr.write("Every selected screenshot must pass publication validation.\n")
             return 2
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        uploads = [file for name, before, _ in selected for file in (before, name) if file]
-        (out / "uploads.txt").write_text("".join(f"{name}\n" for name in uploads))
+        (out / "uploads.txt").write_text("".join(f"{name}\n" for name, _ in selected))
         (out / "section.md").write_text(section(selected, base_url))
         return 0
     if len(argv) == 5 and argv[1] == "retain":

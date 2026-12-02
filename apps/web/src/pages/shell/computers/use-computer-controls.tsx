@@ -270,6 +270,7 @@ export function useComputerControls({
   }
 
   useEffect(() => {
+    wakeRequest.current = null;
     setComputerOpen(false);
     setComputerError(null);
     setComputerErrorFromScreen(false);
@@ -294,15 +295,26 @@ export function useComputerControls({
     }
   }, [computer?.busyBotName]);
 
-  // Opening the computer while its bot was running was refused as busy; boot it once the run
-  // ends, or the open window is left on a stopped computer with nothing to press.
+  // The bot whose computer was asked to wake in place and has not started yet.
+  const wakeRequest = useRef<string | null>(null);
+  const previousPanel = useRef(panel);
+  useEffect(() => {
+    // Closing the bot panel drops its pending wake.
+    if (previousPanel.current === "settings" && panel !== "settings") wakeRequest.current = null;
+    previousPanel.current = panel;
+  }, [panel]);
+
+  // Opening or waking the computer while its bot was running was refused as busy; boot it once
+  // the run ends, or the screen is left on a stopped computer the user already asked to start.
   const computerBlockedByRun = computerBusyWithRun(computer, runStatus);
   useEffect(() => {
     if (computerBlockedByRun) return;
     const botId = computer?.botId;
-    if (!botId || !computerOpenRef.current || computerBotIdRef.current !== botId) return;
-    if (activeBotId.current !== botId) return;
+    const woken = wakeRequest.current === botId;
+    if (!botId || (!computerOpenRef.current && !woken)) return;
+    if (computerBotIdRef.current !== botId || activeBotId.current !== botId) return;
     if (computer.state !== "stopped" && computer.state !== "suspended") return;
+    wakeRequest.current = null;
     void bootComputer({
       botId,
       takeControl: false,
@@ -415,12 +427,15 @@ export function useComputerControls({
       return true;
     }
     const needsTakeover = takeControl && !userHoldsComputerControl(targetComputer, id);
+    // A wake refused while the bot runs is retried when the run ends, as for the open window.
+    if (inPlace && !takeControl) wakeRequest.current = id;
     try {
       await bootComputer({
         botId: id,
         takeControl: needsTakeover,
         force: targetComputer?.state !== "running",
       });
+      if (wakeRequest.current === id) wakeRequest.current = null;
       return true;
     } catch {
       // computerError already set in bootComputer
@@ -451,7 +466,7 @@ export function useComputerControls({
     resetScreenReconnect();
     setComputerError(null);
     setComputerErrorFromScreen(false);
-    await refreshComputerScreen(id).catch(() => undefined);
+    await bestEffort("refresh the computer screen", refreshComputerScreen(id));
   }
 
   /** Local change: one tap on the docked screen takes control of it, without opening the window. */
@@ -554,51 +569,59 @@ export function useComputerControls({
   // Retrying cannot help once the hours are spent; only a plan change can.
   const allowanceUsed =
     ownedComputer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
-  // Local change (David, 2026-11-26): a docked screen that lost its connection while the phone was
-  // asleep reconnects by itself when the app comes back, the network returns, or on a short backoff,
-  // instead of waiting for Retry. Only a RUNNING computer is retried; a stopped one is never woken.
-  const autoReconnectLatest = useRef({ refresh: refreshDockedComputer, docked });
-  autoReconnectLatest.current = { refresh: refreshDockedComputer, docked };
+  // A docked screen that lost its connection while the phone was asleep reconnects by itself when
+  // the app returns, the network comes back, or on a short backoff, instead of waiting for Retry.
+  // Only a RUNNING computer is retried; a stopped one is never woken.
   const autoReconnectBotId = computerBot?.id;
   const autoReconnectWanted =
     Boolean(computerFailure) && !allowanceUsed && ownedComputer?.state === "running";
   // Counts across the error clearing and returning on each attempt, so a dead server cannot loop;
   // the app coming back to the foreground or the network returning starts it over.
   const autoReconnectAttempts = useRef({ botId: autoReconnectBotId, count: 0 });
-  if (autoReconnectAttempts.current.botId !== autoReconnectBotId)
+  if (autoReconnectAttempts.current.botId !== autoReconnectBotId) {
     autoReconnectAttempts.current = { botId: autoReconnectBotId, count: 0 };
-  useEffect(() => {
-    if (!autoReconnectWanted || !autoReconnectBotId) return;
-    const tries = autoReconnectAttempts.current;
-    let timer: number | undefined;
-    const retry = () => {
-      const latest = autoReconnectLatest.current;
-      if (document.visibilityState !== "visible" || !latest.docked) return;
-      void latest.refresh().catch(() => undefined);
-    };
-    const schedule = () => {
-      if (tries.count >= 5) return;
-      const delay = 2_000 * 2 ** tries.count;
-      tries.count += 1;
-      timer = window.setTimeout(retry, delay);
-    };
-    const resume = () => {
-      if (document.visibilityState !== "visible") return;
-      window.clearTimeout(timer);
-      tries.count = 0;
-      retry();
-    };
-    schedule();
-    document.addEventListener("visibilitychange", resume);
-    window.addEventListener("online", resume);
-    window.addEventListener("pageshow", resume);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("online", resume);
-      window.removeEventListener("pageshow", resume);
-    };
-  }, [autoReconnectWanted, autoReconnectBotId]);
+  }
+  const [autoReconnectTick, setAutoReconnectTick] = useState(0);
+  const retryDockedComputer = () => {
+    if (document.visibilityState !== "visible" || !docked) return;
+    bestEffort("computer.autoReconnect", refreshDockedComputer());
+  };
+  const autoReconnectDelay =
+    autoReconnectWanted && autoReconnectBotId && autoReconnectAttempts.current.count < 5
+      ? 2_000 * 2 ** autoReconnectAttempts.current.count
+      : null;
+  useTimeout(
+    () => {
+      autoReconnectAttempts.current.count += 1;
+      setAutoReconnectTick((tick) => tick + 1);
+      retryDockedComputer();
+    },
+    autoReconnectDelay,
+    `${autoReconnectBotId ?? ""}:${autoReconnectTick}`,
+  );
+  const resumeAutoReconnect = () => {
+    if (!autoReconnectWanted || !autoReconnectBotId || document.visibilityState !== "visible") {
+      return;
+    }
+    autoReconnectAttempts.current.count = 0;
+    setAutoReconnectTick((tick) => tick + 1);
+    retryDockedComputer();
+  };
+  useEventListener(
+    autoReconnectWanted && autoReconnectBotId ? document : null,
+    "visibilitychange",
+    resumeAutoReconnect,
+  );
+  useEventListener(
+    autoReconnectWanted && autoReconnectBotId ? window : null,
+    "online",
+    resumeAutoReconnect,
+  );
+  useEventListener(
+    autoReconnectWanted && autoReconnectBotId ? window : null,
+    "pageshow",
+    resumeAutoReconnect,
+  );
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (
@@ -694,6 +717,7 @@ export function useComputerControls({
       showingRecoveryHint,
       showComputerRecoveryHint,
       onRecoveryDismissed: releaseComputerRecovery,
+      onWake: () => void refreshDockedComputer(),
       onOpen: () => void openComputer(),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),

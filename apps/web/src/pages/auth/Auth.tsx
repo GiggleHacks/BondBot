@@ -21,6 +21,7 @@ import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
+import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
@@ -35,16 +36,27 @@ const fieldClass = "mt-2";
 const CODE_LENGTH = 6;
 export const submitClass = "mt-3 w-full";
 
-export function AuthPage({ mode }: { mode: AuthMode }) {
+export function AuthPage({
+  mode,
+  at,
+}: {
+  mode: AuthMode;
+  /** Where the form lives when another screen shows it in place of sign-in's own address. */
+  at?: string;
+}) {
   const { t } = useLingui();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const chooserPath = mode === "up" ? "/sign-up" : "/sign-in";
+  const chooserPath = at ?? (mode === "up" ? "/sign-up" : "/sign-in");
   const emailStep = location.pathname === `${chooserPath}/email`;
   const next = signInNext(searchParams.get("next"));
-  // Switching between sign-in and sign-up keeps where the person was going.
-  const nextQuery = next ? `?next=${encodeURIComponent(next)}` : "";
+  // Switching between sign-in and sign-up keeps where the person was going; a form shown in place
+  // of sign-in also keeps the rest of its own address, such as a page app's Space.
+  const kept = new URLSearchParams(at ? searchParams : undefined);
+  kept.delete("error");
+  if (next) kept.set("next", next);
+  const nextQuery = kept.toString() ? `?${kept}` : "";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -115,6 +127,26 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
       active = false;
     };
   }, [mode, capabilityAttempt]);
+
+  // A server whose only way in is one provider starts it at once, on sign-up too since a first
+  // visit lands there, but never after the provider sent back an error. Desktop keeps the click,
+  // as its sign-in opens a window.
+  const onlyProvider =
+    (mode === "in" || (mode === "up" && reset?.registrationOpen !== false)) &&
+    reset &&
+    !reset.passwordAuth &&
+    providers.length === 1 &&
+    (!reset.sso || reset.sso.availability === "available") &&
+    !searchParams.has("error") &&
+    !desktopBridge()
+      ? providers[0]?.id
+      : undefined;
+  useEffect(() => {
+    // The hold also keeps this from starting twice; when it cannot be saved, nothing starts.
+    if (onlyProvider && ssoAutoStartAllowed() && holdSsoAutoStart()) {
+      void signInWithProvider(onlyProvider);
+    }
+  }, [onlyProvider]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -266,7 +298,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             provider,
             newUserCallbackURL: callbackURL(newAccountDestination(next)),
             callbackURL: callbackURL(next ?? "/app"),
-            errorCallbackURL: callbackURL("/sign-in"),
+            errorCallbackURL: callbackURL(at ? `${at}${nextQuery}` : "/sign-in"),
           }),
         ["/app", "/onboarding", "/integrations/setup", "/sign-in", ...(next ? [next] : [])],
       );
@@ -509,7 +541,10 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                       {usePin ? "Use a password" : "Use a 6-digit PIN"}
                     </Button>
                     {mode === "in" && reset?.passwordReset ? (
-                      <Link to="/forgot-password" className="font-medium text-foreground">
+                      <Link
+                        to={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+                        className="font-medium text-foreground"
+                      >
                         <Trans>Forgot password?</Trans>
                       </Link>
                     ) : null}
@@ -722,26 +757,25 @@ export function AuthFrame({
     >
       <CodeBackdrop />
       <RobotBackdrop slotRef={robotSlot} />
-      <div className="app-drag relative flex items-center gap-2 px-5 py-[18px]">
+      <div className="app-drag relative flex items-center gap-2 px-5 py-2">
         <WindowChrome />
       </div>
-      <div className="relative flex flex-1 flex-col items-center px-6 pb-12">
+      <div className="relative flex flex-1 flex-col items-center px-6 pb-6">
         {/* The robot's head is drawn into this space by the backdrop. */}
-        <div ref={robotSlot} className="h-[clamp(200px,40vh,440px)] w-full shrink-0" />
-        <div className="bb-wordmark mt-2 mb-6">
-          <QuakeText text="BOND BOT" zoom={4} className="sm:hidden" />
-          <QuakeText text="BOND BOT" zoom={5} className="hidden sm:flex" />
+        <div ref={robotSlot} className="h-[clamp(100px,19vh,220px)] w-full shrink-0" />
+        <div className="bb-wordmark mt-1 mb-4">
+          <QuakeText text="BOND BOT" zoom={3} />
         </div>
         <form
           onSubmit={onSubmit}
-          className={`bb-auth-card flex w-full flex-col rounded-3xl border border-border bg-background/75 px-8 pt-8 pb-9 shadow-2xl backdrop-blur-md ${
-            surface ? "max-w-[520px]" : "max-w-[460px]"
+          className={`bb-auth-card flex w-full flex-col rounded-3xl border border-border bg-background/75 px-8 pt-6 pb-7 shadow-2xl backdrop-blur-md sm:px-10 ${
+            surface ? "max-w-[620px]" : "max-w-[560px]"
           }`}
         >
           {leading ? <div className="mb-4 self-start">{leading}</div> : null}
           <h1
             aria-live="polite"
-            className="mb-6 text-balance text-center text-display font-medium tracking-tight"
+            className="mb-4 text-balance text-center text-heading1 font-medium tracking-tight"
           >
             {title}
           </h1>
@@ -749,7 +783,7 @@ export function AuthFrame({
         </form>
       </div>
       {server ? (
-        <div className="relative flex justify-center pb-6">
+        <div className="relative flex justify-center pb-2">
           <Button type="button" variant="text" size="sm" onClick={() => void server.change()}>
             <Trans>Change server</Trans>
           </Button>

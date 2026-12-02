@@ -4,55 +4,40 @@ import type { AccountSecurity, SignInProvider } from "@rakazo/contracts";
 import { accountDisplay, displayName } from "@rakazo/core";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-} from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useAccountDeletion } from "../../components/settings/account-deletion";
-import {
-  SettingsGroup,
-  SettingsRow,
-  useStackedSettings,
-} from "../../components/settings/settings-group";
-import { NameDialog } from "../../components/ui/name-dialog";
-import { createAccountNameEditor } from "../../lib/account/account-name-editor";
-import { pickAccountPhoto } from "../../lib/account/account-photo";
-import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { useAccountDeletion } from "../../components/account-deletion";
+import { NameDialog } from "../../components/name-dialog";
+import { SettingsGroup, SettingsRow, useStackedSettings } from "../../components/settings-group";
+import { createAccountNameEditor } from "../../lib/account-name-editor";
+import { rpc } from "../../lib/api";
 import {
   fetchAccountSecurity,
   passwordResetCapabilities,
-  updateAccountImage,
   updateAccountName,
-} from "../../lib/auth/api-auth";
-import type { MobilePasskey } from "../../lib/auth/passkey";
+} from "../../lib/api-auth";
+import { mobileTokens } from "../../lib/appearance";
+import { dateLocaleForUi, useUiLocale } from "../../lib/i18n";
+import type { MobileMe } from "../../lib/mobile-types";
+import { useResolvedAppearance, useThemedStyles } from "../../lib/native";
+import type { MobilePasskey } from "../../lib/passkey";
 import {
   addPasskey,
   deletePasskey,
   listPasskeys,
   passkeysAvailable,
   renamePasskey,
-} from "../../lib/auth/passkey";
-import { promptPasskeyName } from "../../lib/auth/passkey-name-prompt";
-import { continueWithSso } from "../../lib/auth/sso";
-import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
-import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
-import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
+} from "../../lib/passkey";
+import { promptSectionName } from "../../lib/section-name-prompt";
+import { createSettingsPageStyles } from "../../lib/settings-page-styles";
+import { useSideInsets } from "../../lib/side-insets";
+import { continueWithSso } from "../../lib/sso";
 import {
   loadTrustedLinkSites,
   removeTrustedLinkSite,
   useTrustedLinkSites,
-} from "../../lib/settings/trusted-link-sites";
+} from "../../lib/trusted-link-sites";
+import { errorText } from "../../lib/user-error";
 
 /** Who the person is and how they sign in: name, password, passkeys, trusted sites, deletion. */
 export default function Profile() {
@@ -65,8 +50,7 @@ export default function Profile() {
   const colorScheme = useResolvedAppearance();
   const [providers, setProviders] = useState<SignInProvider[]>([]);
 
-  const meRead = accountRpcQuery("me");
-  const me = useScreenQuery(meRead).data;
+  const [me, setMe] = useState<MobileMe | null>(null);
   const account = accountDisplay(me ?? {}, t`Your account`);
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -75,46 +59,23 @@ export default function Profile() {
   const currentName = account.label === me?.email ? "" : displayName(me?.name, "");
 
   const nameSaving = useRef(false);
+  const nameSaveVersion = useRef(0);
   const { saveName, editName, closeNameDialog } = createAccountNameEditor({
     currentName,
     pending: nameSaving,
+    saveVersion: nameSaveVersion,
     Platform,
     Alert,
     errorText,
     updateAccountName,
-    onSaved: (name) =>
-      queryClient.setQueryData(meRead.queryKey, (current) => current && { ...current, name }),
-    markStale: () => queryClient.invalidateQueries({ queryKey: meRead.queryKey }),
+    refresh: () => rpc("me"),
+    onSaved: (name) => setMe((current) => (current ? { ...current, name } : current)),
+    onRefreshed: setMe,
     setNameDraft,
     setNamePending,
     setNameError,
     setNameDialogOpen,
   });
-
-  // The photo is saved through the auth endpoint, like the name, then the account read refreshes.
-  const photoSave = useSave({
-    target: ACCOUNT_SETTINGS,
-    save: (image: string | null) => updateAccountImage(image),
-    stale: [meRead.queryKey],
-    onFailed: (cause) => Alert.alert("Could not update photo", errorText(cause, t`Try again.`)),
-  });
-  const photoPending = photoSave.pending;
-  const savePhoto = (image: string | null) => photoSave.run(image);
-  function editPhoto() {
-    const choose = () =>
-      void pickAccountPhoto()
-        .then((image) => (image ? savePhoto(image) : undefined))
-        .catch((cause) => Alert.alert("Could not update photo", errorText(cause, t`Try again.`)));
-    if (!me?.image) {
-      choose();
-      return;
-    }
-    Alert.alert("Photo", undefined, [
-      { text: "Choose photo", onPress: choose },
-      { text: "Remove photo", style: "destructive", onPress: () => savePhoto(null) },
-      { text: t`Cancel`, style: "cancel" },
-    ]);
-  }
 
   const [security, setSecurity] = useState<AccountSecurity | null>(null);
   const unlinkedProviders = security?.linkedProviderIds
@@ -138,6 +99,21 @@ export default function Profile() {
     }
   }, [t]);
   const trustedSites = useTrustedLinkSites();
+
+  // Read on every visit, so a failed read retries when the page is shown again.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void rpc("me")
+        .then((next) => {
+          if (active) setMe(next);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   useEffect(() => {
     void fetchAccountSecurity()
@@ -172,7 +148,7 @@ export default function Profile() {
 
   function passkeyMenuAction(passkey: MobilePasskey, name: string, action: string) {
     if (action === "rename") {
-      promptPasskeyName({
+      promptSectionName({
         title: t`Rename`,
         cancelLabel: t`Cancel`,
         submitLabel: t`Save`,
@@ -206,24 +182,6 @@ export default function Profile() {
         contentInsetAdjustmentBehavior="automatic"
       >
         <SettingsGroup>
-          <SettingsRow
-            accessibilityRole="button"
-            accessibilityLabel={me?.image ? "Change photo" : "Add photo"}
-            chevron="right"
-            disabled={!me || photoPending}
-            dimmed={photoPending}
-            leading={
-              me?.image ? (
-                <Image
-                  accessibilityIgnoresInvertColors
-                  source={{ uri: me.image }}
-                  style={photoStyles.photo}
-                />
-              ) : undefined
-            }
-            title="Photo"
-            onPress={editPhoto}
-          />
           <SettingsRow
             accessibilityRole="button"
             accessibilityLabel={t`Edit name`}
@@ -401,7 +359,3 @@ export default function Profile() {
     </SafeAreaView>
   );
 }
-
-const photoStyles = StyleSheet.create({
-  photo: { width: 32, height: 32, borderRadius: 16 },
-});

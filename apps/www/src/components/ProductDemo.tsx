@@ -1,23 +1,16 @@
-import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { DemoBot, DemoMessage, DemoRoutine, DemoRoutineRun, DemoScreen } from "../demo";
-import type { DemoMessages, DemoTextKey, DemoValues } from "../i18n/demo-text";
-import { fillDemoText, lookupDemoText } from "../i18n/demo-text";
+import type { DemoMessages } from "../i18n/demo-text";
+import { fillDemoText } from "../i18n/demo-text";
 import { LandingBotAvatar } from "./LandingBotAvatar";
 import type { DemoTrigger } from "./product-demo-when";
-import {
-  defaultTrigger,
-  describeTrigger,
-  displayRoutineWhen,
-  parseWhen,
-  resolveRoutineWhen,
-} from "./product-demo-when";
+import { defaultTrigger, describeTrigger, displayRoutineWhen, parseWhen, resolveRoutineWhen } from "./product-demo-when";
 
-export type DemoTranslator = (source: DemoTextKey, values?: DemoValues) => string;
-type DemoLookup = (source: string, values?: DemoValues) => string;
+export type DemoTranslator = (source: string, values?: Record<string, string | number>) => string;
 
 const BOT_COLORS = ["#3EC5A8", "#F5A03C", "#6A6BF5", "#9B5CF6", "#3B82F6", "#F2622A", "#D9508A"];
-const FREQS: readonly DemoTextKey[] = [
+const FREQS = [
   "Every hour",
   "Every day",
   "Weekdays",
@@ -26,9 +19,9 @@ const FREQS: readonly DemoTextKey[] = [
   "Interval",
   "Advanced",
 ];
-const UNITS: readonly DemoTextKey[] = ["minutes", "hours", "days"];
+const UNITS = ["minutes", "hours", "days"];
 const NUMBERS = [1, 2, 3, 5, 10, 15, 30, 45];
-const TIMES: readonly DemoTextKey[] = [
+const TIMES = [
   "6:00 AM",
   "7:00 AM",
   "8:00 AM",
@@ -39,12 +32,7 @@ const TIMES: readonly DemoTextKey[] = [
   "9:00 PM",
 ];
 
-const ONBOARD: readonly {
-  q: DemoTextKey;
-  sub: DemoTextKey;
-  opts: readonly DemoTextKey[];
-  ack: DemoTextKey;
-}[] = [
+const ONBOARD = [
   {
     q: "What do you mainly want me helping with?",
     sub: "Pick whatever’s closest, or type your own.",
@@ -110,8 +98,9 @@ function cloneBots(source: DemoBot[]): LiveBot[] {
   }));
 }
 
-function displayedWhen(when: string, lookup: DemoLookup): string {
-  return displayRoutineWhen(when, lookup);
+
+function displayedWhen(when: string, text: DemoTranslator): string {
+  return displayRoutineWhen(when, text);
 }
 
 function previewForBot(bot: LiveBot, extra: ExtraMessages) {
@@ -258,9 +247,7 @@ export function ComputerDesktop({
           <div
             className="product-demo__window product-demo__window--list"
             style={windowStyle("list")}
-            onPointerDown={
-              live ? () => onDeskChange?.((current) => raise(current, "list")) : undefined
-            }
+            onPointerDown={live ? () => onDeskChange?.((current) => raise(current, "list")) : undefined}
           >
             {windowBar("list")}
             <div className="product-demo__window-split">
@@ -282,9 +269,7 @@ export function ComputerDesktop({
           <div
             className="product-demo__window product-demo__window--app"
             style={windowStyle("app")}
-            onPointerDown={
-              live ? () => onDeskChange?.((current) => raise(current, "app")) : undefined
-            }
+            onPointerDown={live ? () => onDeskChange?.((current) => raise(current, "app")) : undefined}
           >
             {windowBar("app", screen.host)}
             <div className="product-demo__window-body">
@@ -429,12 +414,10 @@ function OnboardThread({
   answers,
   onAnswer,
   text,
-  lookup,
 }: {
   answers: string[];
   onAnswer: (value: string) => void;
   text: DemoTranslator;
-  lookup: DemoLookup;
 }) {
   return (
     <>
@@ -447,26 +430,20 @@ function OnboardThread({
       {ONBOARD.map((step, index) => {
         const answer = answers[index];
         if (answer !== undefined) {
-          const letter = String.fromCharCode(
-            65 +
-              Math.max(
-                0,
-                step.opts.findIndex((opt) => opt === answer),
-              ),
-          );
+          const letter = String.fromCharCode(65 + Math.max(0, step.opts.indexOf(answer)));
           return (
             <Fragment key={step.q}>
               <div className="product-demo__choice product-demo__choice--done">
                 <div className="product-demo__choice-q">{text(step.q)}</div>
                 <div className="product-demo__choice-picked">
                   <span className="product-demo__choice-letter">{letter}</span>
-                  <span>{lookup(answer)}</span>
+                  <span>{text(answer)}</span>
                   <span className="product-demo__choice-check">✓</span>
                 </div>
               </div>
               <div className="product-demo__message product-demo__message--bot">
                 <div className="product-demo__bubble product-demo__bubble--bot">
-                  {text(step.ack, { answer: lookup(answer) })}
+                  {text(step.ack, { answer: text(answer) })}
                 </div>
               </div>
             </Fragment>
@@ -506,15 +483,8 @@ function OnboardThread({
   );
 }
 
-export function ProductDemo({
-  bots: initialBots,
-  strings,
-}: {
-  bots: DemoBot[];
-  strings: DemoMessages;
-}) {
+export function ProductDemo({ bots: initialBots, strings }: { bots: DemoBot[]; strings: DemoMessages }) {
   const text: DemoTranslator = (source, values) => fillDemoText(strings, source, values);
-  const lookup: DemoLookup = (source, values) => lookupDemoText(strings, source, values);
   const [bots, setBots] = useState<LiveBot[]>(() => cloneBots(initialBots));
   const [activeId, setActiveId] = useState("inbox");
   const [panelOpen, setPanelOpen] = useState(true);
@@ -992,12 +962,7 @@ export function ProductDemo({
 
           <div className="product-demo__thread" ref={scrollRef}>
             {active.onboarding ? (
-              <OnboardThread
-                answers={active.answers}
-                onAnswer={answerOnboard}
-                text={text}
-                lookup={lookup}
-              />
+              <OnboardThread answers={active.answers} onAnswer={answerOnboard} text={text} />
             ) : null}
             {messages.length === 0 && !active.onboarding ? (
               <div className="product-demo__empty-thread">
@@ -1062,7 +1027,11 @@ export function ProductDemo({
                     : text("{name}’s computer", { name: active.name })}
                 </span>
                 <div className="product-demo__panel-actions">
-                  <button type="button" aria-label={text("Bot settings")} onClick={openSettings}>
+                  <button
+                    type="button"
+                    aria-label={text("Bot settings")}
+                    onClick={openSettings}
+                  >
                     <svg
                       width="17"
                       height="17"
@@ -1092,7 +1061,9 @@ export function ProductDemo({
                   type="button"
                   className="product-demo__screen"
                   onClick={takeControl}
-                  aria-label={hasControl ? text("Open computer") : text("Take control of computer")}
+                  aria-label={
+                    hasControl ? text("Open computer") : text("Take control of computer")
+                  }
                 >
                   <ComputerDesktop screen={active.screen} desk={desk} text={text} />
                 </button>
@@ -1130,7 +1101,7 @@ export function ProductDemo({
                         <span className="product-demo__routine-icon">◷</span>
                         <span className="product-demo__routine-name">{routine.name}</span>
                         <span className="product-demo__routine-when">
-                          {displayedWhen(routine.when, lookup)}
+                          {displayedWhen(routine.when, text)}
                         </span>
                       </button>
                     ))}
@@ -1182,7 +1153,11 @@ export function ProductDemo({
             {panelMode === "routine" && routineDraft ? (
               <div className="product-demo__routine-editor">
                 <div className="product-demo__routine-nav">
-                  <button type="button" onClick={saveRoutine} aria-label={text("Back to computer")}>
+                  <button
+                    type="button"
+                    onClick={saveRoutine}
+                    aria-label={text("Back to computer")}
+                  >
                     ‹
                   </button>
                   <span>{text("Routine")}</span>
@@ -1246,7 +1221,7 @@ export function ProductDemo({
                   ) : (
                     <div className="product-demo__triggers">
                       {routineDraft.triggers.map((trigger, index) => {
-                        const { lead, detail } = describeTrigger(trigger, lookup);
+                        const { lead, detail } = describeTrigger(trigger, text);
                         const timed = [
                           "Every day",
                           "Weekdays",
@@ -1385,7 +1360,9 @@ export function ProductDemo({
                 <div className="product-demo__takeover-who">
                   <LandingBotAvatar color={active.color} size={32} />
                   <span>{text("{name}’s computer", { name: active.name })}</span>
-                  <span className="product-demo__takeover-pill">{text("You have control")}</span>
+                  <span className="product-demo__takeover-pill">
+                    {text("You have control")}
+                  </span>
                 </div>
                 <div className="product-demo__takeover-actions">
                   <button

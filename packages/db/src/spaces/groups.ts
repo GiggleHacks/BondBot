@@ -9,6 +9,7 @@ import {
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { pageImageStorageKeys } from "../pages/page-images.js";
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { transientRunEventsWhere } from "../threads/events.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
@@ -18,7 +19,12 @@ import {
   previewFromBlocks,
   primaryActiveRun,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import {
+  readStateFor,
+  snoozedUntilFor,
+  unreadCountsFor,
+  unreadFor,
+} from "../threads/thread-reads.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 
 type GroupRecord = {
@@ -320,9 +326,17 @@ export function createGroupRepos(prisma: PrismaClient) {
       }),
       1,
     );
+    const unreadCounts = await unreadCountsFor(
+      prisma,
+      userId,
+      groups.map((group) => group.thread),
+    );
     return groups
       .filter((group) => hasMinimumActiveMembers(group.members))
-      .map((group) => mapSpaceGroup(group));
+      .map((group) => ({
+        ...mapSpaceGroup(group),
+        unreadCount: unreadCounts.get(group.thread?.id ?? "") ?? 0,
+      }));
   }
 
   /**
@@ -369,9 +383,17 @@ export function createGroupRepos(prisma: PrismaClient) {
         }),
         1,
       );
+      const unreadCounts = await unreadCountsFor(
+        prisma,
+        actor.userId,
+        groups.map((group) => group.thread),
+      );
       return groups
         .filter((group) => hasMinimumActiveMembers(group.members))
-        .map((group) => mapGroup(group as GroupRecord));
+        .map((group) => ({
+          ...mapGroup(group as GroupRecord),
+          unreadCount: unreadCounts.get(group.thread?.id ?? "") ?? 0,
+        }));
     },
 
     listSpaceGroupsForSpaces,
@@ -673,6 +695,7 @@ export function createGroupRepos(prisma: PrismaClient) {
             })
           : [];
         const pageShareSecrets = await deletePageShareSecrets(tx, { groupId });
+        const pageImageKeys = await pageImageStorageKeys(tx, { groupId });
         await tx.chatGroup.delete({ where: { id: groupId } });
         return {
           contextBotId,
@@ -685,7 +708,10 @@ export function createGroupRepos(prisma: PrismaClient) {
                 ],
               }
             : undefined,
-          artifactStorageKeys: group.artifacts.map((artifact) => artifact.storageKey),
+          artifactStorageKeys: [
+            ...group.artifacts.map((artifact) => artifact.storageKey),
+            ...pageImageKeys,
+          ],
           cancelledRunIds: runIds,
           computers: targets,
           pageShareSecrets,

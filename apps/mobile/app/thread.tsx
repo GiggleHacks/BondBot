@@ -5,37 +5,28 @@ import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import { Thread } from "../components/thread/thread-screen";
-import { currentApiBase, selectedSpaceId } from "../lib/api/api";
-import {
-  currentReadySessionGeneration,
-  currentSessionGeneration,
-  loadVerifiedScope,
-  subscribeSessionGeneration,
-} from "../lib/api/session";
-import { errorText } from "../lib/api/user-error";
-import { verifiedScope } from "../lib/api/verified-scope";
-import { useMobileTokens } from "../lib/native/native";
+import { currentApiBase, selectedSpaceId } from "../lib/api";
+import { integrationsCacheScope } from "../lib/integrations-cache";
+import { useMobileTokens } from "../lib/native";
 import {
   threadRouteSpaceOnFocus,
   threadSpaceRequest,
   threadSpaceSwitchResult,
-} from "../lib/notifications/notification-open";
-import { selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
-
-type ThreadOwner = { key: string; generation: number; userId: string; apiBase: string };
-
-/** The account the last chat confirmed, so a chat opened later in the same session draws at once. */
-let confirmedOwner: ThreadOwner | null = null;
+} from "../lib/notification-open";
+import { selectSpaceAcrossOrganizations } from "../lib/organizations";
+import {
+  currentReadySessionGeneration,
+  currentSessionGeneration,
+  loadVerifiedIntegrationsScope,
+  subscribeSessionGeneration,
+} from "../lib/session";
+import { errorText } from "../lib/user-error";
 
 export default function ThreadRoute() {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
-  const [owner, setOwner] = useState<ThreadOwner | null>(() =>
-    confirmedOwner?.generation === generation &&
-    generation === ready &&
-    confirmedOwner.apiBase === currentApiBase()
-      ? confirmedOwner
-      : null,
+  const [owner, setOwner] = useState<{ key: string; generation: number; userId: string } | null>(
+    null,
   );
   useEffect(() => {
     if (generation !== ready) return;
@@ -44,8 +35,8 @@ export default function ThreadRoute() {
     let notified = false;
     let timer: ReturnType<typeof setTimeout>;
     const verify = () =>
-      void loadVerifiedScope()
-        .then((saved) => (saved?.apiBase === apiBase ? saved : verifiedScope()))
+      void loadVerifiedIntegrationsScope()
+        .then((saved) => (saved?.apiBase === apiBase ? saved : integrationsCacheScope()))
         .then((scope) => {
           if (
             !cancelled &&
@@ -53,17 +44,10 @@ export default function ThreadRoute() {
             generation === currentSessionGeneration() &&
             apiBase === currentApiBase()
           )
-            setOwner((current) => {
-              const next = {
-                key: JSON.stringify([apiBase, scope.userId]),
-                generation,
-                userId: scope.userId,
-                apiBase,
-              };
-              confirmedOwner = next;
-              return current?.key === next.key && current.generation === generation
-                ? current
-                : next;
+            setOwner({
+              key: JSON.stringify([apiBase, scope.userId]),
+              generation,
+              userId: scope.userId,
             });
         })
         .catch((error) => {

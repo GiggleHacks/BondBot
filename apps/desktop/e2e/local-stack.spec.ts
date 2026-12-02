@@ -8,7 +8,7 @@ import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { RakazoDesktop } from "@rakazo/contracts";
-import { prepareHostComputer } from "../src/main/this-computer/host-computer.js";
+import { prepareHostComputer } from "../src/host-computer.js";
 import { shownWindow } from "./shown-window.js";
 
 const APP_MARKER = "Local Rakazo stack ready";
@@ -250,6 +250,7 @@ test("without Docker the app offers the download and continues once Docker is in
   );
   // Installing Docker is a step, not a failure.
   await expect(setup.locator("#stack-phase")).not.toHaveAttribute("data-tone");
+  await expect(setup.locator("#stack-waiting")).toHaveText(`Waiting for ${docker}…`);
   const download = setup.getByRole("button", {
     name: process.platform === "linux" ? "Install Docker" : "Download Docker Desktop",
   });
@@ -328,6 +329,7 @@ test("a stopped Docker daemon is reported and setup keeps asking Docker on its o
       ? "Docker is installed but not running. Start the Docker service to continue."
       : "Docker is installed but not running. Open it to continue.",
   );
+  await expect(setup.locator("#stack-waiting")).toBeVisible();
   // Setup looks again on its own, so there is no button to press.
   await expect(setup.locator("#continue")).toBeHidden();
   await setup.screenshot({
@@ -352,6 +354,7 @@ test("a failed Compose check shows diagnostics instead of installation help", as
   await expect(setup.locator("#stack-output")).toContainText("Access is denied.");
   await expect(setup.locator("#stack-output")).toContainText("exited with code 7");
   await expect(setup.getByRole("button", { name: "Retry" })).toBeEnabled();
+  await expect(setup.locator("#stack-waiting")).toBeHidden();
   await setup.screenshot({
     path: path.join(import.meta.dirname, "screenshots", "11-setup-compose-check-failed.png"),
   });
@@ -368,6 +371,7 @@ test("unpublished images show the docker output and a Retry button", async () =>
   );
   await expect(setup.locator("#stack-output")).toContainText("manifest unknown");
   await expect(setup.getByRole("button", { name: "Retry" })).toBeEnabled();
+  await expect(setup.locator("#stack-waiting")).toBeHidden();
   expect((await readLog()).some((line) => line.endsWith(" up -d --wait --wait-timeout 300"))).toBe(
     false,
   );
@@ -403,7 +407,7 @@ test("a saved local stack that is down is started again without asking", async (
 test("a saved local stack is reused only after its private identity matches", async () => {
   const stackDir = path.join(userData, "stack");
   await mkdir(stackDir, { recursive: true });
-  const host = await prepareHostComputer(userData, "docker");
+  const host = await prepareHostComputer(userData);
   await writeFile(
     path.join(stackDir, ".desktop-host-config"),
     createHash("sha256").update(JSON.stringify(host.connection)).digest("hex"),
@@ -447,7 +451,7 @@ for (const hasStackFiles of [false, true]) {
     expect(await readLog()).toEqual([]);
     expect(
       await app.evaluate(
-        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("quit-and-stop-bots")?.visible,
+        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("stop-local-stack")?.visible,
       ),
     ).toBe(false);
   });

@@ -1,28 +1,24 @@
 import type { ConnectorCatalogItem } from "@rakazo/adapter-kit";
 import { planLiveConnectionSync } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { availableChatApps, isAvailableChatApp } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, recordSecurityEvent } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { connectionCreatedEvent } from "../auth/security-audit.js";
 import {
   beginConnection,
   completeConnection,
   connectionContext,
   revokeConnection,
-} from "../integrations/connection-flows.js";
-import { recordToolConnected } from "../integrations/tool-connect-analytics.js";
-import type { RouterDeps } from "../router.js";
+} from "../connection-flows.js";
+import { connectionCreatedEvent } from "../security-audit.js";
 import type { RouterContext } from "./context.js";
 
 async function reconcileConnections(
-  { prisma, analytics }: Pick<RouterDeps, "prisma" | "analytics">,
+  prisma: PrismaClient,
   owner: Pick<Actor, "spaceId" | "userId">,
   connectorId: string,
   connectedProviders: string[],
   reconnectRefs: string[],
-  listConnectedRefs: () => Promise<string[] | undefined>,
 ): Promise<void> {
   const connectedProviderKeys = new Set(
     connectedProviders.map((provider) => provider.trim().toLowerCase()),
@@ -35,32 +31,13 @@ async function reconcileConnections(
         connectorId,
         status: { in: ["pending", "connected"] },
       },
-      select: {
-        id: true,
-        provider: true,
-        displayName: true,
-        status: true,
-        updatedAt: true,
-        createdAt: true,
-        providerRef: true,
-      },
-      // Breaks a tie between attempts begun at the same moment in favour of the later row.
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, provider: true, displayName: true, status: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     })
   ).filter((row: { provider: string }) =>
     connectedProviderKeys.has(row.provider.trim().toLowerCase()),
   );
-  // Asked only when a sign-in is waiting to be matched to the account it created. When the
-  // listing fails, the rows wait for the next pass instead of this one guessing.
-  let sync: ReturnType<typeof planLiveConnectionSync> = { connectIds: [], revokeIds: [] };
-  try {
-    const liveRefs = rows.some((row) => row.status === "pending")
-      ? await listConnectedRefs()
-      : undefined;
-    sync = planLiveConnectionSync(rows, connectedProviders, Date.now(), liveRefs);
-  } catch (error) {
-    getLogger().warn(`${connectorId} signed-in accounts could not be listed`, { error });
-  }
+  const sync = planLiveConnectionSync(rows, connectedProviders);
   // One update per row so the credential event goes only to rows this call actually connected.
   const connectedIds: string[] = [];
   const updates = [
@@ -109,8 +86,6 @@ async function reconcileConnections(
     });
   for (const id of connectedIds) {
     await recordSecurityEvent(connectionCreatedEvent("connections.catalog", id, owner));
-    const row = rows.find((candidate) => candidate.id === id);
-    if (row) recordToolConnected(analytics, owner.userId, row);
   }
 }
 
@@ -141,12 +116,11 @@ export function connectionsRoutes(ctx: RouterContext) {
               const nowConnected = items.filter((item) => item.connected).map((item) => item.slug);
               if (nowConnected.length > 0 || reconnectRefs.length > 0) {
                 await reconcileConnections(
-                  deps,
+                  deps.prisma,
                   context.actor,
                   provider.describe().id,
                   nowConnected,
                   reconnectRefs,
-                  async () => provider.listConnectedRefs?.(adapterContext),
                 ).catch((error) => {
                   getLogger().error(
                     `${provider.describe().id} connection reconciliation failed`,
@@ -160,12 +134,7 @@ export function connectionsRoutes(ctx: RouterContext) {
             }
           }),
         );
-        const chatApps = deps.messaging?.enabled
-          ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
-          : [];
-        return catalogs
-          .flat()
-          .map((item) => (isAvailableChatApp(item, chatApps) ? { ...item, chatApp: true } : item));
+        return catalogs.flat();
       }),
       list: authed.connections.list.handler(async ({ context }) => {
         const rows = await deps.prisma.connection.findMany({
@@ -248,14 +217,10 @@ export function connectionsRoutes(ctx: RouterContext) {
             description: tool.description,
           }));
         } catch (error) {
-          const fields = { connectorId: input.connectorId, provider: input.provider };
-          // The client went away before the list came back.
-          if (context.signal?.aborted)
-            getLogger().warn("connections.tools cancelled", {
-              ...fields,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          else getLogger().error("connections.tools failed", error, fields);
+          getLogger().error("connections.tools failed", error, {
+            connectorId: input.connectorId,
+            provider: input.provider,
+          });
           return [];
         }
       }),

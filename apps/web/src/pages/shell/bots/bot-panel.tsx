@@ -31,9 +31,13 @@ import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
-import { AvatarStudioPopover } from "./avatar-studio-popover";
-import { ComputerVpnFlagChip, ComputerVpnPopover, resolveBotVpnDisplay } from "../computer-vpn-control";
+import {
+  ComputerVpnFlagChip,
+  ComputerVpnPopover,
+  resolveBotVpnDisplay,
+} from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
   ModelRow,
@@ -76,6 +80,7 @@ export function BotSettings({
   onViewChange,
   onClose,
   computer,
+  usage,
   vpn,
   routines,
   onSave,
@@ -88,6 +93,8 @@ export function BotSettings({
   onViewChange?: (view: BotPanelView) => void;
   onClose?: () => void;
   computer?: ReactNode;
+  /** The computer's resource reading, shown faintly under the name. */
+  usage?: ReactNode;
   vpn?: ComputerVpnController;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
@@ -281,16 +288,17 @@ export function BotSettings({
 
   const {
     selectedModel,
-    selectedModelKey,
+    shownKey,
     choices: modelChoices,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
+    savedModelKey,
+    savedThinkingLevel,
   } = botModelState({
     credentials,
     catalog: catalog.map(localizeModelEntry),
     me,
     modelKey,
-    spaceDefaultLabel: t`Space default`,
   });
 
   async function executeSave(
@@ -585,6 +593,7 @@ export function BotSettings({
               void enqueueSave({ name: value });
             }}
           />
+          {usage}
           {email && (email.address || claimingEmail) ? (
             <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
               <BotEmailAddressField
@@ -662,15 +671,16 @@ export function BotSettings({
                 ids={ids}
                 containerRef={modelRef}
                 choices={modelChoices}
-                value={selectedModelKey}
+                value={shownKey}
                 onModelChange={(key) => {
-                  setModelKey(key);
+                  setModelKey(savedModelKey(key));
                   setThinkingLevel("");
                 }}
                 thinkingOptions={thinkingOptions}
-                thinkingLevel={thinkingLevel}
-                defaultThinkingLevel={defaultThinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
+                thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}
+                onThinkingLevelChange={(level) =>
+                  setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
+                }
               />
               <SwitchRow
                 id={`${ids}-notify-finish`}
@@ -692,9 +702,7 @@ export function BotSettings({
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
               {vpn?.overview?.supported && vpn.overview.bots[bot.id] ? (
                 <div className="flex items-center justify-between gap-3 py-1">
-                  <span className="text-body-sm text-foreground">
-                    Computer VPN
-                  </span>
+                  <span className="text-body-sm text-foreground">Computer VPN</span>
                   <ComputerVpnPopover
                     botId={bot.id}
                     botName={bot.name}
@@ -702,13 +710,16 @@ export function BotSettings({
                     side="left"
                     align="end"
                     trigger={
-                      <Button variant="outline" size="sm" className="h-7 gap-2 px-2.5">
+                      <Button variant="outline" size="sm" className="gap-2 px-2.5">
                         <ComputerVpnFlagChip
                           botVpn={vpn.overview.bots[bot.id]}
                           overview={vpn.overview}
                         />
                         <span className="text-label">
-                          {resolveBotVpnDisplay(vpn.overview.bots[bot.id], vpn.overview)?.countryName}
+                          {
+                            resolveBotVpnDisplay(vpn.overview.bots[bot.id], vpn.overview)
+                              ?.countryName
+                          }
                         </span>
                       </Button>
                     }

@@ -1,0 +1,309 @@
+/* Optional looks, chosen in Settings > General: colour in the chat, and the app's typeface.
+   Each palette only colours parts of the chat, never its surfaces. */
+/* Scoped to any element with the attribute, not only <html>: the Settings preview and its swatches
+   carry their own palette, and the page's palette never reaches them unless they set one. */
+/* Each palette names its source colours (--ccs-*); the theme decides how they are used. */
+
+/* Slate blue and silver: the balanced default. */
+[data-chat-colors="steel"] {
+  --ccs-think: #94a3b8;
+  --ccs-shell: #7dd3fc;
+  --ccs-web: #60a5fa;
+  --ccs-computer: #93c5fd;
+  --ccs-files: #5eead4;
+  --ccs-memory: #a5c8e4;
+  --ccs-other: #7b8aa0;
+  --ccs-heading: #cbd5e1;
+  --ccs-strong: #93c5fd;
+  --ccs-em: #bae6fd;
+  --ccs-code: #7dd3fc;
+  --ccs-number: #38bdf8;
+  --ccs-link: #60a5fa;
+}
+
+/* Deep, saturated blue. */
+[data-chat-colors="cobalt"] {
+  --ccs-think: #7b9bd1;
+  --ccs-shell: #38bdf8;
+  --ccs-web: #3b82f6;
+  --ccs-computer: #60a5fa;
+  --ccs-files: #22d3ee;
+  --ccs-memory: #7dd3fc;
+  --ccs-other: #6b80a8;
+  --ccs-heading: #60a5fa;
+  --ccs-strong: #3b9bff;
+  --ccs-em: #bfdbfe;
+  --ccs-code: #22d3ee;
+  --ccs-number: #38bdf8;
+  --ccs-link: #60a5fa;
+}
+
+/* Icy cyan and white. */
+[data-chat-colors="glacier"] {
+  --ccs-think: #a5b8c8;
+  --ccs-shell: #a5f3fc;
+  --ccs-web: #67e8f9;
+  --ccs-computer: #bae6fd;
+  --ccs-files: #99f6e4;
+  --ccs-memory: #cffafe;
+  --ccs-other: #8496a6;
+  --ccs-heading: #e0f2fe;
+  --ccs-strong: #67e8f9;
+  --ccs-em: #cffafe;
+  --ccs-code: #a5f3fc;
+  --ccs-number: #22d3ee;
+  --ccs-link: #67e8f9;
+}
+
+/* Graphite with one electric blue. */
+[data-chat-colors="carbon"] {
+  --ccs-think: #8b9099;
+  --ccs-shell: #a3a9b2;
+  --ccs-web: #3b9eff;
+  --ccs-computer: #b8bdc6;
+  --ccs-files: #9ca3ad;
+  --ccs-memory: #c9cdd3;
+  --ccs-other: #6b7079;
+  --ccs-heading: #e5e7eb;
+  --ccs-strong: #3b9eff;
+  --ccs-em: #d1d5db;
+  --ccs-code: #b8c4d6;
+  --ccs-number: #3b9eff;
+  --ccs-link: #3b9eff;
+}
+
+/* Silver and green. */
+[data-chat-colors="mint"] {
+  --ccs-think: #9ca3af;
+  --ccs-shell: #6ee7b7;
+  --ccs-web: #a7c4bc;
+  --ccs-computer: #5eead4;
+  --ccs-files: #86efac;
+  --ccs-memory: #d1d5db;
+  --ccs-other: #8b93a1;
+  --ccs-heading: #e5e7eb;
+  --ccs-strong: #6ee7b7;
+  --ccs-em: #a7f3d0;
+  --ccs-code: #34d399;
+  --ccs-number: #5eead4;
+  --ccs-link: #99f6e4;
+}
+
+/* Dark themes use the colours as they are; light keeps their hue but darkens them to read on white. */
+[data-chat-colors]:not([data-chat-colors="off"]) {
+  --cc-think: var(--ccs-think);
+  --cc-shell: var(--ccs-shell);
+  --cc-web: var(--ccs-web);
+  --cc-computer: var(--ccs-computer);
+  --cc-files: var(--ccs-files);
+  --cc-memory: var(--ccs-memory);
+  --cc-other: var(--ccs-other);
+  --cc-heading: var(--ccs-heading);
+  --cc-strong: var(--ccs-strong);
+  --cc-em: var(--ccs-em);
+  --cc-code: var(--ccs-code);
+  --cc-number: var(--ccs-number);
+  --cc-link: var(--ccs-link);
+}
+
+:is([data-theme="light"], [data-theme="light"] *)[data-chat-colors]:not([data-chat-colors="off"]) {
+  --cc-think: oklch(from var(--ccs-think) min(l, 0.5) c h);
+  --cc-shell: oklch(from var(--ccs-shell) min(l, 0.5) c h);
+  --cc-web: oklch(from var(--ccs-web) min(l, 0.5) c h);
+  --cc-computer: oklch(from var(--ccs-computer) min(l, 0.5) c h);
+  --cc-files: oklch(from var(--ccs-files) min(l, 0.5) c h);
+  --cc-memory: oklch(from var(--ccs-memory) min(l, 0.5) c h);
+  --cc-other: oklch(from var(--ccs-other) min(l, 0.5) c h);
+  --cc-heading: oklch(from var(--ccs-heading) min(l, 0.45) c h);
+  --cc-strong: oklch(from var(--ccs-strong) min(l, 0.45) c h);
+  --cc-em: oklch(from var(--ccs-em) min(l, 0.45) c h);
+  --cc-code: oklch(from var(--ccs-code) min(l, 0.45) c h);
+  --cc-number: oklch(from var(--ccs-number) min(l, 0.45) c h);
+  --cc-link: oklch(from var(--ccs-link) min(l, 0.5) c h);
+}
+
+/* Off, on the Settings preview: the page's palette must not leak into a sample set to Off. */
+[data-chat-colors="off"] {
+  --cc-think: initial;
+  --cc-shell: initial;
+  --cc-web: initial;
+  --cc-computer: initial;
+  --cc-files: initial;
+  --cc-memory: initial;
+  --cc-other: initial;
+  --cc-heading: initial;
+  --cc-strong: initial;
+  --cc-em: initial;
+  --cc-code: initial;
+  --cc-number: initial;
+  --cc-link: initial;
+}
+
+[data-chat-colors] {
+  /* Thinking */
+  [data-chat-part="reasoning"] [data-chat-part-toggle],
+  [data-chat-part="reasoning"] [data-chat-part-body] {
+    color: var(--cc-think);
+  }
+
+  [data-chat-part="reasoning"] [data-chat-part-body] {
+    border-color: color-mix(in oklab, var(--cc-think) 70%, transparent);
+    background: color-mix(in oklab, var(--cc-think) 8%, transparent);
+  }
+
+  /* Actions, by what they touch: the label and its tick take the kind's colour. */
+  [data-testid="tool-activity"] > button {
+    color: var(--cc-other);
+  }
+
+  /* An attribute, not :has(), so rows mounting while the chat scrolls do not restyle every step. */
+  [data-testid="tool-activity"] [data-tool-rail] {
+    border-color: color-mix(in oklab, var(--cc-think) 40%, transparent);
+  }
+
+  [data-tool-kind="shell"] {
+    --cc-kind: var(--cc-shell);
+  }
+
+  [data-tool-kind="web"] {
+    --cc-kind: var(--cc-web);
+  }
+
+  [data-tool-kind="computer"] {
+    --cc-kind: var(--cc-computer);
+  }
+
+  [data-tool-kind="files"] {
+    --cc-kind: var(--cc-files);
+  }
+
+  [data-tool-kind="memory"] {
+    --cc-kind: var(--cc-memory);
+  }
+
+  [data-tool-kind="other"] {
+    --cc-kind: var(--cc-other);
+  }
+
+  /* The running step's pulsing icon takes its colour too, so no orange sits among the blues. */
+  [data-tool-kind] > :last-child,
+  [data-tool-kind] > :first-child {
+    color: var(--cc-kind);
+  }
+
+  [data-tool-failed] > * {
+    color: var(--destructive) !important;
+  }
+
+  /* Replies: headings, the words the bot stressed, numbers, code, links, lists and quotes */
+  :is([data-testid="message-bot-bubble"], [data-chat-sample="bot"]) {
+    :is(h1, h2, h3, h4) {
+      color: var(--cc-heading);
+    }
+
+    strong {
+      color: var(--cc-strong);
+    }
+
+    em {
+      color: var(--cc-em);
+    }
+
+    .rk-chat-number {
+      color: var(--cc-number);
+    }
+
+    :not(pre) > code {
+      color: var(--cc-code);
+    }
+
+    a {
+      color: var(--cc-link);
+    }
+
+    li::marker {
+      color: var(--cc-heading);
+    }
+
+    blockquote {
+      border-color: var(--cc-strong);
+      background: color-mix(in oklab, var(--cc-strong) 5%, transparent);
+    }
+  }
+
+  /* Errors stand out as a block, not only as red words. */
+  [data-testid="transcript"] [role="alert"] {
+    border-inline-start: 3px solid var(--destructive);
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--destructive) 6%, transparent);
+    padding: 6px 10px;
+  }
+}
+
+/* The palette chips in Settings: two of the palette's colours, or two neutral halves for Off. */
+.chat-swatch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 1.75rem;
+  height: 1rem;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.chat-swatch > span:first-child {
+  background: var(--cc-heading);
+}
+
+.chat-swatch > span:last-child {
+  background: var(--cc-strong);
+}
+
+.chat-swatch[data-chat-colors="off"] > span:first-child {
+  background: var(--muted-foreground);
+}
+
+.chat-swatch[data-chat-colors="off"] > span:last-child {
+  background: var(--faint-foreground);
+}
+
+/* The typeface picked in Settings. Its font files load only once chosen (chat-style-prefs.ts). */
+html[data-font="inter"] {
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+html[data-font="geist"] {
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+html[data-font="serif"] {
+  --font-sans: "Source Serif 4 Variable", ui-serif, Georgia, "Times New Roman", serif;
+}
+
+html[data-font="rounded"] {
+  --font-sans: "Nunito Variable", ui-rounded, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+html[data-font="mono"] {
+  --font-sans:
+    "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "DejaVu Sans Mono", monospace;
+}
+
+html[data-font] body {
+  font-family: var(--font-sans);
+}
+
+/* Larger text, chosen in Settings: the small and body sizes go up a step, headings stay. */
+html[data-text-size="large"] {
+  --text-caption: 12px;
+  --text-caption--line-height: 17px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+}

@@ -1,9 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  AccountChatPreferencesPatch,
   AccountSecurity,
   BotAvatarSet,
-  ChatPreferences,
-  ChatPreferencesPatch,
   SignInProvider,
 } from "@rakazo/contracts";
 import {
@@ -17,7 +16,6 @@ import {
 } from "@rakazo/core";
 import {
   Button,
-  buttonVariants,
   Field,
   FieldLabel,
   Input,
@@ -29,6 +27,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { AppUpdateSetting } from "./AppUpdateSetting";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { AccountPhoto } from "../../components/account/AccountPhoto";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
@@ -39,7 +38,9 @@ import {
   computersAreUnavailable,
 } from "../../components/computers/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
+import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
+import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
 import { authClient } from "../../lib/auth/auth";
@@ -47,13 +48,11 @@ import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { usePasskeysSupported } from "../../lib/auth/passkeys";
 import { toolActivityPreference } from "../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../lib/composer/composer-enter-to-send-pref";
-import { pixelFxPreference } from "../../lib/fx/pixel-fx-pref";
 import { getActiveUiLocale, setUiLocale } from "../../lib/locale/i18n";
 import { keepTimezone } from "../../lib/locale/kept-timezone";
 import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
-import { modelGlowPreference } from "../../lib/model-glow-pref";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
@@ -62,6 +61,19 @@ import {
   deviceChatPreferences,
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
+import type { ChatSoundKind } from "../../lib/preferences/chat-sound-mutes-pref";
+import {
+  CHAT_SOUND_KINDS,
+  mutedChatSoundsPreference,
+  setChatSoundMuted,
+} from "../../lib/preferences/chat-sound-mutes-pref";
+import type { ChatPalette } from "../../lib/preferences/chat-style-prefs";
+import {
+  appFontPreference,
+  chatPalettePreference,
+  textSizePreference,
+  typingEffectPreference,
+} from "../../lib/preferences/chat-style-prefs";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
@@ -69,6 +81,16 @@ import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query"
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
 import { reasoningPreference } from "../../lib/reasoning-preference";
+import { BotStyleGallery } from "../shell/bots/bot-style-picker";
+import { AppIconPicker } from "./AppIconPicker";
+import {
+  AppearancePicker,
+  AppFontPicker,
+  ChatPalettePicker,
+  TextSizePicker,
+} from "./appearance-pickers";
+import { ChatStylePreview } from "./ChatStylePreview";
+import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -143,18 +165,25 @@ export function GeneralSettingsPanels({
     getUiAppearancePreference(),
   );
   const sidebarDensity = botsSidebarDensityPreference.use();
+  const chatPalette = chatPalettePreference.use();
+  const typingEffect = typingEffectPreference.use();
+  const textSize = textSizePreference.use();
+  const appFont = appFontPreference.use();
+  const screenBackdrop = screenBackdropPreference.use();
+  // A colour hovered or focused in the picker, shown in the sample only until it is left or chosen.
+  const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const streamRepliesId = useId();
+  const screenBackdropId = useId();
   const showToolActivity = toolActivityPreference.use();
   const showToolActivityId = useId();
   const showReasoning = reasoningPreference.use();
-  const modelGlow = modelGlowPreference.use();
-  const pixelFx = pixelFxPreference.use();
   const showReasoningId = useId();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
+  const notificationSoundsId = useId();
   const composerModelId = useId();
   const loadRemoteImages = remoteImagesPreference.use();
   const loadRemoteImagesId = useId();
@@ -189,7 +218,7 @@ export function GeneralSettingsPanels({
   const { data: me, isLoading: loadingAccount } = useQuery(meRead);
   const chat = useChatPreferences(me?.chatPreferences);
   const chatSave = useSave({
-    save: async (chatPreferences: ChatPreferencesPatch, client) => {
+    save: async (chatPreferences: AccountChatPreferencesPatch, client) => {
       const saved = await client.preferences.update({ chatPreferences });
       queryClient.setQueryData(
         meRead.queryKey,
@@ -200,7 +229,7 @@ export function GeneralSettingsPanels({
   });
   const chatSaveDisabled = chatSave.pending || loadingAccount;
 
-  function changeChatPreference(key: keyof ChatPreferences, value: boolean) {
+  function changeChatPreference(key: keyof typeof deviceChatPreferences, value: boolean) {
     if (me?.chatPreferences) chatSave.run({ [key]: value });
     else deviceChatPreferences[key].set(value);
   }
@@ -238,6 +267,7 @@ export function GeneralSettingsPanels({
 
   return (
     <div className="space-y-8">
+      <AppUpdateSetting />
       <SettingsGroup title={<Trans>Account</Trans>} data-testid="account-card">
         <SettingsRow
           label="Photo"
@@ -337,20 +367,40 @@ export function GeneralSettingsPanels({
           }
         />
         <SettingsRow
+          label={<Trans>Font</Trans>}
+          control={
+            <AppFontPicker value={appFont} onChange={(next) => appFontPreference.set(next)} />
+          }
+        />
+        <SettingsRow
+          label={<Trans>Text size</Trans>}
+          control={
+            <TextSizePicker value={textSize} onChange={(next) => textSizePreference.set(next)} />
+          }
+        />
+        <SettingsRow
+          label={<Trans>Chat colors</Trans>}
+          control={
+            <ChatPalettePicker
+              value={chatPalette}
+              onChange={(next) => chatPalettePreference.set(next)}
+              onPreview={setPreviewPalette}
+            />
+          }
+        />
+        <ChatStylePreview palette={previewPalette ?? chatPalette} />
+        <SettingsRow
           label={
-            <Label htmlFor="pixel-fx-toggle" className="text-body font-normal text-foreground">
-              Pixel effects
+            <Label htmlFor={screenBackdropId} className="text-body font-normal text-foreground">
+              <Trans>Screen backdrop</Trans>
             </Label>
           }
           control={
             <Switch
-              id="pixel-fx-toggle"
-              data-testid="pixel-fx-toggle"
-              checked={pixelFx}
-              onCheckedChange={(checked) => {
-                pixelFxPreference.set(checked);
-                document.documentElement.dataset.pixelFx = checked ? "on" : "off";
-              }}
+              id={screenBackdropId}
+              data-testid="screen-backdrop-toggle"
+              checked={screenBackdrop}
+              onCheckedChange={(checked) => screenBackdropPreference.set(checked)}
             />
           }
         />
@@ -363,33 +413,16 @@ export function GeneralSettingsPanels({
             }
             control={
               <div className="space-y-1">
-                <ToggleGroup
-                  aria-labelledby={botStyleLabelId}
-                  data-testid="bot-style-select"
-                  value={botAvatarSet ? [botAvatarSet] : []}
-                  onValueChange={([next]) => {
-                    if (!next || next === botAvatarSet) return;
+                <BotStyleGallery
+                  labelledBy={botStyleLabelId}
+                  value={botAvatarSet ?? "organic"}
+                  onChange={(next) => {
                     setBotStyleError(null);
-                    onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
+                    onBotAvatarSetChange(next).catch(() =>
                       setBotStyleError(t`Couldn't update bot style`),
                     );
                   }}
-                  spacing={1}
-                  className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
-                >
-                  <ToggleGroupItem
-                    value="organic"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
-                    <Trans>Original</Trans>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="rakazo"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
-                    <Trans>Rakazo</Trans>
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                />
                 {botStyleError ? (
                   <p role="alert" className="text-body-sm text-destructive">
                     {botStyleError}
@@ -399,6 +432,7 @@ export function GeneralSettingsPanels({
             }
           />
         ) : null}
+        <AppIconPicker />
         <SettingsRow
           label={
             <span id={sidebarDensityLabelId}>
@@ -414,20 +448,13 @@ export function GeneralSettingsPanels({
                 if (next) botsSidebarDensityPreference.set(next as BotsSidebarDensity);
               }}
               spacing={1}
-              className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
+              variant="segmented"
+              className="grid min-w-0 grid-cols-2"
             >
-              <ToggleGroupItem
-                value="comfortable"
-                data-testid="bots-sidebar-density-comfortable"
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem value="comfortable" data-testid="bots-sidebar-density-comfortable">
                 <Trans>Comfortable</Trans>
               </ToggleGroupItem>
-              <ToggleGroupItem
-                value="compact"
-                data-testid="bots-sidebar-density-compact"
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem value="compact" data-testid="bots-sidebar-density-compact">
                 <Trans>Compact</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
@@ -566,16 +593,16 @@ export function GeneralSettingsPanels({
         />
         <SettingsRow
           label={
-            <Label htmlFor="model-glow-toggle" className="text-body font-normal text-foreground">
-              Model colour around the chat
+            <Label htmlFor="typing-effect-toggle" className="text-body font-normal text-foreground">
+              <Trans>Typing effect</Trans>
             </Label>
           }
           control={
             <Switch
-              id="model-glow-toggle"
-              data-testid="model-glow-toggle"
-              checked={modelGlow}
-              onCheckedChange={(checked) => modelGlowPreference.set(checked)}
+              id="typing-effect-toggle"
+              data-testid="typing-effect-toggle"
+              checked={typingEffect}
+              onCheckedChange={(checked) => typingEffectPreference.set(checked)}
             />
           }
         />
@@ -596,38 +623,37 @@ export function GeneralSettingsPanels({
         />
       </SettingsGroup>
 
+      {me?.chatPreferences?.notificationSounds !== undefined ? (
+        <SettingsGroup title={<Trans>Notifications</Trans>}>
+          <SettingsRow
+            label={
+              <Label
+                htmlFor={notificationSoundsId}
+                className="text-body font-normal text-foreground"
+              >
+                <Trans>Play sounds while bots work</Trans>
+              </Label>
+            }
+            control={
+              <Switch
+                id={notificationSoundsId}
+                checked={me.chatPreferences.notificationSounds}
+                disabled={chatSaveDisabled}
+                onCheckedChange={(notificationSounds) => chatSave.run({ notificationSounds })}
+              />
+            }
+          />
+          {me.chatPreferences.notificationSounds ? <ChatSoundKindRows /> : null}
+        </SettingsGroup>
+      ) : null}
+
       {chatSave.error ? (
         <p role="alert" className="text-body-sm text-destructive">{t`Could not save`}</p>
       ) : null}
 
       <TrustedLinkSitesSettings />
 
-      {!desktopBridge() ? (
-        <SettingsGroup title="Windows app" data-testid="windows-desktop-download">
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <img
-                src="/brand/bondbot-robot.png"
-                alt="BondBot"
-                className="size-10 shrink-0 rounded-lg border border-border object-cover [image-rendering:pixelated]"
-              />
-              <div className="min-w-0">
-                <div className="text-body font-medium text-foreground">BondBot for Windows</div>
-                <div className="text-body-sm text-muted-foreground">
-                  Portable desktop app with its own icon and window — drop it anywhere and run.
-                </div>
-              </div>
-            </div>
-            <a
-              href="/api/desktop/windows"
-              download="BondBot.exe"
-              className={`${buttonVariants({ variant: "secondary", size: "sm" })} shrink-0`}
-            >
-              Download BondBot.exe
-            </a>
-          </div>
-        </SettingsGroup>
-      ) : null}
+      {!desktopBridge() ? <DesktopDownloadSettings /> : null}
 
       {showPassword || canLinkSso || passkeysSupported || unlinkedProviders.length > 0 ? (
         <SettingsGroup title={<Trans>Security</Trans>}>
@@ -646,6 +672,8 @@ export function GeneralSettingsPanels({
           <PasskeySettings />
         </SettingsGroup>
       ) : null}
+
+      <ApiKeysSettings />
 
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
@@ -869,33 +897,6 @@ function SettingsPasswordInput({
   );
 }
 
-function AppearancePicker({
-  value,
-  onChange,
-}: {
-  value: AppearancePreference;
-  onChange: (next: AppearancePreference) => void;
-}) {
-  const { t } = useLingui();
-  const options: { value: AppearancePreference; label: string }[] = [
-    { value: "system", label: t`System` },
-    { value: "light", label: t`Light` },
-    { value: "dark", label: t`Dark` },
-    { value: "dark-blue", label: "Dark blue" },
-    { value: "dark-purple", label: "Dark purple" },
-  ];
-  return (
-    <OptionSelect
-      className="w-56 max-w-full"
-      data-testid="ui-appearance-select"
-      aria-label={t`Appearance`}
-      options={options}
-      value={value}
-      onValueChange={onChange}
-    />
-  );
-}
-
 function UiLocalePicker({
   value,
   onChange,
@@ -917,4 +918,35 @@ function UiLocalePicker({
       onValueChange={onChange}
     />
   );
+}
+
+const CHAT_SOUND_LABELS: Record<ChatSoundKind, string> = {
+  sent: "When you send a message",
+  thinking: "While a bot thinks or writes",
+  tools: "When a bot uses a tool",
+  alerts: "When a bot needs you or fails",
+};
+
+/** Each kind of sound on its own switch, for this device. */
+function ChatSoundKindRows() {
+  const muted = mutedChatSoundsPreference.use();
+  const id = useId();
+  return CHAT_SOUND_KINDS.map((kind) => (
+    <SettingsRow
+      key={kind}
+      label={
+        <Label htmlFor={`${id}-${kind}`} className="text-body font-normal text-muted-foreground">
+          {CHAT_SOUND_LABELS[kind]}
+        </Label>
+      }
+      control={
+        <Switch
+          id={`${id}-${kind}`}
+          data-testid={`chat-sound-${kind}`}
+          checked={!muted.includes(kind)}
+          onCheckedChange={(checked) => setChatSoundMuted(kind, !checked)}
+        />
+      }
+    />
+  ));
 }

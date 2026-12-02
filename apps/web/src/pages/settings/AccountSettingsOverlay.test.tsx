@@ -70,6 +70,10 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ToggleGroup: (await importOriginal<typeof UiWeb>()).ToggleGroup,
   ToggleGroupItem: (await importOriginal<typeof UiWeb>()).ToggleGroupItem,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
+  Dialog: (await importOriginal<typeof UiWeb>()).Dialog,
+  DialogContent: (await importOriginal<typeof UiWeb>()).DialogContent,
+  DialogHeader: (await importOriginal<typeof UiWeb>()).DialogHeader,
+  DialogTitle: (await importOriginal<typeof UiWeb>()).DialogTitle,
   cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
 }));
 
@@ -111,6 +115,9 @@ vi.mock("../../components/account/AccountAccess", () => ({
 
 vi.mock("../../components/settings/AccountDataSettings", () => ({
   AccountDataSettings: () => null,
+}));
+vi.mock("../../components/settings/ApiKeysSettings", () => ({
+  ApiKeysSettings: () => null,
 }));
 vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
   ApprovalRulesSettings: () => null,
@@ -601,7 +608,7 @@ it("closes the name editor before refresh finishes and ignores a refresh failure
   }
 });
 
-it("keeps bot style available without a saved value and saves an explicit Original choice", async () => {
+it("keeps bot style available without a saved value and saves any style", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const onChange = vi.fn(async () => {});
   const container = document.createElement("div");
@@ -611,14 +618,14 @@ it("keeps bot style available without a saved value and saves an explicit Origin
     await act(async () => {
       root.render(<GeneralSettingsPanels name="Tester" onBotAvatarSetChange={onChange} />);
     });
-    const picker = container.querySelector('[data-testid="bot-style-select"]');
-    expect(picker).not.toBeNull();
-    const original = Array.from(picker!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Original",
-    )!;
-    expect(original.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => original.click());
-    expect(onChange).toHaveBeenCalledWith("organic");
+    const picker = container.querySelector<HTMLElement>('[data-testid="bot-style-select"]');
+    expect(picker?.textContent).toContain("Original");
+    await act(async () => picker!.click());
+    const wraith = document.querySelector<HTMLElement>(
+      '[data-testid="bot-style-gallery"] button[aria-label="Wraith"]',
+    );
+    await act(async () => wraith!.click());
+    expect(onChange).toHaveBeenCalledWith("wraith");
   } finally {
     await act(async () => root.unmount());
     container.remove();

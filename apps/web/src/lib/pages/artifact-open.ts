@@ -19,7 +19,34 @@ export async function fetchArtifactBytes(
   return decodeArtifactBase64(artifact.contentBase64);
 }
 
+/** The Android app's file saver; a browser has none. */
+type NativeSaver = {
+  begin(name: string, mime: string): string;
+  chunk(id: string, base64: string): boolean;
+  end(id: string): boolean;
+};
+
+/** In the Android app a blob link cannot be saved, so the file is handed over in pieces. */
+function saveWithAndroidApp(name: string, mimeType: string, bytes: Uint8Array): boolean {
+  const native = (window as unknown as { BondBotNative?: NativeSaver }).BondBotNative;
+  if (!native) return false;
+  const id = native.begin(name, mimeType);
+  if (!id) return false;
+  // A multiple of 3 bytes, so each piece is a complete base64 block of its own.
+  const piece = 96 * 1024;
+  for (let at = 0; at < bytes.length; at += piece) {
+    const part = bytes.subarray(at, Math.min(at + piece, bytes.length));
+    let binary = "";
+    for (let index = 0; index < part.length; index += 8192) {
+      binary += String.fromCharCode(...part.subarray(index, index + 8192));
+    }
+    if (!native.chunk(id, btoa(binary))) return false;
+  }
+  return native.end(id);
+}
+
 export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uint8Array): void {
+  if (saveWithAndroidApp(name, mimeType, bytes)) return;
   const blob = new Blob([new Uint8Array(bytes)], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");

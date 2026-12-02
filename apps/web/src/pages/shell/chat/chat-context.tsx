@@ -6,11 +6,11 @@ import {
   isPeerReceiptBlocks,
   replyLabel,
 } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
+import { useNearViewport } from "../../../lib/use-near-viewport";
 
 function ReplyThumbnail({
   attachment,
@@ -21,28 +21,9 @@ function ReplyThumbnail({
   attachment: NonNullable<ReplyPreview["attachment"]>;
   target: ArtifactTarget;
 }) {
-  const [visible, setVisible] = useState(!lazy);
   const container = useRef<HTMLSpanElement>(null);
+  const visible = useNearViewport(container, lazy);
   const src = useArtifactImage(target, attachment.artifactId, visible);
-  useEffect(() => {
-    if (!lazy) return;
-    const element = container.current;
-    if (!element || typeof IntersectionObserver === "undefined") {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "320px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [lazy]);
   return (
     <span
       ref={container}
@@ -171,10 +152,7 @@ export function ReplyLine({
     return (
       <div
         data-testid="reply-parent-preview"
-        className={cn(
-          "mb-1 truncate text-label text-muted-foreground",
-          message.role === "user" && "text-end",
-        )}
+        className="mb-1 truncate text-label text-muted-foreground"
       >{t`Original message unavailable`}</div>
     );
   const attachment = message.replyPreview?.attachment;
@@ -187,7 +165,7 @@ export function ReplyLine({
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <div className={cn("flex", message.role === "user" && "justify-end")}>
+    <div className="flex">
       <button
         type="button"
         data-testid="reply-parent-preview"

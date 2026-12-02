@@ -1,6 +1,5 @@
 import { Duplex, PassThrough, Readable, Writable } from "node:stream";
-import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
-import { deferred } from "@rakazo/core/test-async";
+import { resolveSupervisorToken } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({ exec: vi.fn(), inspect: vi.fn(), stdin: [] as string[] }));
@@ -206,7 +205,10 @@ it.each([
 it("closes helper stdin when the request is cancelled", async () => {
   const stream = new PassThrough();
   const controller = new AbortController();
-  const ready = deferred();
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
   const defaultExec = mock.exec.getMockImplementation()!;
   mock.exec.mockImplementation(async (options: { Cmd: string[]; AttachStdin?: boolean }) => {
     if (!options.Cmd.includes("/usr/local/bin/rakazo-page-browser")) return defaultExec(options);
@@ -214,7 +216,7 @@ it("closes helper stdin when the request is cancelled", async () => {
     return {
       start: async (options: { stdin: boolean }) => {
         expect(options.stdin).toBe(true);
-        ready.resolve();
+        started();
         return stream;
       },
       inspect: async () => ({ ExitCode: 130 }),
@@ -231,7 +233,7 @@ it("closes helper stdin when the request is cancelled", async () => {
     },
     body: JSON.stringify({ command: "act", actions: [{ kind: "click", ref: "test-ref" }] }),
   });
-  await ready.promise;
+  await ready;
   controller.abort();
   expect(await (await response).json()).toMatchObject({ ok: false, uncertain: true });
   expect(stream.destroyed).toBe(true);

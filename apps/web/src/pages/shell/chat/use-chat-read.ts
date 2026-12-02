@@ -1,6 +1,7 @@
 import type { Bot, Group } from "@rakazo/contracts";
 import type { ReadBoundary } from "@rakazo/core";
 import { chatWoke, createChatQueues, settleReadBoundary } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../../lib/chat/auto-read";
@@ -18,6 +19,7 @@ export function useChatRead({
   activeGroup,
   setBots,
   setGroups,
+  hiddenBotId,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   active: Bot | undefined;
@@ -25,7 +27,11 @@ export function useChatRead({
   activeGroup: Group | undefined;
   setBots: Dispatch<SetStateAction<Bot[]>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
+  /** The routed bot when something covers its chat (Multiview without it): not read on its own. */
+  hiddenBotId?: string;
 }) {
+  const hiddenRef = useRef(hiddenBotId);
+  hiddenRef.current = hiddenBotId;
   const manuallyUnread = useRef(new Set<string>());
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
     null,
@@ -104,7 +110,7 @@ export function useChatRead({
   // otherwise the auto-read below would undo the action on the next window focus.
   const markBotReadIfVisible = useCallback(
     (id: string) => {
-      if (manuallyUnread.current.has(id)) return;
+      if (manuallyUnread.current.has(id) || hiddenRef.current === id) return;
       if (document.visibilityState === "visible" && document.hasFocus()) {
         const visit = readVisit.current.visit;
         void markBotRead(
@@ -167,12 +173,29 @@ export function useChatRead({
     [markGroupReadIfVisible],
   );
 
+  /** A chat seen outside the open one, such as a Multiview tile; a Mark as Unread hold stays. */
+  const markWatchedBotRead = useCallback(
+    (id: string) => {
+      if (manuallyUnread.current.has(id)) return;
+      if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+      bestEffort(
+        "chat.markWatchedRead",
+        markBotRead(id, () => !manuallyUnread.current.has(id)),
+      );
+    },
+    [markBotRead],
+  );
+
   useEffect(() => {
     if (!active) return;
     // Opening a bot clears the manual unread flag so it can auto-read again.
     manuallyUnread.current.delete(active.id);
     markBotReadIfVisible(active.id);
   }, [active?.id, markBotReadIfVisible]);
+  // Uncovering the chat (closing Multiview) shows it, so it reads then.
+  useEffect(() => {
+    if (active && hiddenBotId === undefined) markBotReadIfVisible(active.id);
+  }, [hiddenBotId]);
   const markVisibleBotRead = () => {
     if (active) markBotReadIfVisible(active.id);
   };
@@ -247,6 +270,7 @@ export function useChatRead({
     markBotRead,
     markBotUnread,
     markBotReadIfVisible,
+    markWatchedBotRead,
     markGroupReadOnReply,
     markGroupUnreadFrom,
     toggleGroupUnread,

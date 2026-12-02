@@ -1,4 +1,5 @@
-import { BotAvatarValueSchema, parseBotAvatarValue } from "@rakazo/contracts";
+import type { PixelBotAvatarSet } from "@rakazo/contracts";
+import { BotAvatarValueSchema, isPixelBotAvatarSet, parseBotAvatarValue } from "@rakazo/contracts";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import {
@@ -23,13 +24,18 @@ import {
   logoAvatarEyeInk,
 } from "./logo-avatar-art.js";
 import { logoAvatarTraits } from "./logo-avatar-traits.js";
+import type { PixelAvatarDesign } from "./pixel/pixel-avatar.js";
+import { pixelAvatarSvg } from "./pixel/pixel-avatar.js";
 
-/** A static notification portrait, with the same identity, saved photo and silhouette as chat. */
-export function notificationAvatarSource(bot: {
-  id: string;
-  color: string;
-  avatarSet?: string | null;
-}): string {
+/**
+ * A static notification portrait, with the same identity, saved photo and silhouette as chat.
+ * Pixel sets need their designs passed in (`@rakazo/core/pixel-avatars`); without them they
+ * fall back to the organic body.
+ */
+export function notificationAvatarSource(
+  bot: { id: string; color: string; avatarSet?: string | null },
+  pixelDesigns?: Readonly<Record<PixelBotAvatarSet, PixelAvatarDesign>>,
+): string {
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;
@@ -44,6 +50,8 @@ export function notificationAvatarSource(bot: {
   if (parsed?.kind === "shape") {
     viewBox = SHIPPED_BOT_AVATAR_VIEWBOX;
     body = `<path d="${shippedBotAvatarShapePath(parsed.shapeIndex)}" fill="${color}"/>${barEyes(SHIPPED_BOT_AVATAR_EYES, botEyeInk(color, lightTokens))}`;
+  } else if (isPixelBotAvatarSet(bot.avatarSet) && pixelDesigns) {
+    return `data:image/svg+xml,${encodeURIComponent(pixelAvatarSvg(pixelDesigns[bot.avatarSet], color))}`;
   } else if (bot.avatarSet === "rakazo") {
     const fill = logoAvatarTraits(bot.id, color).color;
     const { width, height, leftCx, rightCx, cy } = LOGO_AVATAR_EYES;

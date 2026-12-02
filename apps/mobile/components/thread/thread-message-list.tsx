@@ -4,13 +4,13 @@ import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";
 import type { ListRenderItem } from "react-native";
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
-import type { MobileMessage } from "../../lib/api/mobile-types";
-import { mobileTokens } from "../../lib/appearance/appearance";
-import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
-import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
-import type { useThreadPaging } from "../../lib/thread/thread-paging";
+import { mobileTokens } from "../../lib/appearance";
+import type { MobileMessage } from "../../lib/mobile-types";
+import type { ThreadColumnPadding } from "../../lib/thread-edges";
+import type { ThreadListScroll } from "../../lib/thread-list-scroll";
+import type { useThreadPaging } from "../../lib/thread-paging";
+import { ThreadScrollSurface } from "../thread-scroll-surface";
 import { JumpToLatestButton } from "./thread-list-controls";
-import { ThreadScrollSurface } from "./thread-scroll-surface";
 
 const styles = StyleSheet.create({
   // Full screen width. Column padding stays on the content so the indicator
@@ -148,10 +148,6 @@ export function ThreadMessageList({
               </View>
             }
             renderItem={renderItem}
-            // A screenful of the newest messages draws first and the rest follow in small
-            // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
-            initialNumToRender={6}
-            maxToRenderPerBatch={4}
           />
         </ThreadScrollSurface>
       )}

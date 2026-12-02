@@ -81,7 +81,10 @@ export function injectNovncStorageShim(
 ) {
   // The app shows the screen's state itself, and noVNC's status bar names the provider's host.
   // Its side panel only has controls to offer while the user has control.
-  const chrome = `<style>#noVNC_status{display:none!important}${
+  // Local addition: a see-through page when the app draws a backdrop behind the scaled screen.
+  const seeThrough =
+    ".rakazo-see-through,.rakazo-see-through body,.rakazo-see-through #screen,.rakazo-see-through #noVNC_container,.rakazo-see-through div:has(>canvas){background:transparent!important}";
+  const chrome = `<style>#noVNC_status{display:none!important}${seeThrough}${
     viewOnly ? "#noVNC_control_bar_anchor{display:none!important}" : ""
   }</style>`;
   const shim = `${chrome}<script>
@@ -114,17 +117,17 @@ export function injectNovncStorageShim(
       window.ReactNativeWebView?.postMessage(JSON.stringify({ rakazoScreen }));
     } catch {}
   };
-  // A reconnected screen takes the keyboard back when the app asks; nothing else is accepted.
+  // A reconnected screen takes the keyboard back when the app asks, and the page turns see-through
+  // when the app draws a backdrop; nothing else is accepted.
   window.addEventListener("message", (event) => {
     const data = event.data;
-    if (
-      event.source !== window.parent ||
-      !data ||
-      typeof data !== "object" ||
-      Object.keys(data).length !== 1 ||
-      data.rakazoScreenFocus !== true
-    )
+    if (event.source !== window.parent || !data || typeof data !== "object" || Object.keys(data).length !== 1)
       return;
+    if (typeof data.rakazoScreenBackdrop === "boolean") {
+      document.documentElement.classList.toggle("rakazo-see-through", data.rakazoScreenBackdrop);
+      return;
+    }
+    if (data.rakazoScreenFocus !== true) return;
     const canvas = canvasOf();
     try {
       canvas?.focus();
@@ -260,6 +263,8 @@ export function injectNovncStorageShim(
       dot.style.cssText = "width:6px;height:6px;border-radius:50%;background:#22c55e";
       el.append(dot, label);
       document.body.appendChild(el);
+      // The app's screen backdrop moves with the screen's frame rate.
+      let sentFps = -1;
       const paint = () => {
         if (document.hidden) return;
         const now = performance.now();
@@ -268,7 +273,13 @@ export function injectNovncStorageShim(
         const retrying = root.classList.contains("noVNC_reconnecting") || root.classList.contains("noVNC_connecting");
         let color = "#22c55e";
         let text;
-        if (current !== null && current.readyState === 1) text = "LIVE " + frames.length + " fps";
+        const live = current !== null && current.readyState === 1;
+        const fps = live ? frames.length : 0;
+        if (fps !== sentFps) {
+          sentFps = fps;
+          try { window.parent.postMessage({ rakazoScreenFps: fps }, "*"); } catch {}
+        }
+        if (live) text = "LIVE " + frames.length + " fps";
         else if (current === null || current.readyState === 0 || retrying) { color = "#f59e0b"; text = everOpen ? "RECONNECTING" : "CONNECTING"; }
         else { color = "#ef4444"; text = "OFFLINE"; }
         dot.style.background = color;

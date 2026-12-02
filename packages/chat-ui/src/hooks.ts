@@ -27,6 +27,41 @@ export function useNow(ms: number | null): number {
   return now;
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** How often typed text advances. Each step re-renders the message (its markdown included), so
+ * stepping at 30 a second, twice as far each time, looks the same at half the work of 60. */
+const TYPING_STEP_MS = 32;
+
+/**
+ * `text` typed out in a quick burst while `enabled`: each step reveals about a third of what is
+ * left, at least a few characters, so text that grows runs out smoothly and a long reply still
+ * lands in about half a second. Disabled, or with reduced motion, it is the whole text at once.
+ */
+export function useTypedText(text: string, enabled: boolean): string {
+  const animate = enabled && !prefersReducedMotion();
+  const [shown, setShown] = useState(() => (animate ? 0 : text.length));
+  const length = text.length;
+  const typing = animate && shown < length;
+  useEffect(() => {
+    if (!typing) return;
+    let last = Number.NEGATIVE_INFINITY;
+    let frame = requestAnimationFrame(function step(now) {
+      if (now - last >= TYPING_STEP_MS) {
+        last = now;
+        setShown((count) =>
+          Math.min(length, count + Math.max(8, Math.ceil((length - count) * 0.36))),
+        );
+      }
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [typing, length]);
+  return animate ? text.slice(0, shown) : text;
+}
+
 /** A list filtered by a search box's query, with the query state the box binds to. */
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");

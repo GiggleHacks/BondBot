@@ -1,51 +1,48 @@
-import type { DemoTextKey } from "./i18n/demo-text";
-
-/** `Text` is `DemoTextKey` for the English seed, so every seeded string must have a translation. */
-export type DemoCardLine<Text extends string = string> = {
-  k: Text;
-  v: Text;
+export type DemoCardLine = {
+  k: string;
+  v: string;
 };
 
-export type DemoMessage<Text extends string = string> =
-  | { type: "time"; text: Text }
-  | { type: "meta"; text: Text }
-  | { type: "user"; text: Text }
-  | { type: "bot"; text: Text }
+export type DemoMessage =
+  | { type: "time"; text: string }
+  | { type: "meta"; text: string }
+  | { type: "user"; text: string }
+  | { type: "bot"; text: string }
   | { type: "typing" }
-  | { type: "computer"; text: Text }
-  | { type: "card"; lines: DemoCardLine<Text>[] };
+  | { type: "computer"; text: string }
+  | { type: "card"; lines: DemoCardLine[] };
 
-export type DemoRoutine<Text extends string = string> = {
-  name: Text;
-  when: Text;
-  instruction?: Text;
+export type DemoRoutine = {
+  name: string;
+  when: string;
+  instruction?: string;
   active?: boolean;
-  runs?: DemoRoutineRun<Text>[];
+  runs?: DemoRoutineRun[];
 };
 
-export type DemoRoutineRun<Text extends string = string> = {
+export type DemoRoutineRun = {
   mark: string;
   color: string;
-  text: Text;
-  time: Text;
+  text: string;
+  time: string;
 };
 
-export type DemoScreen<Text extends string = string> = {
+export type DemoScreen = {
   host: string;
-  title: Text;
-  lines: Text[];
+  title: string;
+  lines: string[];
 };
 
-export type DemoBot<Text extends string = string> = {
+export type DemoBot = {
   id: string;
   name: string;
   color: string;
-  time: Text;
-  preview: Text;
-  routines: DemoRoutine<Text>[];
-  screen: DemoScreen<Text>;
-  thread: DemoMessage<Text>[];
-  reply: Text;
+  time: string;
+  preview: string;
+  routines: DemoRoutine[];
+  screen: DemoScreen;
+  thread: DemoMessage[];
+  reply: string;
 };
 
 export type RosterBot = {
@@ -55,7 +52,7 @@ export type RosterBot = {
   desc: string;
 };
 
-export const DEMO_BOTS: DemoBot<DemoTextKey>[] = [
+export const DEMO_BOTS: DemoBot[] = [
   {
     id: "chief",
     name: "Chief of Staff",

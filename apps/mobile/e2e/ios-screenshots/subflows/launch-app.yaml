@@ -4,13 +4,13 @@ appId: com.rakazo.app
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Account|Settings|Sign up for Rakazo|Sign in to Rakazo"
+    visible: "Account|Sign up for Rakazo|Sign in to Rakazo"
     timeout: 40000
 - runFlow:
     when:
-      visible: "Account|Settings"
+      visible: "Account"
     commands:
-      - tapOn: "Account|Settings"
+      - tapOn: "Account"
       - scrollUntilVisible:
           element: "Sign out"
           direction: DOWN

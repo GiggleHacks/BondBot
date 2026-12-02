@@ -3,8 +3,10 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, HeldCreditAmount } from "@rakazo/contracts";
 import {
+  ByokTierSchema,
   byokTierChangeOffered,
   byokYearlySwitchSavings,
+  COMPUTER_SIZE_SPECS,
   creditAmountChoices,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   HeldCreditAmountSchema,
@@ -12,87 +14,89 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
-import { writeSaved } from "@rakazo/core/query";
-import { formatBillingAmount, formatBillingDate, formatMonthlyPrice } from "@rakazo/i18n/billing";
-import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
-import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, Share, StyleSheet } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import { Alert, AppState, ScrollView, Share, StyleSheet } from "react-native";
+import { SettingsGroup, SettingsRow, useStackedSettings } from "../../components/settings-group";
+import { rpc, selectedSpaceId } from "../../lib/api";
 import {
-  SettingsGroup,
-  SettingsRow,
-  useStackedSettings,
-} from "../../components/settings/settings-group";
-import { selectedSpaceId } from "../../lib/api/api";
-import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
-import { rememberReferral } from "../../lib/billing/referral";
-import { dateLocaleForUi } from "../../lib/i18n/i18n";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { analyticsClient } from "../../lib/native/analytics-surface";
-import type { SaveSend } from "../../lib/query/query";
-import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
-import type { SettingsTarget } from "../../lib/query/settings-target";
-import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
+  currentPlan,
+  openBillingPage,
+  ownKeySubscriptionCents,
+  planEndsAt,
+} from "../../lib/billing";
+import { dateLocaleForUi } from "../../lib/i18n";
+import { rememberReferral } from "../../lib/referral";
+import { openFromSettingsSheet } from "../../lib/settings-sheet";
+import { useSideInsets } from "../../lib/side-insets";
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString(dateLocaleForUi(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
 
 export default function BillingScreen() {
   const sideInsets = useSideInsets();
   const stacked = useStackedSettings();
   const { t } = useLingui();
   const router = useRouter();
+  const [status, setStatus] = useState<BillingStatus | null>(null);
   const [amount, setAmount] = useState<HeldCreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
-  // This screen shows the Space it opened in; its reads and saves stay there.
-  const [space] = useState(() => selectedSpaceId() ?? undefined);
-  const target: SettingsTarget | undefined = space ? { scope: "space", spaceId: space } : undefined;
-  // What is offered here depends on the status as it is now, so each visit reads it afresh.
-  const statusRead = formRead(rpcQuery("billing/status", undefined, space));
-  const statusQuery = useScreenQuery(statusRead);
-  const status = (statusQuery.isFetchedAfterMount && statusQuery.data) || null;
-  const [showComputerUsage, setShowComputerUsage] = useState(false);
-  const usageRead = rpcQuery("billing/computerUsage", undefined, space);
-  const computerUsage = useScreenQuery(usageRead, {
-    enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
-  });
-  useEffect(() => {
-    if (!status) return;
-    rememberReferral(space ?? null, status.referral);
-    setAmount(
-      HeldCreditAmountSchema.catch(DEFAULT_MONTHLY_CREDIT_AMOUNT).parse(status.monthlyAmountCents),
-    );
-  }, [status, space]);
-  const { error: readError, errorUpdatedAt } = statusQuery;
-  // A read that fails after leaving the screen must not alert over the page now shown.
-  const focused = useRef(false);
-  focused.current = useIsFocused();
-  useEffect(() => {
-    if (readError && focused.current) Alert.alert(t`Could not load billing`);
-  }, [readError, errorUpdatedAt, t]);
-  type BillingChange = (send: SaveSend) => Promise<BillingStatus | undefined>;
-  const change = useSave({
-    target,
-    stale: [usageRead.queryKey],
-    save: async ({ work }: { work: BillingChange; failure?: string }, send) => {
-      const next = await work(send);
-      if (next) await writeSaved(queryClient, statusRead.queryKey, () => next);
+  const [pending, setPending] = useState(false);
+  // This screen shows the Space it opened in; every answer it gets, including a late one after a
+  // Space switch, is filed under that Space.
+  const [space] = useState(selectedSpaceId);
+  const show = useCallback(
+    (next: BillingStatus) => {
+      setStatus(next);
+      rememberReferral(space, next.referral);
+      setAmount(
+        HeldCreditAmountSchema.catch(DEFAULT_MONTHLY_CREDIT_AMOUNT).parse(next.monthlyAmountCents),
+      );
     },
-    onFailed: (error, { failure }) =>
+    [space],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const load = () => {
+        void rpc("billing/status")
+          .then((next) => {
+            if (active) show(next);
+          })
+          .catch(() => {
+            if (active) Alert.alert(t`Could not load billing`);
+          });
+      };
+      load();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") load();
+      });
+      return () => {
+        active = false;
+        subscription.remove();
+      };
+    }, [show, t]),
+  );
+  async function action(work: () => Promise<void>) {
+    if (pending) return;
+    setPending(true);
+    try {
+      await work();
+    } catch (error) {
       Alert.alert(
-        failure ??
-          ((error as { status?: number }).status === 402
-            ? t`Your card was not charged`
-            : t`Could not update billing`),
-      ),
-  });
-  const pending = change.pending;
-  const action = (work: BillingChange, failure?: string) => change.run({ work, failure });
+        (error as { status?: number }).status === 402
+          ? t`Your card was not charged`
+          : t`Could not update billing`,
+      );
+    } finally {
+      setPending(false);
+    }
+  }
   if (!status) return null;
-  const locale = dateLocaleForUi();
-  const usageDetails =
-    status.canManage && showComputerUsage ? computerUsageDetails(computerUsage, locale) : null;
-  const usd = (cents: number) => formatBillingAmount(cents, "usd", locale);
-  const monthly = (cents: number) => formatMonthlyPrice(cents, locale);
-  const formatDate = (iso: string) => formatBillingDate(iso, locale);
 
   const plan = currentPlan(status);
   const endsAt = planEndsAt(status);
@@ -109,20 +113,25 @@ export default function BillingScreen() {
   const annualCents = status.byokAnnualPriceCents;
   const tiers = status.byokTiers ?? [];
   type TierOffer = (typeof tiers)[number];
-  const currentTier = ownKeyCents ? subscribedTier(status) : undefined;
+  const currentTier = ownKeyCents
+    ? tiers.find((offer) => offer.tier === ByokTierSchema.catch("standard").parse(status.byokTier))
+    : undefined;
   const tierChange = byokTierChangeOffered(status);
   const interval = status.byokInterval ?? "month";
-  const tierCents = (offer: TierOffer) => tierPriceCents(offer, interval);
+  const tierCents = (offer: TierOffer) =>
+    interval === "year" ? offer.annualPriceCents : offer.monthlyPriceCents;
   /** "$49 / month", at the plan's interval. */
   const tierPrice = (cents: number) => {
-    const price = usd(cents);
+    const price = `$${cents / 100}`;
     return interval === "year" ? t`${price} / year` : t`${price} / month`;
   };
+  const tierComputer = (offer: TierOffer) =>
+    t`${ph({ vcpus: COMPUTER_SIZE_SPECS[offer.computerSize].vcpus })} vCPU, ${ph({ memoryGb: COMPUTER_SIZE_SPECS[offer.computerSize].memoryGb })} GB, ${ph({ hours: offer.computerHours })} computer hours a month`;
   const changeTier = (offer: TierOffer, cents: number) =>
     Alert.alert(
       t`Switch to ${ph({ name: offer.name })}?`,
       // What the tier gives, then how the change bills.
-      `${tierComputerDescription(offer)}\n\n${
+      `${tierComputer(offer)}\n\n${
         status.state === "trialing"
           ? t`Your plan becomes ${ph({ price: tierPrice(cents) })} when your trial ends.`
           : cents > (ownKeyCents ?? 0)
@@ -133,14 +142,17 @@ export default function BillingScreen() {
         { text: t`Cancel`, style: "cancel" },
         {
           text: t`Switch`,
-          onPress: () => action((send) => send("billing/changeTier", { tier: offer.tier })),
+          onPress: () =>
+            void action(async () => {
+              show(await rpc("billing/changeTier", { tier: offer.tier }));
+            }),
         },
       ],
     );
   const tierRow = currentTier ? (
     <SettingsRow
       title={currentTier.name}
-      detail={tierComputerDescription(currentTier)}
+      detail={tierComputer(currentTier)}
       chevron={tierChange ? "down" : undefined}
       disabled={pending}
     />
@@ -157,8 +169,8 @@ export default function BillingScreen() {
           detail={
             ownKeyCents
               ? status.byokInterval === "year"
-                ? t`${ph({ price: usd(ownKeyCents) })} / year`
-                : t`${ph({ price: usd(ownKeyCents) })} / month`
+                ? t`${ph({ price: `$${ownKeyCents / 100}` })} / year`
+                : t`${ph({ price: `$${ownKeyCents / 100}` })} / month`
               : undefined
           }
           value={
@@ -214,13 +226,16 @@ export default function BillingScreen() {
               Alert.alert(
                 t`Switch to yearly?`,
                 status.state === "trialing"
-                  ? t`Your plan becomes ${ph({ price: usd(annualCents) })} / year when your trial ends.`
-                  : t`Your card is charged ${ph({ price: usd(annualCents) })} today, less the unused part of this month.`,
+                  ? t`Your plan becomes ${ph({ price: `$${annualCents / 100}` })} / year when your trial ends.`
+                  : t`Your card is charged ${ph({ price: `$${annualCents / 100}` })} today, less the unused part of this month.`,
                 [
                   { text: t`Cancel`, style: "cancel" },
                   {
                     text: t`Switch`,
-                    onPress: () => action((send) => send("billing/switchToYearly", undefined)),
+                    onPress: () =>
+                      void action(async () => {
+                        show(await rpc("billing/switchToYearly"));
+                      }),
                   },
                 ],
               )
@@ -249,20 +264,6 @@ export default function BillingScreen() {
           {status.computerHoursResetAt ? (
             <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
           ) : null}
-          {status.canManage ? (
-            <SettingsRow
-              title={
-                status.standardComputerHours ? t`Standard hours by computer` : t`Hours by computer`
-              }
-              chevron={showComputerUsage ? "down" : "right"}
-              accessibilityState={{ expanded: showComputerUsage }}
-              onPress={() => setShowComputerUsage((open) => !open)}
-            />
-          ) : null}
-          {usageDetails?.rows.map((row) => (
-            <SettingsRow key={row.id} title={row.label} value={row.hours} />
-          ))}
-          {usageDetails?.message ? <SettingsRow title={usageDetails.message} /> : null}
           {endTrial ? (
             <SettingsRow
               title={t`Start plan now`}
@@ -271,13 +272,16 @@ export default function BillingScreen() {
                 Alert.alert(
                   t`Start your plan now?`,
                   ownKeyCents
-                    ? t`Your trial ends and your card is charged ${ph({ price: usd(ownKeyCents) })} today.`
+                    ? t`Your trial ends and your card is charged ${ph({ price: `$${ownKeyCents / 100}` })} today.`
                     : t`Your trial ends and your card is charged today.`,
                   [
                     { text: t`Cancel`, style: "cancel" },
                     {
                       text: t`Start plan`,
-                      onPress: () => action((send) => send("billing/endTrial", undefined)),
+                      onPress: () =>
+                        void action(async () => {
+                          show(await rpc("billing/endTrial"));
+                        }),
                     },
                   ],
                 )
@@ -289,9 +293,9 @@ export default function BillingScreen() {
               title={t`Renew plan`}
               disabled={pending}
               onPress={() =>
-                action(async (send) => {
-                  const result = await send("billing/portal", { client: "mobile" });
-                  return openBillingPage(result.url, send);
+                void action(async () => {
+                  const result = await rpc("billing/portal", { client: "mobile" });
+                  show(await openBillingPage(result.url));
                 })
               }
             />
@@ -323,17 +327,14 @@ export default function BillingScreen() {
         >
           <SettingsRow
             title={t`Available credits`}
-            value={new Intl.NumberFormat(locale, {
-              style: "currency",
-              currency: "USD",
-            }).format(status.balanceUsd ?? 0)}
+            value={`$${(status.balanceUsd ?? 0).toFixed(2)}`}
           />
           {status.canManage && recurring ? (
             <>
               <MenuView
                 actions={creditAmountChoices(amount).map((value) => ({
                   id: String(value),
-                  title: monthly(value),
+                  title: `$${value / 100} / month`,
                   state: amount === value ? ("on" as const) : ("off" as const),
                 }))}
                 onPressAction={({ nativeEvent }) =>
@@ -342,7 +343,7 @@ export default function BillingScreen() {
               >
                 <SettingsRow
                   title={t`Monthly credits`}
-                  value={monthly(amount)}
+                  value={`$${amount / 100} / month`}
                   chevron="down"
                   disabled={pending}
                 />
@@ -356,11 +357,11 @@ export default function BillingScreen() {
                   }
                   disabled={pending}
                   onPress={() =>
-                    action(async (send) => {
-                      await send("billing/setMonthlyCredits", {
+                    void action(async () => {
+                      await rpc("billing/setMonthlyCredits", {
                         amountCents: ModelCreditAmountSchema.parse(amount),
                       });
-                      return send("billing/refresh", undefined);
+                      show(await rpc("billing/refresh"));
                     })
                   }
                 />
@@ -371,16 +372,16 @@ export default function BillingScreen() {
             <MenuView
               actions={MODEL_CREDIT_AMOUNTS.map((value) => ({
                 id: String(value),
-                title: usd(value),
+                title: `$${value / 100}`,
               }))}
               onPressAction={({ nativeEvent }) =>
-                action(async (send) => {
-                  const result = await send("billing/purchaseCredits", {
+                void action(async () => {
+                  const result = await rpc("billing/purchaseCredits", {
                     amountCents: ModelCreditAmountSchema.parse(Number(nativeEvent.event)),
                     monthly: false,
                     client: "mobile",
                   });
-                  return openBillingPage(result.url, send);
+                  show(await openBillingPage(result.url));
                 })
               }
             >
@@ -396,13 +397,9 @@ export default function BillingScreen() {
               title={t`Use Rakazo credits`}
               disabled={pending || !status.creditPurchasesEnabled}
               onPress={() =>
-                action(async (send) => {
-                  await send("billing/selectFunding", {
-                    funding: "credits",
-                    ...analyticsClient(),
-                  });
+                void action(async () => {
+                  await rpc("billing/selectFunding", { funding: "credits" });
                   router.replace("/models");
-                  return undefined;
                 })
               }
             />
@@ -416,9 +413,9 @@ export default function BillingScreen() {
             chevron="right"
             disabled={pending}
             onPress={() =>
-              action(async (send) => {
-                const result = await send("billing/portal", { client: "mobile" });
-                return openBillingPage(result.url, send);
+              void action(async () => {
+                const result = await rpc("billing/portal", { client: "mobile" });
+                show(await openBillingPage(result.url));
               })
             }
           />

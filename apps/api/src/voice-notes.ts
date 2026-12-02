@@ -34,11 +34,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import * as z from "zod";
-import { deleteArtifactFamily, storeOwnedArtifact } from "./content/artifacts.js";
-import { readBoundedBody, readBoundedBytes } from "./http/http-body.js";
-import type { ThreadTarget } from "./threads/thread-target.js";
-import { resolveThreadTarget, sendThreadMessage } from "./threads/thread-target.js";
-import { loadVoiceCredential, voiceContext, voiceProviderFor } from "./calls/voice.js";
+import { deleteArtifactFamily, storeOwnedArtifact } from "./artifacts.js";
+import { readBoundedBody, readBoundedBytes } from "./http-body.js";
+import type { ThreadTarget } from "./thread-target.js";
+import { resolveThreadTarget, sendThreadMessage } from "./thread-target.js";
+import { loadVoiceCredential, voiceContext, voiceProviderFor } from "./voice.js";
 import {
   AudioConversionError,
   cutPiece,
@@ -300,7 +300,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
   ): Promise<string> {
     const audio = new Uint8Array(await readFile(file));
     // A slow self-hosted server is still progressing; allow several times real time.
-    const seconds = Math.max(30, Math.ceil(audio.byteLength / 3_000));
+    const seconds = Math.max(30, audio.byteLength / 3_000);
     let lastError: unknown = new Error(
       "Voice transcription is unavailable. Check the local speech server.",
     );

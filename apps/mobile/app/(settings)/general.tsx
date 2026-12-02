@@ -1,46 +1,28 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ChatPreferencesPatch } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
-import { normalizeAppearancePreference } from "@rakazo/ui-tokens";
 import * as Notifications from "expo-notifications";
-import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
+import { NativeSegmentedControl } from "../../components/native-segmented-control";
 import {
   SettingsGroup,
   SettingsLabel,
   SettingsRow,
   SettingsSwitch,
   useStackedSettings,
-} from "../../components/settings/settings-group";
-import { MenuPicker } from "../../components/ui/menu-picker";
-import { currentApiBase, selectedSpaceId } from "../../lib/api/api";
-import type { MobileMe } from "../../lib/api/mobile-types";
-import { useLiveStream } from "../../lib/api/roster-signals";
-import { loadSessionToken } from "../../lib/api/session";
-import { errorText } from "../../lib/api/user-error";
-import {
-  getCachedAppearancePreference,
-  setAppearancePreference,
-  subscribeAppearance,
-} from "../../lib/appearance/appearance";
-import {
-  getCachedComposerModelPicker,
-  setComposerModelPicker,
-  subscribeComposerModelPicker,
-} from "../../lib/composer/composer-model-picker-preference";
-import { useUiLocale } from "../../lib/i18n/i18n";
-import { useSideInsets } from "../../lib/layout/side-insets";
+} from "../../components/settings-group";
+import { currentApiBase, selectedSpaceId } from "../../lib/api";
+import { getCachedAppearancePreference, setAppearancePreference } from "../../lib/appearance";
 import {
   getHapticsEnabled,
   loadHapticsPreference,
   setHapticsEnabled,
   subscribeHaptics,
-} from "../../lib/native/haptics";
-import { useThemedStyles } from "../../lib/native/native";
-import type { LiveNotificationSettings } from "../../lib/notifications/live-notifications";
+} from "../../lib/haptics";
+import { useUiLocale } from "../../lib/i18n";
+import type { LiveNotificationSettings } from "../../lib/live-notifications";
 import {
   canPostPromotedNotifications,
   DEFAULT_LIVE_NOTIFICATION_SETTINGS,
@@ -49,23 +31,28 @@ import {
   openLiveNotificationSettings,
   openPromotedNotificationSettings,
   setLiveNotificationSettings,
-} from "../../lib/notifications/live-notifications";
-import { registerPushToken } from "../../lib/notifications/push";
+} from "../../lib/live-notifications";
+import type { MobileMe } from "../../lib/mobile-types";
+import { useThemedStyles } from "../../lib/native";
+import { registerPushToken } from "../../lib/push";
+import { accountRpcQuery, queryClient, useSave } from "../../lib/query";
+import { createQueuedSave } from "../../lib/queued-save";
 import {
   getCachedRemoteImagesEnabled,
   setRemoteImagesPreference,
   subscribeRemoteImages,
-} from "../../lib/preferences/remote-images-preference";
+} from "../../lib/remote-images-preference";
 import {
   getCachedResponseStreamingEnabled,
   setResponseStreamingPreference,
   subscribeResponseStreaming,
-} from "../../lib/preferences/response-streaming";
-import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
-import { createQueuedSave } from "../../lib/query/queued-save";
-import { useScreenQuery } from "../../lib/query/screen-query";
-import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
+} from "../../lib/response-streaming";
+import { useScreenQuery } from "../../lib/screen-query";
+import { loadSessionToken } from "../../lib/session";
+import { createSettingsPageStyles } from "../../lib/settings-page-styles";
+import { ACCOUNT_SETTINGS } from "../../lib/settings-target";
+import { useSideInsets } from "../../lib/side-insets";
+import { errorText } from "../../lib/user-error";
 
 let hapticsSaveVersion = 0;
 
@@ -78,8 +65,7 @@ export default function General() {
   const stacked = useStackedSettings();
   // Read on every visit, so a failed read retries when the page is shown again.
   const meRead = accountRpcQuery("me");
-  const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
-  useLiveStream(useIsFocused());
+  const me = useScreenQuery(meRead).data;
   const botStyle = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (botAvatarSet: NonNullable<MobileMe["botAvatarSet"]>, send) => {
@@ -89,24 +75,8 @@ export default function General() {
     stale: [meRead.queryKey],
     onFailed: () => Alert.alert(t`Couldn't update bot style`),
   });
-  const chatSave = useSave({
-    target: ACCOUNT_SETTINGS,
-    save: async (chatPreferences: ChatPreferencesPatch, send) => {
-      queryClient.setQueryData(
-        meRead.queryKey,
-        await send("preferences/update", { chatPreferences }),
-      );
-    },
-    stale: [meRead.queryKey],
-    onFailed: () => Alert.alert(t`Could not save`),
-  });
-  const appearance = useSyncExternalStore(
-    subscribeAppearance,
-    getCachedAppearancePreference,
-    getCachedAppearancePreference,
-  );
-  const chatSaveDisabled = loadingAccount || chatSave.pending;
-  const deviceStreamReplies = useSyncExternalStore(
+  const appearance = getCachedAppearancePreference();
+  const streamReplies = useSyncExternalStore(
     subscribeResponseStreaming,
     getCachedResponseStreamingEnabled,
     () => false,
@@ -114,11 +84,6 @@ export default function General() {
   const loadRemoteImages = useSyncExternalStore(
     subscribeRemoteImages,
     getCachedRemoteImagesEnabled,
-    () => false,
-  );
-  const deviceModelPicker = useSyncExternalStore(
-    subscribeComposerModelPicker,
-    getCachedComposerModelPicker,
     () => false,
   );
   const hapticsEnabled = useSyncExternalStore(
@@ -231,20 +196,19 @@ export default function General() {
         contentContainerStyle={[styles.content, stacked && styles.compactContent]}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <SettingsGroup>
-          <MenuPicker
-            label={t`Appearance`}
-            choices={[
-              { key: "system", label: t`System` },
-              { key: "light", label: t`Light` },
-              { key: "dark", label: t`Dark` },
-              { key: "dark-blue", label: "Dark blue" },
-              { key: "dark-purple", label: "Dark purple" },
+        <View accessibilityLabel={t`Appearance`} style={styles.section}>
+          <SettingsLabel>{t`Appearance`}</SettingsLabel>
+          <NativeSegmentedControl
+            accessibilityLabel={t`Appearance`}
+            onChange={(value) => void setAppearancePreference(value)}
+            options={[
+              { value: "system", label: t`System` },
+              { value: "light", label: t`Light` },
+              { value: "dark", label: t`Dark` },
             ]}
-            onChange={(value) => void setAppearancePreference(normalizeAppearancePreference(value))}
             value={appearance}
           />
-        </SettingsGroup>
+        </View>
 
         {me ? (
           <View accessibilityLabel={t`Bot style`} style={styles.section}>
@@ -336,21 +300,8 @@ export default function General() {
         <SettingsGroup>
           <SettingsSwitch
             label={t`Stream replies`}
-            value={me?.chatPreferences?.streamReplies ?? deviceStreamReplies}
-            disabled={chatSaveDisabled}
-            onChange={(checked) => {
-              if (me?.chatPreferences) chatSave.run({ streamReplies: checked });
-              else void setResponseStreamingPreference(checked ? "on" : "off");
-            }}
-          />
-          <SettingsSwitch
-            label={t`Model picker in chat`}
-            value={me?.chatPreferences?.composerModelPicker ?? deviceModelPicker}
-            disabled={chatSaveDisabled}
-            onChange={(checked) => {
-              if (me?.chatPreferences) chatSave.run({ composerModelPicker: checked });
-              else void setComposerModelPicker(checked);
-            }}
+            value={streamReplies}
+            onChange={(checked) => void setResponseStreamingPreference(checked ? "on" : "off")}
           />
           <SettingsSwitch
             label={t`Load web images automatically`}

@@ -622,7 +622,6 @@ describe("web external link confirmation", () => {
     await act(async () => {
       buttonNamed(document, "Always open example.test")?.click();
     });
-    // A failed save still opens the link.
     expect(open).toHaveBeenCalledWith(
       "https://docs.example.test/a",
       "_blank",
@@ -747,6 +746,34 @@ describe("web markdown code copy", () => {
     expect(html).toContain('aria-label="Copiar código"');
     expect(html).toContain('aria-label="Copiar filas"');
     expect(html).toContain("1 a 10 de 12 filas");
+  });
+});
+
+describe("web markdown line breaks", () => {
+  it("keeps a single newline inside a paragraph as a line break", () => {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(
+      <ChatMarkdown>{"Which one?\n\nA. First\nB. Second"}</ChatMarkdown>,
+    );
+    const options = holder.querySelectorAll("p")[1];
+    expect(options?.querySelectorAll("br")).toHaveLength(1);
+    expect(options?.textContent).toBe("A. First\nB. Second");
+  });
+});
+
+describe("web markdown numbers", () => {
+  it("marks numbers in prose, not in names, code or links", () => {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(
+      <ChatMarkdown>
+        {
+          "Took 3.5s for 1,200 rows (40%) with gpt-4 and v2, `port 8080`, [step 9](https://example.test/9)"
+        }
+      </ChatMarkdown>,
+    );
+    const marked = [...holder.querySelectorAll(".rk-chat-number")].map((node) => node.textContent);
+    expect(marked).toEqual(["3.5", "1,200", "40%"]);
+    expect(holder.textContent).toContain("Took 3.5s for 1,200 rows (40%) with gpt-4 and v2");
   });
 });
 

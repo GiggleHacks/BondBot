@@ -56,6 +56,22 @@ export const threadsRpc = {
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
+    /**
+     * Several bot chats over one connection, since a browser on plain HTTP has only a few to give.
+     * A frame without a bot is a heartbeat; a bot without an event cannot be followed.
+     */
+    subscribeMany: oc
+      .input(
+        z.object({
+          bots: z
+            .array(z.object({ botId: Id, cursor: z.number().int().min(-1) }))
+            .min(1)
+            .max(8),
+        }),
+      )
+      .output(
+        eventIterator(z.object({ botId: Id.optional(), event: ProductEventSchema.optional() })),
+      ),
     send: oc.input(threadSendInput).output(threadSendOutput),
     /**
      * A send that also test-runs the mentioned routines: the message and every run commit
@@ -93,6 +109,10 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
     stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    /** Runs a failed reply again from the message that started it. */
+    retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
+    /** Stop on every chat of the Space that has a run going. */
+    stopAll: oc.output(z.object({ ok: z.literal(true) })),
     // Its own route, so a server without it refuses rather than stopping the whole chat.
     stopHelper: oc
       .input(threadTarget.safeExtend({ messageId: Id }))

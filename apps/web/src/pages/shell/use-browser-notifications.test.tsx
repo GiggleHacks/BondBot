@@ -10,6 +10,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RpcClient } from "../../lib/query/rpc";
+import { chatSounds } from "../../lib/sounds/chat-sounds";
 import { useBrowserNotifications } from "./use-browser-notifications";
 
 type Frame = { type: "alert" | "roster" | "heartbeat"; alert?: ChatAlert };
@@ -82,7 +83,9 @@ const bots = [{ id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot];
 const groups: Array<{ id: string; snoozedUntil?: string | null }> = [{ id: "group-g" }];
 const roster = { changed: vi.fn() };
 
-function Harness({ botId, groupId }: { botId?: string; groupId?: string }) {
+type HarnessProps = { botId?: string; groupId?: string; notificationSounds?: boolean };
+
+function Harness({ botId, groupId, notificationSounds }: HarnessProps) {
   hook = useBrowserNotifications(
     noBots,
     { current: bots },
@@ -91,6 +94,7 @@ function Harness({ botId, groupId }: { botId?: string; groupId?: string }) {
       activeBotId: { current: botId },
       activeGroupId: { current: groupId },
       openChat,
+      notificationSounds,
       meId: "user-1",
       groupsRef: { current: groups },
       roster,
@@ -116,7 +120,7 @@ async function flush() {
   });
 }
 
-async function open(chat: { botId?: string; groupId?: string }) {
+async function open(chat: HarnessProps) {
   act(() => root.render(<Harness {...chat} />));
   await flush();
 }
@@ -168,6 +172,34 @@ afterEach(() => {
 });
 
 describe("useBrowserNotifications chat alerts", () => {
+  it("keeps desktop alerts silent by default", async () => {
+    vi.stubGlobal("rakazoDesktop", {});
+    await open({ botId: "bot-a" });
+    await send({ kind: "help" });
+    expect(FakeNotification.shown[0]?.options.silent).toBe(true);
+  });
+
+  it("plays the app's own sound for attention alerts once sounds are turned on", async () => {
+    const play = vi.spyOn(chatSounds, "play").mockImplementation(() => undefined);
+    await open({ botId: "bot-a" });
+    await open({ botId: "bot-a", notificationSounds: true });
+    await send({ kind: "completion" });
+    await send({ kind: "takeover" });
+    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([true, true]);
+    expect(play.mock.calls).toEqual([["attention", "thread-b"]]);
+    expect(streams).toHaveLength(1);
+  });
+
+  it("still alerts a backgrounded desktop's open chat when sounds are on", async () => {
+    const play = vi.spyOn(chatSounds, "play").mockImplementation(() => undefined);
+    vi.stubGlobal("rakazoDesktop", {});
+    visible = false;
+    await open({ botId: "bot-b", notificationSounds: true });
+    await send({ kind: "failure" });
+    expect(FakeNotification.shown[0]?.options).toMatchObject({ silent: true, tag: "thread-b" });
+    expect(play).toHaveBeenCalledWith("error", "thread-b");
+  });
+
   it("alerts for every kind in another chat while the app is focused", async () => {
     await open({ botId: "bot-a" });
     await send({});

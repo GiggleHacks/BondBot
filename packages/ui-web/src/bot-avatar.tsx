@@ -1,5 +1,5 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, BOT_COLORS, isPixelBotAvatarSet } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -27,6 +27,7 @@ import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { PixelAvatar } from "./pixel-avatar.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -145,6 +146,21 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
+  if (parsed.shapeIndex === undefined && isPixelBotAvatarSet(avatarSet)) {
+    const props = {
+      set: avatarSet,
+      color: colorDef.hex,
+      identity: effectiveId,
+      size,
+      className,
+    };
+    // Another bot brings new CSS loops; a fresh avatar joins them to the shared clock.
+    return activity === undefined ? (
+      <LivePixelAvatar key={effectiveId} {...props} status={status} />
+    ) : (
+      <PixelAvatar key={effectiveId} {...props} activity={activity} />
+    );
+  }
   if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
@@ -193,6 +209,15 @@ function LiveLogoAvatar({
 }: ComponentProps<typeof LogoAvatar> & { status?: string }) {
   const activity = useBotAvatarActivity(props.identity ?? "", status);
   return <LogoAvatar {...props} activity={activity} />;
+}
+
+/** Only live pixel consumers subscribe to public activity updates. */
+function LivePixelAvatar({
+  status,
+  ...props
+}: ComponentProps<typeof PixelAvatar> & { status?: string }) {
+  const activity = useBotAvatarActivity(props.identity ?? "", status);
+  return <PixelAvatar {...props} activity={activity} />;
 }
 
 function OrganicAvatar({
@@ -392,7 +417,7 @@ export function BotShapePreview({
       aria-label={label ?? key}
       aria-pressed={selected ?? false}
       className={cn(
-        "relative flex size-11 items-center justify-center rounded-xl transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
+        "relative flex size-11 items-center justify-center rounded-xl transition-[transform,background-color] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
         selected
           ? "ring-2 ring-primary ring-offset-2 ring-offset-popover bg-white/10"
           : "hover:bg-white/5",

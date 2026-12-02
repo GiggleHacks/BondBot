@@ -15,8 +15,11 @@ function isRtl() {
 }
 
 /** The phone sidebar drawer, opened by its button or a swipe in from the leading edge. */
-export function useMobileSidebar() {
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+export function useMobileSidebar(closeOverlay?: () => void) {
+  // On a phone the app opens on the chat list; the back arrow in a chat returns to it.
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(
+    () => typeof window !== "undefined" && !isDesktop(),
+  );
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
     if (!mobileSidebarOpen && restoreFocus.current) {
@@ -32,6 +35,46 @@ export function useMobileSidebar() {
     }
   }, [mobileSidebarOpen]);
   const swipeRef = useRef<{ startX: number; startY: number } | null>(null);
+
+  // The Android app sends its back gesture here. Close the top layer first (an open window the app
+  // tracks in history, a Settings overlay, a dialog, a menu, a panel); in a chat go back to the
+  // chat list; on the list itself say no, so the app steps back to the home screen.
+  const closeOverlayRef = useRef(closeOverlay);
+  closeOverlayRef.current = closeOverlay;
+  useEffect(() => {
+    const w = window as unknown as { bondbotBack?: () => boolean };
+    w.bondbotBack = () => {
+      if (isDesktop()) return false;
+      const depth = (window.history.state as { rkDepth?: unknown } | null)?.rkDepth;
+      if (typeof depth === "number" && depth > 0) {
+        window.history.back();
+        return true;
+      }
+      if (closeOverlayRef.current) {
+        closeOverlayRef.current();
+        return true;
+      }
+      const layer = document.querySelector(
+        '[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [aria-modal="true"], [data-radix-popper-content-wrapper], aside[data-panel]:not([data-panel="closed"])',
+      );
+      if (layer) {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+        // Escape also closes the list; a dialog opened from the list should leave the list open.
+        if (mobileSidebarOpen) setTimeout(() => setMobileSidebarOpen(true), 0);
+        return true;
+      }
+      if (!mobileSidebarOpen) {
+        setMobileSidebarOpen(true);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete w.bondbotBack;
+    };
+  }, [mobileSidebarOpen]);
 
   const [desktop] = useState(() => window.matchMedia("(min-width: 768px)"));
   const closeMobileSidebar = () => {

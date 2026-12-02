@@ -65,7 +65,6 @@
       "change-password",
       "models",
       "integrations",
-      "mcp-server",
       "voice",
       "ai-data-sharing",
       "labs",
@@ -82,13 +81,13 @@
     "id": "models",
     "title": "Models",
     "flow": "flows/models.yaml",
-    "screens": ["models", "model-picker", "model-connection"]
+    "screens": ["models", "model-picker", "model-settings", "model-connection"]
   },
   {
     "id": "bots",
     "title": "Bots",
     "flow": "flows/bots.yaml",
-    "screens": ["bot-profile", "routines", "bot-model", "chat-model", "peer-chat", "routine"]
+    "screens": ["bot-profile", "routines", "bot-model", "peer-chat", "routine"]
   },
   {
     "id": "files",
@@ -118,7 +117,6 @@
       "approval-rule-add",
       "vault",
       "archived-bots",
-      "spaces",
       "space",
       "space-members"
     ]
@@ -151,19 +149,12 @@
     "id": "pages",
     "title": "Pages",
     "flow": "flows/pages.yaml",
-    "screens": ["page", "page-share", "page-review", "pages", "shared-pages"]
+    "screens": ["page", "page-share", "pages"]
   },
   {
     "id": "organizations",
     "title": "Organizations",
     "flow": "flows/organizations.yaml",
-    "screens": [
-      "account",
-      "new-organization",
-      "paywall",
-      "index",
-      "organization",
-      "organization-members"
-    ]
+    "screens": ["account", "new-organization", "paywall", "index", "organization"]
   }
 ]

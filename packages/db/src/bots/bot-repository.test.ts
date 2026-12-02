@@ -489,7 +489,9 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         parentBotId: null,
         thread: {
           id: "thread-2",
-          reads: [{ unread: true, snoozedUntil: new Date("2026-08-21T09:00:00.000Z") }],
+          reads: [
+            { unread: true, lastReadSeq: 2, snoozedUntil: new Date("2026-08-21T09:00:00.000Z") },
+          ],
           runs: [{ id: "run-failed", status: "failed" }],
         },
         runs: [{ status: "running", threadId: "group-thread" }],
@@ -497,6 +499,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
     ]);
     const repos = createRepos({
       bot: { findMany },
+      message: { groupBy: vi.fn(async () => [{ threadId: "thread-2", _count: { _all: 2 } }]) },
       $queryRaw: vi
         .fn()
         .mockResolvedValueOnce([{ id: "run-failed", threadId: "thread-2", status: "failed" }])
@@ -529,6 +532,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         pinned: true,
         sectionId: null,
         unread: true,
+        unreadCount: 2,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
         parentBotId: null,
         modelProvider: null,
@@ -551,8 +555,38 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
     expect(query.where).toEqual(expect.objectContaining({ spaceId: { in: ["ws-2"] } }));
     expect(query.select).not.toHaveProperty("description");
     expect(query.select).not.toHaveProperty("instructions");
-    expect(query.select).not.toHaveProperty("computer");
+    expect(query.select.computer).toEqual({
+      select: { state: true, kind: true, maintenanceId: true },
+    });
   });
+
+  it.each([
+    ["suspended", "remote", null, true],
+    ["stopped", "remote", null, true],
+    ["running", "remote", null, false],
+    ["stopped", "own-machine", null, false],
+    ["stopped", "remote", "update-1", false],
+  ])(
+    "marks a %s %s computer (maintenance %s) asleep: %s",
+    async (state, kind, maintenanceId, asleep) => {
+      const findMany = vi.fn(async () => [
+        {
+          id: "bot-2",
+          updatedAt: new Date(),
+          thread: { id: "thread-2", reads: [], runs: [] },
+          runs: [],
+          computer: { state, kind, maintenanceId },
+        },
+      ]);
+      const repos = createRepos(
+        { bot: { findMany }, $queryRaw: vi.fn().mockResolvedValue([]) } as unknown as PrismaClient,
+        { computerCanSleep: (candidate) => candidate === "remote" },
+      );
+
+      const [bot] = await repos.listSpaceBotsForSpaces(["ws-2"], "user-1");
+      expect(bot?.computerAsleep).toBe(asleep);
+    },
+  );
 });
 
 describe("createRepos.reorderBots", () => {

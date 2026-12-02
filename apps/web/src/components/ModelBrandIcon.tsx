@@ -1,10 +1,13 @@
 // Local addition (David, 2026-11-20): shows which model vendor a bot is using in the sidebar roster.
 // Icons are the MIT-licensed @lobehub/icons-static-svg marks, served from /model-icons/.
 
+import { MODEL_BRAND_COLORS } from "../lib/model-label";
+
 type Brand = { label: string; file: string; mono: boolean; color?: string };
 
 const BRANDS: Record<string, Brand> = {
   xai: { label: "xAI Grok", file: "xai.svg", mono: true },
+  // biome-ignore lint/plugin: the vendor's own brand colour.
   anthropic: { label: "Anthropic Claude", file: "anthropic.svg", mono: true, color: "#D97757" },
   deepseek: { label: "DeepSeek", file: "deepseek-color.svg", mono: false },
   openai: { label: "OpenAI", file: "openai.svg", mono: true },
@@ -15,6 +18,15 @@ const BRANDS: Record<string, Brand> = {
   moonshot: { label: "Moonshot Kimi", file: "moonshot.svg", mono: true },
   zhipu: { label: "Zhipu GLM", file: "zhipu-color.svg", mono: false },
 };
+
+/** The model maker's colour, or null when it has none. */
+export function modelBrandColor(
+  modelProvider: string | null | undefined,
+  modelId: string | null | undefined,
+): string | null {
+  const key = modelBrandKey(modelProvider, modelId);
+  return key ? (MODEL_BRAND_COLORS[key] ?? null) : null;
+}
 
 /** The vendor behind a model. The model id wins: an openai-compatible endpoint can serve any vendor. */
 export function modelBrandKey(
@@ -59,7 +71,7 @@ export function ModelBrandIcon({
   const brand = BRANDS[key];
   if (!brand) return null;
   const url = `/model-icons/${brand.file}`;
-  const title = modelId ? `${brand.label} · ${modelId}` : brand.label;
+  const title = modelId ? `${brand.label}\n${modelId}` : brand.label;
   if (brand.mono) {
     return (
       <span

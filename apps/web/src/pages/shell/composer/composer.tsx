@@ -47,13 +47,11 @@ import {
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
-import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { voiceNotes, voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
-import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
@@ -66,6 +64,7 @@ import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
+import { useVoiceNoteShortcut } from "./use-voice-note-shortcut";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
@@ -88,6 +87,7 @@ const ComposerBody = memo(function Composer({
   runErrorId,
   onRunErrorPresented,
   onDismissError,
+  onRetryRun,
   sending,
   fileInputRef,
   onAttachmentPick,
@@ -125,6 +125,8 @@ const ComposerBody = memo(function Composer({
   runErrorId: string | null;
   onRunErrorPresented: (runId: string) => void;
   onDismissError: () => void;
+  /** Present while the failed reply on screen can run again. */
+  onRetryRun?: () => void;
   sending: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | readonly File[] | null) => boolean;
@@ -351,56 +353,10 @@ const ComposerBody = memo(function Composer({
     composerFieldRef,
     expanded,
   } = useComposerLayout(draft, selectedSkill !== null);
-  // Cmd/Ctrl+D records a voice note like the mic button: tap to record hands-free (press
-  // again to send), or hold to talk and release to send. Escape discards. The field hides
-  // while recording, so the keys are heard window-wide.
-  const dictateKey = useRef({ talk, available: false, downAt: 0 });
-  dictateKey.current = {
+  useVoiceNoteShortcut({
     talk,
     available: !disabled && !onCall && voiceNotesSupported() && draft.trim().length === 0,
-    downAt: dictateKey.current.downAt,
-  };
-  useEventListener(window, "keydown", (event) => {
-    const { talk, available } = dictateKey.current;
-    if (talk.recording && event.key === "Escape" && !hasOpenDialog(document)) {
-      event.preventDefault();
-      talk.cancel();
-      return;
-    }
-    if (event.repeat || event.altKey || event.shiftKey || event.key?.toLowerCase() !== "d") return;
-    if (!primaryModifier(event, isApplePlatform())) return;
-    if (talk.recording) {
-      // Pressed while typing elsewhere, it belongs to that field rather than this recording.
-      if (!talk.recording.locked) return;
-      if (isEditableTarget(event.target) || hasOpenDialog(document)) return;
-      event.preventDefault();
-      talk.submit();
-    } else if (
-      available &&
-      (document.activeElement === textareaRef.current ||
-        (!isEditableTarget(event.target) && !hasOpenDialog(document)))
-    ) {
-      event.preventDefault();
-      dictateKey.current.downAt = Date.now();
-      talk.startHeld();
-    }
-  });
-  const releaseTalkKey = () => {
-    const { talk, downAt } = dictateKey.current;
-    if (!downAt || !talk.recording || talk.recording.locked) return;
-    dictateKey.current.downAt = 0;
-    talk.release(Date.now() - downAt);
-  };
-  useEventListener(window, "keyup", (event) => {
-    const key = event.key?.toLowerCase();
-    if (key !== "d" && key !== "control" && key !== "meta") return;
-    releaseTalkKey();
-  });
-  // The keyup never arrives when the window loses focus or the page hides while the key is
-  // held (alt-tab, a call, the screen locking): let go as if it had.
-  useEventListener(window, "blur", releaseTalkKey);
-  useEventListener(document, "visibilitychange", () => {
-    if (document.visibilityState === "hidden") releaseTalkKey();
+    textareaRef,
   });
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -437,10 +393,10 @@ const ComposerBody = memo(function Composer({
   // "reply" text, while an explicit cancel must keep "Reply cancelled".
   const replyAnnouncementKind = useRef<"reply" | "cancelled" | null>(null);
   const prevReplyTarget = useRef<ThreadMessage | null>(null);
-  const [fieldset, setFieldset] = useState<HTMLFieldSetElement | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { fileDragActive, fileDropOverlay } = useComposerFileDrop({
     docked,
-    composer: fieldset,
+    composer: box,
     disabled,
     onDropFiles: pickAttachments,
   });
@@ -663,10 +619,14 @@ const ComposerBody = memo(function Composer({
   }, [replyTarget, replyName, t]);
 
   return (
-    <fieldset
-      ref={setFieldset}
+    // Not a fieldset: inside one, Chromium stops drawing the bar's width-queried contents when the
+    // large-paste row appears above it.
+    // biome-ignore lint/a11y/useSemanticElements: see above
+    <div
+      role="group"
+      ref={setBox}
       aria-label={t`Message composer`}
-      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`relative z-30 min-w-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -683,6 +643,7 @@ const ComposerBody = memo(function Composer({
         onOpenConnections={onOpenConnections}
         onOpenBilling={onOpenBilling}
         onDismissError={onDismissError}
+        onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
       {replyTarget ? (
@@ -757,7 +718,7 @@ const ComposerBody = memo(function Composer({
         ref={composerBarRef}
         data-testid="composer-bar"
         data-expanded={expanded}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input ${
+        className={`@container/composer grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
@@ -970,7 +931,7 @@ const ComposerBody = memo(function Composer({
           onStop={() => void onStop()}
         />
       </div>
-    </fieldset>
+    </div>
   );
 });
 

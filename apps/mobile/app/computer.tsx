@@ -1,6 +1,5 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { ComputerMode, ComputerReleaseReason } from "@rakazo/contracts";
 import { isComputerAllowanceUsed } from "@rakazo/contracts";
 import type { ScreenPageState } from "@rakazo/core";
@@ -13,8 +12,6 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@rakazo/core";
-import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
-import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,41 +33,43 @@ import {
   SafeAreaView,
 } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
-import { ComputerKeyboardBar } from "../components/computers/computer-keyboard-bar";
-import { ComputerModePicker } from "../components/computers/computer-mode-picker";
-import { GlassIconButton } from "../components/native/glass-icon-button";
-import { NativeActionButton } from "../components/native/native-action-button";
-import { currentApiBase, rpc } from "../lib/api/api";
-import { errorText } from "../lib/api/user-error";
-import { stacksAtTextScale } from "../lib/appearance/text-scale";
+import { ComputerKeyboardBar } from "../components/computer-keyboard-bar";
+import { ComputerModePicker } from "../components/computer-mode-picker";
+import { GlassIconButton } from "../components/glass-icon-button";
+import { NativeActionButton } from "../components/native-action-button";
+import { currentApiBase, rpc } from "../lib/api";
+import { useAppForeground } from "../lib/app-foreground";
 import {
   COMPUTER_LIFECYCLE_TIMEOUT_MS,
+  computerLabel,
   controlLabel,
   embeddableScreenUrl,
   fromScreenPage,
   isProxiedScreenPage,
   nextLoadedScreenUrl,
+  previewPlaceholder,
   retainScreenSource,
   screenPageState,
   screenPageStatus,
   screenStreamKey,
-} from "../lib/computers/computer";
-import type { ComputerKeyboardCommand } from "../lib/computers/computer-keyboard";
+} from "../lib/computer";
+import type { ComputerKeyboardCommand } from "../lib/computer-keyboard";
 import {
   computerKeyboardReadyProbe,
   computerKeyboardScript,
   createComputerKeyboardBridge,
   isComputerKeyboardReadyMessage,
   NATIVE_COMPUTER_KEYBOARD_BOOT,
-} from "../lib/computers/computer-keyboard";
-import { useComputerBoot } from "../lib/computers/use-computer-boot";
-import { tabletopLayout } from "../lib/layout/fold-layout";
-import { useFoldRegions } from "../lib/layout/fold-regions";
-import { useSideInsets } from "../lib/layout/side-insets";
-import { useMobileTokens } from "../lib/native/native";
-import { iosAtLeast } from "../lib/native/native-controls";
-import { useScreenHeader } from "../lib/navigation/screen-header";
-import { useAppForeground } from "../lib/platform/app-foreground";
+} from "../lib/computer-keyboard";
+import { tabletopLayout } from "../lib/fold-layout";
+import { useFoldRegions } from "../lib/fold-regions";
+import { useMobileTokens } from "../lib/native";
+import { iosAtLeast } from "../lib/native-controls";
+import { useScreenHeader } from "../lib/screen-header";
+import { useSideInsets } from "../lib/side-insets";
+import { stacksAtTextScale } from "../lib/text-scale";
+import { useComputerBoot } from "../lib/use-computer-boot";
+import { errorText } from "../lib/user-error";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -437,10 +436,10 @@ export default function Computer() {
     />
   ) : null;
   const placeholder =
-    (computer?.state === "running" || !screenOriginError ? screenError : null) ??
+    screenError ??
     (unreachableScreen
       ? t`Could not load the desktop. This device cannot reach the screen URL.`
-      : computerPreviewPlaceholder(computer?.state, booting, "takeControl"));
+      : previewPlaceholder(computer?.state, booting, name, computer?.mode));
   // Booting shows in the preview; the header and Back stay, and leaving lets the boot finish.
   const bootPending = booting || computer?.state === "booting";
   // Retrying cannot help once the hours are spent; only a plan change can.
@@ -833,16 +832,13 @@ function ScreenWebView({
   reportCallback.current = onScreenState;
   useEffect(() => {
     reportStarted.current = false;
-  }, [loadedSource, nativeKeyboard]);
-  // Only proxy pages report their state; one that never starts shows as failed.
-  const pageLoad = useMemo(() => ({}), [loadedSource, nativeKeyboard]);
-  useTimeout(
-    () => {
+    // Only proxy pages report their state; one that never starts shows as failed.
+    if (!isProxiedScreenPage(loadedSource)) return;
+    const timer = setTimeout(() => {
       if (!reportStarted.current) reportCallback.current?.("failed");
-    },
-    isProxiedScreenPage(loadedSource) ? 15_000 : null,
-    pageLoad,
-  );
+    }, 15_000);
+    return () => clearTimeout(timer);
+  }, [loadedSource, nativeKeyboard]);
   return (
     <WebView
       ref={webViewRef}
