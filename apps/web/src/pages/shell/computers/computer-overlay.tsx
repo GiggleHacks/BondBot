@@ -4,7 +4,7 @@ import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@r
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
@@ -34,6 +34,7 @@ type ComputerOverlayProps = {
   composerRunning: boolean;
   sending: boolean;
   booting: boolean;
+  takingControl?: boolean;
   sendError: string | null;
   embeddedScreenUrl: string | null;
   /** Bot that owns `embeddedScreenUrl`; mismatches stay hidden across bot switches. */
@@ -63,6 +64,7 @@ export function ComputerOverlay({
   composerRunning,
   sending,
   booting,
+  takingControl = false,
   sendError,
   embeddedScreenUrl,
   screenBotId,
@@ -132,6 +134,18 @@ export function ComputerOverlay({
                 {computerLabel(computer?.mode, bot.name)}
               </span>
             )}
+            {!recordingSkill && hasControl && computer?.state === "running" ? (
+              <span
+                data-testid="computer-overlay-control-status"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-caption font-semibold text-emerald-400 ring-1 ring-emerald-400/40"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]"
+                />
+                You&apos;re in control
+              </span>
+            ) : null}
             {!recordingSkill && hasControl && computer?.shared ? (
               <span
                 data-testid="computer-shared-browser"
@@ -167,10 +181,17 @@ export function ComputerOverlay({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={booting}
+                disabled={booting || takingControl}
                 onClick={() => void onTakeControl()}
               >
-                <Trans>Take control</Trans>
+                {takingControl ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                    Taking control…
+                  </>
+                ) : (
+                  <Trans>Take control</Trans>
+                )}
               </Button>
             ) : null}
             {!recordingSkill ? (
@@ -220,13 +241,41 @@ export function ComputerOverlay({
                   ref={frame.held ? undefined : screenFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
-                  className={`h-full w-full border-0 bg-transparent [color-scheme:normal] ${frame.held ? "absolute inset-0" : "relative"}`}
+                  className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
                   allow="clipboard-read; clipboard-write; fullscreen"
                   style={{
                     pointerEvents: frame.held || recordingSkill || !hasControl ? "none" : "auto",
                   }}
                 />
               ))}
+              {!recordingSkill && hasControl ? (
+                <>
+                  <div
+                    aria-hidden="true"
+                    data-testid="computer-overlay-control-ring"
+                    className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-emerald-400/80"
+                  />
+                  <div
+                    aria-hidden="true"
+                    data-testid="computer-overlay-control-badge"
+                    className="pointer-events-none absolute bottom-3 start-3 z-10 inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-emerald-400/50"
+                  >
+                    <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" />
+                    You&apos;re in control
+                  </div>
+                </>
+              ) : takingControl ? (
+                <div
+                  aria-live="polite"
+                  data-testid="computer-overlay-taking-control"
+                  className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
+                >
+                  <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-white/20">
+                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                    Taking control…
+                  </span>
+                </div>
+              ) : null}
               {bot ? (
                 <TeachCaptureOverlay
                   botId={bot.id}

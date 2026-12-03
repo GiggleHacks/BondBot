@@ -36,6 +36,8 @@ type ComputerPanelProps = {
   onWake: () => void;
   /** Opens the full window. */
   onOpen: () => void;
+  /** Opens the full window and immediately requests control. */
+  onTakeControl?: () => void;
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
@@ -111,6 +113,7 @@ function ComputerPreview({
   onOpenComputerSettings,
   onWake,
   onOpen,
+  onTakeControl,
 }: Omit<ComputerPanelProps, "cleaningUpDisk" | "onCleanUpDisk" | "onDismissDiskWarning">) {
   // A clickable preview invites a boot that costs money, so an idle computer only wakes from its button.
   const idle =
@@ -150,6 +153,15 @@ function ComputerPreview({
     );
   }
   const canOpen = !computerScreenError && !showingRecoveryHint;
+  const canControlOnClick = Boolean(
+    onTakeControl &&
+      !computerOpen &&
+      !shownAbove &&
+      !runsOnUserMachine(computer) &&
+      computer?.state === "running" &&
+      embeddedScreenUrl &&
+      !computerScreenError,
+  );
   return (
     <div>
       <div
@@ -157,7 +169,7 @@ function ComputerPreview({
         data-state={
           computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
         }
-        className={`relative rounded-xl bg-muted/50 ${
+        className={`group relative rounded-xl bg-muted/50 ${
           showingRecoveryHint ? "" : "aspect-[16/10] overflow-hidden"
         }`}
       >
@@ -182,7 +194,7 @@ function ComputerPreview({
               ref={frame.held ? undefined : screenFrameRef}
               src={frame.url}
               sandbox={screenIframeSandbox(frame.url)}
-              className={`h-full w-full border-0 bg-black${frame.held ? " absolute inset-0" : ""}`}
+              className={`h-full w-full border-0 bg-black ${frame.held ? "absolute inset-0 z-[2]" : "relative z-[1]"}`}
               allow="clipboard-read; clipboard-write"
               style={{ pointerEvents: "none" }}
             />
@@ -202,12 +214,25 @@ function ComputerPreview({
               ))}
           </div>
         )}
+        {canControlOnClick ? (
+          <button
+            type="button"
+            data-testid="computer-preview-control"
+            aria-label="Take control of computer"
+            onClick={onTakeControl}
+            className="group/preview absolute inset-0 z-[5] flex cursor-pointer items-end justify-center p-2.5 outline-none transition-all hover:bg-black/15 hover:ring-2 hover:ring-inset hover:ring-emerald-400/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <span className="pointer-events-none rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm ring-1 ring-emerald-400/50 transition-opacity group-hover/preview:opacity-100 group-focus-visible/preview:opacity-100">
+              Click to take control
+            </span>
+          </button>
+        ) : null}
         {canOpen ? (
           <Button
             variant="floating"
             size="icon-sm"
             data-testid="computer-preview-open"
-            className="absolute end-2 top-2"
+            className="absolute end-2 top-2 z-10"
             aria-label="Full screen"
             title="Full screen"
             onClick={onOpen}

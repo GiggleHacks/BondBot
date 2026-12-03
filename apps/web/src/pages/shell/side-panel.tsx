@@ -90,7 +90,7 @@ export function ShellSidePanel({
       onEscape={panel === "settings" && !computerOpen ? () => setPanel(null) : undefined}
     >
       {open ? (
-        <div className="rk-scroll h-full w-full overflow-y-auto px-5 pt-3.5 pb-[17px]">
+        <div className="rk-scroll min-h-0 flex-1 w-full overflow-y-auto overscroll-contain px-5 pt-3.5 pb-[17px]">
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&

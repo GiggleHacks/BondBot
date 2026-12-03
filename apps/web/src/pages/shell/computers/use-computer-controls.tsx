@@ -149,6 +149,9 @@ export function useComputerControls({
   }, [computerBot?.id, screenUrl]);
   const computerBootEpoch = useRef(0);
   const controlRequests = useRef(new Set<string>());
+  const [takingControlBotIds, setTakingControlBotIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   async function bootComputer({
     botId: targetBotId,
@@ -160,7 +163,15 @@ export function useComputerControls({
     force?: boolean;
   }) {
     if (takeControl && controlRequests.current.has(targetBotId)) return;
-    if (takeControl) controlRequests.current.add(targetBotId);
+    if (takeControl) {
+      controlRequests.current.add(targetBotId);
+      setTakingControlBotIds((prev) => {
+        if (prev.has(targetBotId)) return prev;
+        const next = new Set(prev);
+        next.add(targetBotId);
+        return next;
+      });
+    }
     setScreenUrlLoadedBotId(null);
     screenAwaitsRetry.current = false;
     const epoch = ++computerBootEpoch.current;
@@ -210,7 +221,15 @@ export function useComputerControls({
       setComputerErrorFromScreen(false);
       throw error;
     } finally {
-      if (takeControl) controlRequests.current.delete(targetBotId);
+      if (takeControl) {
+        controlRequests.current.delete(targetBotId);
+        setTakingControlBotIds((prev) => {
+          if (!prev.has(targetBotId)) return prev;
+          const next = new Set(prev);
+          next.delete(targetBotId);
+          return next;
+        });
+      }
       if (stillThisBoot()) setBootingBotId(null);
     }
   }
@@ -696,10 +715,12 @@ export function useComputerControls({
     !computerPreviewScreen &&
     !computerScreenError &&
     showComputerRecoveryHint;
+  const takingControl = Boolean(computerBot?.id && takingControlBotIds.has(computerBot.id));
   /** The screen as both the bot panel and the full-screen computer show it. */
   const screenProps = {
     computer,
     booting,
+    takingControl,
     embeddedScreenUrl,
     screenFrameKey: state.screenFrameKey,
     heldScreen: state.heldScreen,
@@ -719,6 +740,7 @@ export function useComputerControls({
       onRecoveryDismissed: releaseComputerRecovery,
       onWake: () => void refreshDockedComputer(),
       onOpen: () => void openComputer(),
+      onTakeControl: () => void openComputer(bot.id, true),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),
@@ -740,6 +762,7 @@ export function useComputerControls({
     showingRecoveryHint,
     embeddedScreenUrl,
     hasControl,
+    takingControl,
     computerScreenError,
     computerBooting,
     screenProps,

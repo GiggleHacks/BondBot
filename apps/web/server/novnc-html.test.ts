@@ -67,8 +67,12 @@ describe("noVNC storage shim gate", () => {
     const control = injectNovncStorageShim("<head>");
     expect(view).toContain("#noVNC_status{display:none!important}");
     expect(view).toContain("#noVNC_control_bar_anchor{display:none!important}");
+    expect(view).not.toContain("rk-click-ring");
     expect(control).toContain("#noVNC_status{display:none!important}");
     expect(control).not.toContain("noVNC_control_bar_anchor");
+    expect(control).toContain("data:image/svg+xml");
+    expect(control).toContain("rk-click-ring");
+    expect(control).toContain("IN CONTROL");
   });
 
   function runShim() {

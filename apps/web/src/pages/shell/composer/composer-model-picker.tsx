@@ -6,6 +6,7 @@ import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { shortModelLabel } from "../../../lib/model-label";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ChatModelPicker } from "../chat/chat-model-picker";
@@ -129,6 +130,10 @@ export function ComposerModelPicker({
           return true;
         }
       : null;
+  const compactLabel =
+    selectedName && !/\s/.test(selectedName) && /[/-]/.test(selectedName) && selectedName.length > 14
+      ? shortModelLabel(selectedName)
+      : selectedName;
   const apple = isApplePlatform();
   const modelKeys = chordKeys({ apple }, "M", true);
   const thinkingKeys = chordKeys({ apple }, "E", true);
@@ -138,7 +143,7 @@ export function ComposerModelPicker({
       choices={choices}
       value={shownKey}
       // The button names the model alone; the list keeps each row's full name.
-      selectedLabel={selectedName}
+      selectedLabel={compactLabel}
       mark={selectedMark}
       detail={shownThinking}
       disabled={busy}

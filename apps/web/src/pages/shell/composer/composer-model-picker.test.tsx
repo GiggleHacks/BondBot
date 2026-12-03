@@ -351,4 +351,37 @@ describe("ComposerModelPicker", () => {
     act(() => connect.click());
     expect(onConnect).toHaveBeenCalledOnce();
   });
+
+  it("shortens long raw model ids in the compact composer button", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      { provider: "openai-compatible", label: "Custom" },
+    ] as never);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "openai-compatible",
+        id: "deepseek-v4-1-flash-1017-uncensored",
+        label: "deepseek-v4-1-flash-1017-uncensored",
+        thinkingLevels: ["high"],
+      },
+    ] as never);
+    vi.mocked(rpc.me).mockResolvedValueOnce({
+      defaultProvider: "openai-compatible",
+      defaultModel: "deepseek-v4-1-flash-1017-uncensored",
+    } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker bot={bot} onSaved={vi.fn()} onConnect={vi.fn()} />
+        </QueryClientProvider>,
+      ),
+    );
+    const trigger = await vi.waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
+      if (!button) throw new Error("not rendered yet");
+      return button;
+    });
+    expect(trigger.textContent).toContain("DeepSeek 4.1 Unc.");
+    expect(trigger.textContent).not.toContain("1017");
+  });
 });

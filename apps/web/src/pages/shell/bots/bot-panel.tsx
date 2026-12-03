@@ -562,14 +562,14 @@ export function BotSettings({
         </div>
         <div
           data-testid="bot-profile-header"
-          className="flex flex-col items-center pb-5 text-center"
+          className="flex flex-col items-center pb-4 text-center"
         >
-          <div className="flex justify-center pb-4">
+          <div className="flex justify-center pb-2.5">
             <AvatarStudioPopover
               value={color}
               identity={bot.id}
               status={bot.status}
-              size={76}
+              size={56}
               avatarSet={avatarSet}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);

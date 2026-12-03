@@ -313,6 +313,23 @@ export function DockedScreen({
     if (zoom.current.s < 1.02) applyZoom(1, 0, 0);
     beginGesture();
   };
+  const onZoomWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    if (!showing) return;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const tap = local(event.clientX, event.clientY);
+      const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
+      const next = Math.min(MAX_ZOOM, Math.max(1, zoom.current.s * factor));
+      const px = (tap.x - zoom.current.x) / zoom.current.s;
+      const py = (tap.y - zoom.current.y) / zoom.current.s;
+      applyZoom(next, tap.x - px * next, tap.y - py * next);
+      return;
+    }
+    if (zoom.current.s > 1.01) {
+      event.preventDefault();
+      applyZoom(zoom.current.s, zoom.current.x - event.deltaX, zoom.current.y - event.deltaY);
+    }
+  };
   // A new bot, full screen or not, entering control mode, or a screen that went away starts at 1x again.
   useEffect(() => {
     pointers.current.clear();
@@ -338,6 +355,7 @@ export function DockedScreen({
         onPointerMove={onZoomMove}
         onPointerUp={onZoomUp}
         onPointerCancel={onZoomUp}
+        onWheel={onZoomWheel}
         className={
           full
             ? "fixed inset-0 z-[70] bg-black"
@@ -368,9 +386,9 @@ export function DockedScreen({
                   ref={frame.held ? undefined : screenFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
-                  className={`h-full w-full border-0 bg-transparent [color-scheme:normal]${frame.held ? " absolute inset-0" : ""}`}
+                  className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
                   allow="clipboard-read; clipboard-write"
-                  style={{ pointerEvents: controlling ? "auto" : "none" }}
+                  style={{ pointerEvents: frame.held || !controlling ? "none" : "auto" }}
                 />
               ),
             )}

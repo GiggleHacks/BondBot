@@ -233,3 +233,36 @@ it("never shows another bot's computer status or screen iframe across a bot swit
     "Connecting to the screen…",
   );
 });
+
+it("lets a running preview take control on click while keeping full screen on its corner button", async () => {
+  const onOpen = vi.fn();
+  const onTakeControl = vi.fn();
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={computer("running")}
+        computerOpen={false}
+        embeddedScreenUrl="https://screen.example.test/"
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={onOpen}
+        onTakeControl={onTakeControl}
+      />,
+    );
+  });
+  const controlBtn = container.querySelector<HTMLButtonElement>(
+    '[data-testid="computer-preview-control"]',
+  );
+  expect(controlBtn?.textContent).toContain("Click to take control");
+  await act(async () => controlBtn?.click());
+  expect(onTakeControl).toHaveBeenCalledOnce();
+  expect(onOpen).not.toHaveBeenCalled();
+});
