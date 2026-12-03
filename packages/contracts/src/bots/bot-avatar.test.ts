@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   AgentImportCreateInput,
+  BOT_AVATAR_FAMILIES,
+  BOT_AVATAR_SET_LIST,
   BOT_AVATAR_VALUE_MAX_LENGTH,
   BotAvatarValueSchema,
   CreateBotInput,
   DEFAULT_NEW_BOT_AVATAR_SET,
   ExportManifestSchema,
+  isAnimatedBotAvatarSet,
   isBotAvatarValue,
+  isOperatorBotAvatarSet,
+  isPixelBotAvatarSet,
+  OPERATOR_BOT_AVATAR_SETS,
   parseBotAvatarValue,
   resolveBotAvatarSet,
   UpdateBotInput,
@@ -56,6 +62,34 @@ describe("bot avatar values", () => {
 });
 
 describe("per-bot avatar sets", () => {
+  it("offers the four Operators in their own animated family", () => {
+    expect(
+      BOT_AVATAR_SET_LIST.filter((set) => set.family === "operators").map((set) => set.name),
+    ).toEqual(["Null", "Grin", "Dead Air", "Mute"]);
+    expect(BOT_AVATAR_FAMILIES).toEqual(["classic", "aliens", "ghosts", "operators"]);
+    for (const avatarSet of OPERATOR_BOT_AVATAR_SETS) {
+      expect(resolveBotAvatarSet(avatarSet)).toBe(avatarSet);
+      expect(UpdateBotInput.parse({ botId: "bot-1", avatarSet }).avatarSet).toBe(avatarSet);
+      expect(isOperatorBotAvatarSet(avatarSet)).toBe(true);
+      expect(isAnimatedBotAvatarSet(avatarSet)).toBe(true);
+      expect(isPixelBotAvatarSet(avatarSet)).toBe(false);
+    }
+  });
+
+  it.each([
+    ["warden", "mute"],
+    ["reaper", "nullface"],
+    ["hex", "grin"],
+    ["mandible", "grin"],
+    ["prism", "deadair"],
+    ["oracle", "nullface"],
+    ["cortex", "mute"],
+    ["orrery", "deadair"],
+  ])("moves a bot saved with the retired %s set to %s", (retired, replacement) => {
+    expect(resolveBotAvatarSet(retired)).toBe(replacement);
+    expect(UpdateBotInput.safeParse({ botId: "bot-1", avatarSet: retired }).success).toBe(false);
+  });
+
   it("keeps missing or unknown legacy metadata on the original renderer", () => {
     expect(resolveBotAvatarSet()).toBe("organic");
     expect(resolveBotAvatarSet(null)).toBe("organic");

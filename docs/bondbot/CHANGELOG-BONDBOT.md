@@ -5,6 +5,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## Unreleased
 
+- New avatar family, Operators: Null, Grin, Dead Air and Mute, picked by vote. 64 by 64 pixel figures redrawn live (up to 60 frames a second on large avatars while a bot is busy, 30 at sidebar size) with idle, thinking and typing movement, in the bot's colour. They hold still when the system asks for reduced motion (on Windows: Animation effects off), like the other animated avatars. Mobile shows a still drawing per activity. The Evil robots and Constructs families are removed; bots saved with one of those sets now show an Operator, with no database change. Files: packages/core/src/avatars/operators/, packages/ui-web/src/operator-avatar.tsx, lib/avatar-frame-loop.ts. Not seen on a phone.
 - Multiview: drag a bot from the sidebar onto a tile and that tile shows it. A bot already in another tile swaps places with it. Tiles show a dashed outline during the drag and the one under the pointer lights up. Dragging to reorder the sidebar works as before. Desktop only; each tile's computer picker still does the same. Files: pages/shell/multiview/MultiviewDropTarget.tsx, MultiviewWorkspace.tsx. Mouse drag checked in headless Chrome against the drop layer alone, not seen in the real app yet.
 
 ## v0.16.1 (2026-12-03)  Theme animation plays on devices that ask for less motion
