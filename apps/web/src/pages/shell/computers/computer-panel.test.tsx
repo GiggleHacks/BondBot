@@ -265,4 +265,39 @@ it("lets a running preview take control on click while keeping full screen on it
   await act(async () => controlBtn?.click());
   expect(onTakeControl).toHaveBeenCalledOnce();
   expect(onOpen).not.toHaveBeenCalled();
+
+  const onRelease = vi.fn();
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={{ ...computer("running"), controlHolder: "user" }}
+        computerOpen={false}
+        hasControl
+        embeddedScreenUrl="https://screen.example.test/"
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={onOpen}
+        onTakeControl={onTakeControl}
+        onRelease={onRelease}
+      />,
+    );
+  });
+  expect(container.querySelector('[data-testid="computer-preview-control"]')).toBeNull();
+  expect(container.querySelector<HTMLIFrameElement>("iframe")?.style.pointerEvents).toBe("auto");
+  expect(container.querySelector('[data-testid="computer-preview-control-ring"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="computer-preview-control-tag"]')?.textContent).toContain(
+    "You're in control",
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="computer-preview-release"]')?.click(),
+  );
+  expect(onRelease).toHaveBeenCalledOnce();
 });

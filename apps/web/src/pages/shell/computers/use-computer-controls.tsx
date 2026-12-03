@@ -354,13 +354,17 @@ export function useComputerControls({
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
-  // Local change (David, 2026-11-23): control taken from the docked screen, which never opens the
-  // full window. It keeps the same check-ins and hand-back as the window does, and releases when the dock closes.
+  // Local change (David, 2026-11-23): control taken from an in-place view (the docked screen or
+  // the side panel preview), which never opens the full window. It keeps the same check-ins and
+  // hand-back as the window does, and releases when that in-place view closes.
   const [dockedControlBotId, setDockedControlBotId] = useState<string | null>(null);
+  const panelOpen = panel === "settings";
   useEffect(() => {
-    if (!docked) setDockedControlBotId(null);
-  }, [docked]);
-  const dockedControl = Boolean(docked && hasControl && dockedControlBotId === computerBot?.id);
+    if (!docked && !panelOpen) setDockedControlBotId(null);
+  }, [docked, panelOpen]);
+  const dockedControl = Boolean(
+    (docked || panelOpen) && hasControl && dockedControlBotId === computerBot?.id,
+  );
   useEffect(() => {
     const heartbeatBotId = computerBot?.id ?? active?.id;
     if ((!computerOpen && !dockedControl) || !heartbeatBotId || computer?.state !== "running")
@@ -492,8 +496,13 @@ export function useComputerControls({
   async function takeDockedControl() {
     const id = active?.id;
     if (!id) return false;
-    setDockedControlBotId(id);
-    const ok = await openComputer(id, true, true);
+    return takeInPlaceControl(id);
+  }
+
+  /** Takes control of `botId` directly inside its inline preview or docked view. */
+  async function takeInPlaceControl(botId: string) {
+    setDockedControlBotId(botId);
+    const ok = await openComputer(botId, true, true);
     if (!ok) setDockedControlBotId(null);
     return ok;
   }
@@ -734,13 +743,16 @@ export function useComputerControls({
       ...screenProps,
       bot,
       computerOpen,
+      hasControl: hasControl && computerBot?.id === bot.id,
+      takingControl: takingControlBotIds.has(bot.id),
       embeddedScreenUrl: panel === "settings" ? embeddedScreenUrl : null,
       showingRecoveryHint,
       showComputerRecoveryHint,
       onRecoveryDismissed: releaseComputerRecovery,
       onWake: () => void refreshDockedComputer(),
       onOpen: () => void openComputer(),
-      onTakeControl: () => void openComputer(bot.id, true),
+      onTakeControl: () => void takeInPlaceControl(bot.id),
+      onRelease: () => void releaseComputer(),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),

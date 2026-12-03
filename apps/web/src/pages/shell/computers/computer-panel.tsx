@@ -36,8 +36,12 @@ type ComputerPanelProps = {
   onWake: () => void;
   /** Opens the full window. */
   onOpen: () => void;
-  /** Opens the full window and immediately requests control. */
+  /** Takes control of the computer directly inside the side panel preview. */
   onTakeControl?: () => void;
+  /** Releases active user control from the side panel preview. */
+  onRelease?: () => void;
+  hasControl?: boolean;
+  takingControl?: boolean;
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
@@ -114,6 +118,9 @@ function ComputerPreview({
   onWake,
   onOpen,
   onTakeControl,
+  onRelease,
+  hasControl,
+  takingControl,
 }: Omit<ComputerPanelProps, "cleaningUpDisk" | "onCleanUpDisk" | "onDismissDiskWarning">) {
   // A clickable preview invites a boot that costs money, so an idle computer only wakes from its button.
   const idle =
@@ -153,15 +160,17 @@ function ComputerPreview({
     );
   }
   const canOpen = !computerScreenError && !showingRecoveryHint;
-  const canControlOnClick = Boolean(
-    onTakeControl &&
-      !computerOpen &&
+  const showingScreen = Boolean(
+    !computerOpen &&
       !shownAbove &&
       !runsOnUserMachine(computer) &&
       computer?.state === "running" &&
       embeddedScreenUrl &&
       !computerScreenError,
   );
+  const controlling = Boolean(hasControl && showingScreen);
+  const taking = Boolean(takingControl && showingScreen && !controlling);
+  const canControlOnClick = Boolean(onTakeControl && showingScreen && !controlling && !taking);
   return (
     <div>
       <div
@@ -196,7 +205,7 @@ function ComputerPreview({
               sandbox={screenIframeSandbox(frame.url)}
               className={`h-full w-full border-0 bg-black ${frame.held ? "absolute inset-0 z-[2]" : "relative z-[1]"}`}
               allow="clipboard-read; clipboard-write"
-              style={{ pointerEvents: "none" }}
+              style={{ pointerEvents: !frame.held && controlling ? "auto" : "none" }}
             />
           ))
         ) : (
@@ -214,6 +223,42 @@ function ComputerPreview({
               ))}
           </div>
         )}
+        {controlling ? (
+          <>
+            <div
+              aria-hidden="true"
+              data-testid="computer-preview-control-ring"
+              className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] ring-2 ring-inset ring-emerald-400/80"
+            />
+            <div
+              data-testid="computer-preview-control-tag"
+              className="absolute bottom-2 start-2 z-10 flex items-center gap-2 rounded-full bg-black/70 py-1 pe-1 ps-2.5 text-[11px] text-white ring-1 ring-white/20"
+            >
+              <span
+                aria-hidden="true"
+                className="size-[7px] rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
+              />
+              You&apos;re in control
+              {onRelease ? (
+                <button
+                  type="button"
+                  data-testid="computer-preview-release"
+                  onClick={onRelease}
+                  className="rounded-full bg-white/20 px-2 py-0.5 font-semibold hover:bg-white/30"
+                >
+                  Release
+                </button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+        {taking ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[5] flex justify-center">
+            <span className="rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20">
+              Taking control…
+            </span>
+          </div>
+        ) : null}
         {canControlOnClick ? (
           <button
             type="button"
