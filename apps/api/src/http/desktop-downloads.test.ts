@@ -37,3 +37,40 @@ it("refuses a signed-out caller", async () => {
   const response = await server(false).request("/api/desktop/windows");
   expect(response.status).toBe(401);
 });
+
+it("exposes public version metadata for desktop builds without requiring auth", async () => {
+  const missing = await server(false).request("/api/desktop/windows/version");
+  expect(missing.status).toBe(200);
+  expect(await missing.json()).toEqual({
+    available: false,
+    version: null,
+    sha256: null,
+    size: null,
+    updatedAt: null,
+  });
+
+  await writeFile(path.join(dataDir, "downloads", "BondBot.exe"), "exe-bytes");
+  const validHash = "a".repeat(64);
+  await writeFile(
+    path.join(dataDir, "downloads", "BondBot.exe.json"),
+    JSON.stringify({ version: "0.15.1", sha256: validHash.toUpperCase() }),
+  );
+  const available = await server(false).request("/api/desktop/windows/version");
+  expect(available.status).toBe(200);
+  expect(await available.json()).toMatchObject({
+    available: true,
+    version: "0.15.1",
+    sha256: validHash,
+    size: 9,
+  });
+
+  await writeFile(path.join(dataDir, "downloads", "BondBot.exe.json"), "{not-json");
+  const corruptSidecar = await server(false).request("/api/desktop/windows/version");
+  expect(corruptSidecar.status).toBe(200);
+  expect(await corruptSidecar.json()).toMatchObject({
+    available: true,
+    version: null,
+    sha256: null,
+    size: 9,
+  });
+});

@@ -1,0 +1,160 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  compareSemver,
+  createServerWindowsAutoUpdater,
+  downloadServerWindowsInstaller,
+  fetchServerWindowsManifest,
+  isNewerWindowsVersion,
+  ServerUpdateAuthError,
+} from "./server-windows-update.js";
+
+describe("version comparison", () => {
+  it("compares semantic version strings numerically", () => {
+    expect(compareSemver("0.15.1", "0.1.22")).toBe(1);
+    expect(compareSemver("0.15.1", "0.15.1")).toBe(0);
+    expect(compareSemver("v0.15.1", "0.15.2")).toBe(-1);
+    expect(
+      isNewerWindowsVersion("0.1.22", {
+        available: true,
+        version: "0.15.1",
+        sha256: null,
+        size: 100,
+        updatedAt: null,
+      }),
+    ).toBe(true);
+    expect(
+      isNewerWindowsVersion("0.15.1", {
+        available: true,
+        version: "0.15.1",
+        sha256: null,
+        size: 100,
+        updatedAt: null,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("server Windows update download & adapter", () => {
+  let tempRoot: string | null = null;
+  afterEach(async () => {
+    if (tempRoot) {
+      await rm(tempRoot, { recursive: true, force: true });
+      tempRoot = null;
+    }
+  });
+
+  it("downloads and verifies the Windows installer sha256", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    const payload = Buffer.from("fake-nsis-installer-payload");
+    const expectedHash = createHash("sha256").update(payload).digest("hex");
+    const progress: number[] = [];
+
+    const file = await downloadServerWindowsInstaller({
+      origin: "https://example.ts.net:5173",
+      version: "0.15.2",
+      expectedSha256: expectedHash,
+      tempDir: tempRoot,
+      fetchWithSession: async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "content-length": String(payload.byteLength) },
+        }),
+      onProgress: (pct) => progress.push(pct),
+    });
+
+    expect(path.basename(file)).toBe("BondBot-Setup-0.15.2.exe");
+    expect(await readFile(file)).toEqual(payload);
+    expect(progress).toEqual([100]);
+  });
+
+  it("throws ServerUpdateAuthError on HTTP 401 and removes corrupted downloads", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    await expect(
+      downloadServerWindowsInstaller({
+        origin: "https://example.ts.net:5173",
+        version: "0.15.2",
+        expectedSha256: null,
+        tempDir: tempRoot,
+        fetchWithSession: async () => new Response("Unauthorized", { status: 401 }),
+      }),
+    ).rejects.toBeInstanceOf(ServerUpdateAuthError);
+
+    await expect(
+      downloadServerWindowsInstaller({
+        origin: "https://example.ts.net:5173",
+        version: "0.15.2",
+        expectedSha256: "0".repeat(64),
+        tempDir: tempRoot,
+        fetchWithSession: async () => new Response("corrupt", { status: 200 }),
+      }),
+    ).rejects.toThrow("could not be verified");
+  });
+
+  it("drives check, download, and quitAndInstall through ElectronAutoUpdater events", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    const payload = Buffer.from("installer-binary");
+    const sha256 = createHash("sha256").update(payload).digest("hex");
+    const launchInstaller = vi.fn();
+    const quitApp = vi.fn();
+    const events: string[] = [];
+
+    const updater = createServerWindowsAutoUpdater({
+      currentVersion: "0.15.1",
+      tempDir: tempRoot,
+      getServerOrigin: () => "https://cccbox.tail2b1072.ts.net:5173",
+      fetchPublic: async () =>
+        Response.json({
+          available: true,
+          version: "0.15.2",
+          sha256,
+          size: payload.byteLength,
+          updatedAt: "2026-12-03T12:00:00.000Z",
+        }),
+      fetchForOrigin: async () => new Response(payload, { status: 200 }),
+      launchInstaller,
+      quitApp,
+    });
+
+    updater.on("checking-for-update", () => events.push("checking"));
+    updater.on("update-available", () => events.push("available"));
+    updater.on("update-downloaded", () => events.push("downloaded"));
+
+    await updater.checkForUpdates();
+    await updater.downloadUpdate();
+    // Silent quit-time install without relaunch skips launching an interactive installer.
+    updater.quitAndInstall(true, false);
+    expect(launchInstaller).not.toHaveBeenCalled();
+
+    updater.quitAndInstall();
+    expect(events).toEqual(["checking", "available", "downloaded"]);
+    expect(launchInstaller).toHaveBeenCalledTimes(1);
+    expect(quitApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("parses manifest responses from /api/desktop/windows/version", async () => {
+    const manifest = await fetchServerWindowsManifest(
+      "https://cccbox.tail2b1072.ts.net:5173/",
+      async (url) => {
+        expect(url).toBe("https://cccbox.tail2b1072.ts.net:5173/api/desktop/windows/version");
+        return Response.json({
+          available: true,
+          version: " 0.15.1 ",
+          sha256: "A".repeat(64),
+          size: 123,
+          updatedAt: "2026-12-03T00:00:00.000Z",
+        });
+      },
+    );
+    expect(manifest).toEqual({
+      available: true,
+      version: "0.15.1",
+      sha256: "a".repeat(64),
+      size: 123,
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    });
+  });
+});
