@@ -3,7 +3,7 @@ import type { Bot, NavLink } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import { formatBillingDate } from "@rakazo/i18n/billing";
 import { Button, InputGroup, InputGroupAddon, InputGroupInput, Sidebar } from "@rakazo/ui-web";
-import { Search } from "lucide-react";
+import { LayoutGrid, Search } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { useState } from "react";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
@@ -121,6 +121,15 @@ export function ShellSidebar({
     showSpaceSearch,
     jumpToSearchHit,
   } = search;
+  const toggleSearch = () => {
+    if (searchOpen) {
+      setQuery("");
+      setSearchOpen(false);
+      return;
+    }
+    setSearchOpen(true);
+    focusSidebarSearch();
+  };
   return (
     <>
       <button
@@ -145,7 +154,7 @@ export function ShellSidebar({
         data-collapsed={collapsed ? "true" : "false"}
         className={
           isMobile
-            ? `absolute inset-y-0 start-0 z-40 flex w-[calc(100%-48px)] max-w-[316px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
+            ? `absolute inset-y-0 start-0 z-40 flex w-full shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
             : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
               `h-full overflow-hidden border-sidebar-border ${rail ? "data-[side=left]:left-18 data-[side=right]:right-18" : ""}`
         }
@@ -157,15 +166,7 @@ export function ShellSidebar({
           multiviewOpen={multiviewOpen}
           onToggleMultiview={onToggleMultiview}
           searchOpen={searchOpen}
-          onSearch={() => {
-            if (searchOpen) {
-              setQuery("");
-              setSearchOpen(false);
-              return;
-            }
-            setSearchOpen(true);
-            focusSidebarSearch();
-          }}
+          onSearch={toggleSearch}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
@@ -177,7 +178,7 @@ export function ShellSidebar({
         {mini || !(searchOpen || query) ? null : (
           <InputGroup
             data-testid="sidebar-search"
-            className="mx-2.5 mb-3 w-auto rounded-xl bg-card dark:bg-input border border-border text-muted-foreground focus-within:border-ring"
+            className="mx-2.5 mb-3 w-auto rounded-xl bg-card dark:bg-input border border-border text-muted-foreground focus-within:border-ring max-md:hidden"
           >
             <InputGroupAddon>
               <Search size={16} strokeWidth={1.8} aria-hidden="true" />
@@ -232,6 +233,53 @@ export function ShellSidebar({
         >
           {archived}
         </div>
+        {/* Phone: search and Multiview sit at the bottom of the chat list, within thumb reach. */}
+        {mini ? null : (
+          <div className="flex items-center gap-2 px-3 pt-1 pb-2 md:hidden">
+            {onToggleMultiview ? (
+              <Button
+                variant="floating"
+                aria-label="Multiview"
+                aria-pressed={multiviewOpen}
+                data-testid="sidebar-multiview-pill"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onToggleMultiview();
+                }}
+                className="size-[37px] shrink-0 rounded-full p-0"
+              >
+                <LayoutGrid size={15} strokeWidth={1.75} aria-hidden="true" />
+              </Button>
+            ) : null}
+            <label className="flex h-[37px] min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-muted-foreground focus-within:border-ring dark:bg-input">
+              <Search size={15} strokeWidth={1.75} aria-hidden="true" />
+              <input
+                data-testid="sidebar-search-pill"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setSearchOpen(true);
+                }}
+                onFocus={() => setSearchOpen(true)}
+                onBlur={() => {
+                  if (!query) setSearchOpen(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  setQuery("");
+                  setSearchOpen(false);
+                  event.currentTarget.blur();
+                }}
+                placeholder="Search"
+                aria-label="Search"
+                autoComplete="off"
+                name="sidebar-search-phone"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+              />
+            </label>
+          </div>
+        )}
         <div className={mini ? "hidden" : "contents"}>
           <PasskeyOffer />
         </div>

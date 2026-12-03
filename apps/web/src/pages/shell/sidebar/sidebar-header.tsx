@@ -76,7 +76,7 @@ export function SidebarHeader({
               aria-pressed={searchOpen}
               data-testid="sidebar-search-trigger"
               onClick={onSearch}
-              className="app-no-drag"
+              className="app-no-drag max-md:hidden"
             >
               <Search className={ICON} strokeWidth={STROKE} aria-hidden="true" />
             </Button>

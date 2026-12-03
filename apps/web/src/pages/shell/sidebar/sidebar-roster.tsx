@@ -325,7 +325,10 @@ export function SidebarRoster({
                       : [];
                 const asleep = item.kind === "bot" && isBotAsleep(item.chat);
                 const asleepId = `roster-asleep-${item.kind}-${item.chat.id}`;
-                const avatarSize = tiles ? 56 : mini ? 40 : compact ? 28 : 38;
+                // On a phone the list rows are bigger, like a messaging app's.
+                const isPhone =
+                  typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+                const avatarSize = tiles ? 56 : mini ? 40 : compact ? 28 : isPhone ? 48 : 38;
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
@@ -418,7 +421,7 @@ export function SidebarRoster({
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
                             ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[48px]" : "ps-2.5"}`
-                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 ${hasVpn ? "ps-[52px]" : "ps-2.5"}`
+                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 max-md:py-3 ${hasVpn ? "ps-[52px] max-md:ps-[62px]" : "ps-2.5"}`
                     } text-start ${
                       selected || rosterDropKey === rowDropKey
                         ? "bg-sidebar-accent"
@@ -497,15 +500,17 @@ export function SidebarRoster({
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
                             {item.kind === "bot" ? (
-                              <ModelBrandIcon
-                                modelProvider={item.chat.modelProvider}
-                                modelId={item.chat.modelId}
-                              />
+                              <span className="contents max-md:hidden">
+                                <ModelBrandIcon
+                                  modelProvider={item.chat.modelProvider}
+                                  modelId={item.chat.modelId}
+                                />
+                              </span>
                             ) : null}
                             <span
                               dir="auto"
                               data-roster-bot-name={item.kind === "bot" ? "" : undefined}
-                              className={`max-w-full shrink-0 truncate text-body-sm text-foreground ${
+                              className={`max-w-full shrink-0 truncate text-body-sm text-foreground max-md:text-body-lg ${
                                 item.chat.unread ? "font-semibold" : "font-medium"
                               }`}
                             >
@@ -529,7 +534,7 @@ export function SidebarRoster({
                             ) : !compact ? (
                               <span
                                 data-roster-time
-                                className="text-label text-faint-foreground tabular-nums"
+                                className="text-label text-faint-foreground tabular-nums max-md:text-body-sm"
                               >
                                 {formatRosterTime(item.chat.updatedAt)}
                               </span>
@@ -567,7 +572,7 @@ export function SidebarRoster({
                             <div
                               dir="auto"
                               data-roster-preview={!workStatusLabel ? "true" : undefined}
-                              className={`min-w-0 flex-1 truncate text-label ${
+                              className={`min-w-0 flex-1 truncate text-label max-md:text-body-sm ${
                                 workStatusLabel
                                   ? "font-semibold text-status-working"
                                   : item.chat.unread

@@ -11,6 +11,7 @@ import type {
 import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
+  otherAuthor,
   expandPeerReplies,
   groupVoiceChats,
   isPeerReceiptBlocks,
@@ -318,6 +319,28 @@ export const Transcript = memo(function Transcript({
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  // My own messages carry no author in a solo chat, so group the consecutive ones here:
+  // only the first of a run gets the "You" header.
+  const ownContinuedIds = new Set<string>();
+  {
+    let previousOwn = false;
+    for (const item of shownItems) {
+      if (item.kind === "voiceChat" || isPeerReceiptBlocks(item.message.blocks)) {
+        previousOwn = false;
+        continue;
+      }
+      const own = item.message.role === "user" && !otherAuthor(item.message.author, meId);
+      if (
+        own &&
+        previousOwn &&
+        !separatorIds.has(item.message.id) &&
+        item.message.id !== unreadDividerId
+      ) {
+        ownContinuedIds.add(item.message.id);
+      }
+      previousOwn = own;
+    }
+  }
   const workingLabel =
     liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
@@ -786,13 +809,14 @@ export const Transcript = memo(function Transcript({
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}
-                        hideSenderLabel={continuedSenderIds.has(message.id)}
+                        hideSenderLabel={continuedSenderIds.has(message.id) || ownContinuedIds.has(message.id)}
                         onAnswer={onAnswer}
                         speakerName={
                           peerReceipt
                             ? undefined
                             : message.role === "bot"
-                              ? memberName?.(message.botId)
+                              ? (memberName?.(message.botId) ??
+                                  (message.botId ? peerBot(message.botId)?.name : undefined))
                               : undefined
                         }
                         memberName={memberName}

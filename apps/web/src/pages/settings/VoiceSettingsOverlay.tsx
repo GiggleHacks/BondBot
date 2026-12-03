@@ -43,6 +43,7 @@ import { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
+import { MicrophoneSetting } from "./MicrophoneSetting";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
 export function VoiceSettingsOverlay({
@@ -549,6 +550,7 @@ export function VoiceSettingsOverlay({
 
   const content = (
     <div className="space-y-4">
+      <MicrophoneSetting />
       {loading && !catalog.length ? (
         <div className="grid place-items-center py-10">
           <Spinner

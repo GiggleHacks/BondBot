@@ -27,6 +27,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { AppUpdateSetting } from "./AppUpdateSetting";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { AccountPhoto } from "../../components/account/AccountPhoto";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
@@ -266,6 +267,7 @@ export function GeneralSettingsPanels({
 
   return (
     <div className="space-y-8">
+      <AppUpdateSetting />
       <SettingsGroup title={<Trans>Account</Trans>} data-testid="account-card">
         <SettingsRow
           label="Photo"

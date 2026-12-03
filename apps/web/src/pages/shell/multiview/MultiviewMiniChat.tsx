@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { FIXED_USER_BUBBLE } from "../use-active-chat";
 import type {
   Bot,
   ComputerReleaseReason,
@@ -6,7 +7,6 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import { chatUserBubbleColors } from "@rakazo/core";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
@@ -192,7 +192,7 @@ export function MultiviewMiniChat({
     }),
     [],
   );
-  const userBubble = useMemo(() => chatUserBubbleColors(bot.color, bot.id), [bot.color, bot.id]);
+  const userBubble = FIXED_USER_BUBBLE;
   const draftKey = composerDraftKey({ botId: bot.id });
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
   function editDraft(text: string) {

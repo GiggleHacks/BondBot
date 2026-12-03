@@ -23,6 +23,7 @@ import {
 import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
 import type { ComponentProps } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { authClient } from "../../../lib/auth/auth";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -72,6 +73,31 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+
+/** My photo beside the "You" header, or my initial when I have not set one. */
+function OwnAvatar({ image, name }: { image?: string | null; name?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (image && !failed) {
+    return (
+      <img
+        src={image}
+        alt=""
+        width={22}
+        height={22}
+        onError={() => setFailed(true)}
+        className="size-[22px] shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-[22px] shrink-0 place-items-center rounded-full bg-chat-user text-[11px] font-bold text-chat-user-foreground"
+    >
+      {(name?.trim()?.[0] ?? "Y").toUpperCase()}
+    </span>
+  );
+}
 
 export const MessageView = memo(function MessageView({
   artifactTarget,
@@ -172,6 +198,7 @@ export const MessageView = memo(function MessageView({
   arrivedLive?: boolean;
 }) {
   const { t } = useLingui();
+  const me = authClient.useSession().data?.user;
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -235,6 +262,14 @@ export const MessageView = memo(function MessageView({
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
   );
+  // The bot's own colour softly tints its bubbles; my bubbles keep one fixed colour.
+  const botTint = useMemo(
+    () =>
+      speakerColorDef.id === "white"
+        ? undefined
+        : { backgroundColor: `color-mix(in srgb, ${speakerColorDef.hex} 16%, var(--background))` },
+    [speakerColorDef.id, speakerColorDef.hex],
+  );
   const messageContext = (
     <>
       {hideSenderLabel ? null : speakerName ? (
@@ -257,6 +292,15 @@ export const MessageView = memo(function MessageView({
           dir="auto"
         >
           {author.name}
+        </div>
+      ) : message.role === "user" && !isPeerReceiptBlocks(message.blocks) ? (
+        <div
+          data-testid="own-sender-label"
+          className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight text-foreground"
+          dir="auto"
+        >
+          <OwnAvatar image={me?.image} name={me?.name ?? me?.email} />
+          You
         </div>
       ) : null}
       <ReplyLine
@@ -317,6 +361,7 @@ export const MessageView = memo(function MessageView({
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
+              style={botTint}
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
@@ -475,6 +520,7 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
+                  style={botTint}
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
@@ -687,6 +733,7 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
+                  style={botTint}
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >

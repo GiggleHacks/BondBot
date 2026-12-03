@@ -11,6 +11,7 @@ import {
   KeyRound,
   Layers,
   MessageCircle,
+  Mic,
   Monitor,
   Plug,
   Settings,
@@ -44,6 +45,12 @@ export function useSettingsNavItems(available: {
     // the account's usage and admin pages.
     { id: "general", label: t`General`, icon: Settings },
     { id: "models", label: t`Models`, icon: Cpu, description: t`Which LLMs your bots use.` },
+    {
+      id: "voice",
+      label: "Voice",
+      icon: Mic,
+      description: "Voice notes, calls and the voice your bots speak with.",
+    },
     {
       id: "integrations",
       label: t`Integrations`,

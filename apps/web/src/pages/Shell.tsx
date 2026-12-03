@@ -192,7 +192,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     voiceStatus,
     openVoiceSettings: () => openSettings("voice"),
   });
-  const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar();
+  const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar(
+    overlay ? () => setOverlay(null) : undefined,
+  );
   const isMobileSidebar = useIsMobile();
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
@@ -236,7 +238,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
   // On a phone, the Back gesture closes the newest open layer instead of leaving the app.
   useBackLayer(multiviewOpen, () => multiviewOpenPreference.set(false), isMobileSidebar);
-  useBackLayer(mobileSidebarOpen, () => setMobileSidebarOpen(false), isMobileSidebar);
+  // The chat list is the phone's home screen, so it is not a Back layer (see useMobileSidebar).
   useBackLayer(Boolean(panel), () => setPanel(null), isMobileSidebar);
   useBackLayer(computerOpen, () => setComputerOpen(false), isMobileSidebar);
   useReportedUiLocale(rpc, bootstrapMe?.locale);
