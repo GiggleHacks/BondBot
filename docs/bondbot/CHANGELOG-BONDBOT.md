@@ -518,3 +518,11 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Verified live: services healthy, API reports 1.20.0, the deferred index drop recorded, no api, worker, web or supervisor error lines, web serves 0.15.0 and the screen page with the see-through change.
 - Checked before deploying: full typecheck, repo checks, and the whole unit suite in four capped shards (only the known local-only compose smoke and translation catalog failures). The backdrop itself was checked in a browser against a stand-in screen. Not checked: the live app while signed in.
 - Rollback: bash /mnt/user/appdata/rakazo/backup-pre-v0150-20261130/rollback.sh (0.14.0 app image; the dropped index stays dropped).
+
+## v0.15.1 (2026-12-03)  Desktop control, cursor visibility, side panel & compact model label
+
+- Side panel computer preview: hovering over a running computer preview shows `Click to take control` and clicking it opens the screen and immediately takes control.
+- Control transfer & flicker fix: fixed held-frame stacking order (`frame.held` `z-[2]` above loading `z-[1]`) across the full-screen overlay, side-panel preview, docked split view, and Multiview tiles to eliminate blank flicker during control switches; added `Taking control…` loading state and clear `You're in control` header/badge/emerald-border feedback.
+- Cursor visibility: injected a high-contrast 32px arrow+emerald-dot cursor and click ripple into controlled noVNC sessions (`apps/web/server/novnc-html.ts`), plus `XCURSOR_SIZE=32` / `left_ptr` in `infra/sandboxes/computer/start.sh`.
+- Side panel & split screen: reduced the bot avatar in `BotSettings` (`76px -> 56px`), ensured `min-h-0 flex-1` scrolling in the side panel, and added mouse-wheel pan/zoom scrolling in `DockedScreen`.
+- Compact composer model pill: recognize hyphen-prefixed maker marks (e.g. `deepseek-*`), strip 4-digit `MMDD` build suffixes in `shortModelLabel`, and tighten the composer model button width.
