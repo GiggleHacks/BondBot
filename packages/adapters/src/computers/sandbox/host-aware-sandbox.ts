@@ -292,6 +292,16 @@ export class HostAwareSandbox implements SandboxProvider {
     return this.route(computer).writeFile(computer, file, context);
   }
 
+  async writeFileStream(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ) {
+    const sandbox = this.route(computer);
+    if (!sandbox.writeFileStream) throw new Error("This computer cannot receive files this large");
+    await sandbox.writeFileStream(computer, file, context);
+  }
+
   exportWorkspace(computer: ComputerRef, context: AdapterContext, limits?: WorkspaceExportLimits) {
     return this.route(computer).exportWorkspace(computer, context, limits);
   }

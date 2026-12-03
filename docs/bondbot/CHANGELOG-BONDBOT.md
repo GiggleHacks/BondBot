@@ -5,6 +5,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## Unreleased
 
+- Large files in chat: web and desktop can drag in files up to 10 GiB (videos included; .webm, .mkv and .avi are now accepted) and the bot gets them on its computer. They upload in pieces and resume after a dropped connection; an upload that would leave under 500 GiB free is refused up front. Large files show as a download card with no preview. Android keeps the old limit. Needs the whole server updated (API, worker, supervisor, web) and one database migration (artifact size past 2 GiB). Settings: MAX_LARGE_UPLOAD_SIZE_MB, UPLOAD_MIN_FREE_GB. Tested with unit tests and one local client-to-server run with a stand-in database, not with a real drag into a running server.
 - Multiview: drag a bot from the sidebar onto a tile and that tile shows it. A bot already in another tile swaps places with it. Tiles show a dashed outline during the drag and the one under the pointer lights up. Dragging to reorder the sidebar works as before. Desktop only; each tile's computer picker still does the same. Files: pages/shell/multiview/MultiviewDropTarget.tsx, MultiviewWorkspace.tsx. Mouse drag checked in headless Chrome against the drop layer alone, not seen in the real app yet.
 
 ## v0.16.1 (2026-12-03)  Theme animation plays on devices that ask for less motion

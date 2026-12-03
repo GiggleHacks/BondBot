@@ -195,8 +195,48 @@ async function writeFileInContainer(
     "with open(target, 'wb') as f: f.write(sys.stdin.buffer.read())",
     `os.chmod(target, ${executable ? "0o700" : "0o600"})`,
   ].join("\n");
+  await runWithStdin(container, ["python3", "-c", script, target], content);
+}
+
+/**
+ * Writes one part of a large file at `offset`. Parts collect beside the target, which appears
+ * only with the final part, so a copy that stops early never looks complete.
+ */
+export async function writeContainerFilePart(
+  container: Docker.Container,
+  target: string,
+  content: Buffer,
+  offset: number,
+  final: boolean,
+): Promise<void> {
+  const script = [
+    "import os, sys",
+    "target, offset, final = sys.argv[1], int(sys.argv[2]), sys.argv[3] == '1'",
+    "part = target + '.part'",
+    "os.makedirs(os.path.dirname(target), exist_ok=True)",
+    "flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if offset == 0 else 0)",
+    "with os.fdopen(os.open(part, flags, 0o600), 'wb') as f:",
+    "  if os.fstat(f.fileno()).st_size < offset: sys.exit('an earlier part is missing')",
+    "  f.seek(offset)",
+    "  f.write(sys.stdin.buffer.read())",
+    "  f.truncate()",
+    "if final: os.replace(part, target)",
+  ].join("\n");
+  try {
+    await runWithStdin(
+      container,
+      ["python3", "-c", script, target, String(offset), final ? "1" : "0"],
+      content,
+    );
+  } catch (error) {
+    warnNearLimits(container);
+    throw error;
+  }
+}
+
+async function runWithStdin(container: Docker.Container, command: string[], content: Buffer) {
   const exec = await container.exec({
-    Cmd: ["python3", "-c", script, target],
+    Cmd: command,
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,

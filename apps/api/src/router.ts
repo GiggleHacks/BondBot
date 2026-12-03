@@ -171,6 +171,7 @@ export interface RouterDeps {
     phoneCallsEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
+    maxLargeUploadSizeBytes?: number;
     maxAttachmentsPerMessage?: number;
     agentRuntime: string;
     teamChatJudgeProvider?: string;
@@ -247,6 +248,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     adminEmails: env.adminEmails,
     creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    maxLargeUploadSizeBytes: env.maxLargeUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     agentRuntime: env.agentRuntime,
     defaultProvider: env.defaultProvider,

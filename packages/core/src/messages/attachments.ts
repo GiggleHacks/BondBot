@@ -6,10 +6,15 @@ import {
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
+  LARGE_ATTACHMENT_MAX_BYTES,
+  UPLOAD_CHUNK_BYTES,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
+
+/** The most one part of a streamed computer write holds, for services without contracts. */
+export const COMPUTER_FILE_PART_BYTES = UPLOAD_CHUNK_BYTES;
 
 export class AttachmentValidationError extends Error {
   constructor(message: string) {
@@ -67,6 +72,28 @@ export function uploadSizeFromEnv(source: { MAX_UPLOAD_SIZE_MB?: string }): numb
     );
   }
   return mb * 1024 * 1024;
+}
+
+/** Largest streamed upload in bytes; 0 turns the streamed path off. */
+export function largeUploadSizeFromEnv(source: { MAX_LARGE_UPLOAD_SIZE_MB?: string }): number {
+  const value = source.MAX_LARGE_UPLOAD_SIZE_MB?.trim();
+  if (!value) return LARGE_ATTACHMENT_MAX_BYTES;
+  // A file's size is stored in a 32-bit column.
+  const mb = Number(value);
+  if (!/^\d+$/.test(value) || mb > 1_000_000) {
+    throw new Error("MAX_LARGE_UPLOAD_SIZE_MB must be a whole number of MiB from 0 to 1000000");
+  }
+  return mb * 1024 * 1024;
+}
+
+/** Free space a streamed upload must leave on the server, in bytes. Set in GiB. */
+export function uploadMinFreeFromEnv(source: { UPLOAD_MIN_FREE_GB?: string }): number {
+  const value = source.UPLOAD_MIN_FREE_GB?.trim();
+  const gib = value ? Number(value) : 500;
+  if (value && (!/^\d+$/.test(value) || gib > 1_000_000)) {
+    throw new Error("UPLOAD_MIN_FREE_GB must be a whole number of GiB from 0 to 1000000");
+  }
+  return gib * 1024 * 1024 * 1024;
 }
 
 export function decodeAttachmentBase64(
@@ -342,6 +369,9 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".mp4": "video/mp4",
   ".mov": "video/quicktime",
   ".3gp": "video/3gpp",
+  ".webm": "video/webm",
+  ".mkv": "video/x-matroska",
+  ".avi": "video/x-msvideo",
   ".heic": "image/heic",
   ".heif": "image/heif",
   ".jpg": "image/jpeg",
@@ -374,6 +404,9 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "video/mp4": ".mp4",
   "video/quicktime": ".mov",
   "video/3gpp": ".3gp",
+  "video/webm": ".webm",
+  "video/x-matroska": ".mkv",
+  "video/x-msvideo": ".avi",
   "image/heic": ".heic",
   "image/heif": ".heif",
   "image/jpeg": ".jpg",
@@ -419,6 +452,13 @@ export function inferAttachmentMimeType(
   if (reportedType && Object.hasOwn(archiveAliases, reportedType)) {
     return archiveAliases[reportedType]!;
   }
+  const videoAliases: Record<string, AttachmentMimeType> = {
+    "video/matroska": "video/x-matroska",
+    "video/avi": "video/x-msvideo",
+    "video/vnd.avi": "video/x-msvideo",
+    "video/msvideo": "video/x-msvideo",
+  };
+  if (reportedType && Object.hasOwn(videoAliases, reportedType)) return videoAliases[reportedType]!;
   const audioAliases: Record<string, AttachmentMimeType> = {
     "audio/mp3": "audio/mpeg",
     "audio/x-wav": "audio/wav",

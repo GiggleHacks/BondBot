@@ -15,6 +15,8 @@ export const MeSchema = z.object({
   /** The public origin outside services post webhooks to, when the deployment publishes one. */
   inboundOrigin: z.string().optional(),
   maxUploadSizeBytes: z.number().int().positive().optional(),
+  /** Larger files may be sent in pieces up to this size. Absent or 0 on servers without it. */
+  maxLargeUploadSizeBytes: z.number().int().nonnegative().optional(),
   maxAttachmentsPerMessage: z.number().int().positive().optional(),
   /** Labs features this account turned on. Absent from servers that predate Labs. */
   labs: z.array(LabFeatureSchema).default([]),

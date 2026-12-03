@@ -283,6 +283,14 @@ Set it in `.env` and restart the API, worker, and Docker supervisor (when used).
 limit advertised by the server. If a reverse proxy limits request bodies, allow
 room for base64 encoding (about 4/3 of the file size) and the JSON envelope.
 
+Web and desktop chat send files over that limit in 16 MiB pieces, resuming after a dropped
+connection, up to `MAX_LARGE_UPLOAD_SIZE_MB` (default `10240`; `0` turns this off). An upload is
+refused before it starts if storing it twice (the saved file and the copy on the bot's computer)
+would leave less than `UPLOAD_MIN_FREE_GB` (default `500`) free where `DATA_DIR` is. Set both for
+the API and worker. Lower the reserve on a small disk, or every large upload is refused.
+Unfinished uploads sit unencrypted under `DATA_DIR/uploads` for up to 24 hours. These large files
+download but do not preview, and account export leaves them out. Mobile keeps the smaller limit.
+
 Files sent in direct messages from chat apps download in the background, up to
 `MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.
 

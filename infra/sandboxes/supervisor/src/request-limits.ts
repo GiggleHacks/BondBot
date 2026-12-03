@@ -1,3 +1,4 @@
+import { COMPUTER_FILE_PART_BYTES } from "@rakazo/core";
 import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -18,6 +19,9 @@ export function supervisorRequestBodyLimit(
   pathname: string,
   maxBytes = maxUploadSizeBytes,
 ): number {
+  // One raw part of a large file.
+  if (method === "PUT" && /^\/computers\/[^/]+\/files\/parts\/?$/.test(pathname))
+    return COMPUTER_FILE_PART_BYTES;
   return method === "POST" && /^\/computers\/[^/]+\/files\/?$/.test(pathname)
     ? supervisorFileContentLimit(maxBytes) + 64 * 1024
     : MAX_SUPERVISOR_REQUEST_BYTES;

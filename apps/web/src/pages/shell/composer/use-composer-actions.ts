@@ -9,7 +9,6 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
-  attachmentMaxBytes,
   attachmentMaxCount,
   attachmentSizeLabel,
   isAttachmentImageMimeType,
@@ -44,6 +43,7 @@ import {
   withPendingSends,
 } from "../../../lib/composer/pending-send";
 import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-image";
+import { composerUploadLimit, needsLargeUpload, uploadLargeFile } from "../../../lib/large-upload";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -360,9 +360,9 @@ export function useComposerActions({
           continue;
         }
         // Raster photos get a chance to shrink before server-side size validation.
-        if (file.size > attachmentMaxBytes(bootstrapMe) && !canPrepareImage(file)) {
+        if (file.size > composerUploadLimit(bootstrapMe) && !canPrepareImage(file)) {
           skipped.push(
-            t`${file.name} (over ${attachmentSizeLabel(attachmentMaxBytes(bootstrapMe))})`,
+            t`${file.name} (over ${attachmentSizeLabel(composerUploadLimit(bootstrapMe))})`,
           );
           continue;
         }
@@ -549,6 +549,7 @@ export function useComposerActions({
               mimeType: inferAttachmentMimeType(pending.file.name, pending.file.type)!,
               blob: pending.file,
               uploadNonce: `attachment:${groupTarget ?? botTarget}:${pending.id}`,
+              large: needsLargeUpload(pending.file, bootstrapMe) ? true : undefined,
             })),
           });
           accepted = true;
@@ -575,6 +576,19 @@ export function useComposerActions({
           const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
           if (!mimeType) {
             throw new Error(t`Unsupported file type: ${pending.file.name}`);
+          }
+          if (needsLargeUpload(pending.file, bootstrapMe)) {
+            const largeId = await uploadLargeFile({
+              target: groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+              spaceId: selectedSpaceId(),
+              name: pending.file.name,
+              mimeType,
+              blob: pending.file,
+              clientNonce: `attachment:${groupTarget ?? botTarget}:${pending.id}`,
+            });
+            uploaded.set(pending.file, largeId);
+            artifactIds.push(largeId);
+            continue;
           }
           const file = await prepareImage(pending.file);
           const contentBase64 = await readFileAsBase64(file);
@@ -685,6 +699,7 @@ export function useComposerActions({
       sending,
       t,
       i18n.locale,
+      bootstrapMe,
     ],
   );
   const stopRun = useCallback(async () => {

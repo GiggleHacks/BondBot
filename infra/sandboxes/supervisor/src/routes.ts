@@ -61,6 +61,7 @@ import {
   observeContainer,
   runContainerCommand,
   writeContainerFile,
+  writeContainerFilePart,
 } from "./exec.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
 import {
@@ -1048,6 +1049,23 @@ app.post("/computers/:id/files", async (c) => {
       Buffer.from(body.content, "base64"),
       body.executable,
     );
+    return c.json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
+    return c.json({ error: message }, 400);
+  }
+});
+
+app.put("/computers/:id/files/parts", async (c) => {
+  const headers = identityHeaders(c);
+  const offset = Number(c.req.query("offset") ?? "");
+  if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: "invalid offset" }, 400);
+  const content = Buffer.from(await c.req.arrayBuffer());
+  try {
+    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
+    const target = workspaceTarget(normalizeWorkspaceRelative(c.req.query("path") ?? ""));
+    await writeContainerFilePart(container, target, content, offset, c.req.query("final") === "1");
     return c.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

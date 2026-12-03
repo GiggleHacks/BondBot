@@ -30,9 +30,11 @@ import { isPrivateNetworkHost, parseMinimumClientBuilds, parseNavLinks } from "@
 import { parseCrispWebsiteId } from "@rakazo/contracts/content-security-policy";
 import {
   attachmentCountFromEnv,
+  largeUploadSizeFromEnv,
   parseEnvFlag,
   phoneCallSettings,
   SIGNUPS_ENABLED_VALUES,
+  uploadMinFreeFromEnv,
   uploadSizeFromEnv,
 } from "@rakazo/core";
 import {
@@ -109,6 +111,10 @@ export interface AppEnv extends MessagingEnvironmentValues {
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  /** Largest streamed upload; 0 turns the streamed path off. */
+  maxLargeUploadSizeBytes?: number;
+  /** Free disk space a streamed upload must leave behind. */
+  uploadMinFreeBytes?: number;
   /** What one computer save may copy; the worker reads the same setting. */
   workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
@@ -321,6 +327,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     creditCodes: parseCreditCodes(source.CREDIT_CODES),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    maxLargeUploadSizeBytes: largeUploadSizeFromEnv(source),
+    uploadMinFreeBytes: uploadMinFreeFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
     deploymentVoice: deploymentVoiceFromEnv(

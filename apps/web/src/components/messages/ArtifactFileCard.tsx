@@ -2,7 +2,11 @@ import { i18n } from "@lingui/core";
 import { t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import {
+  ATTACHMENT_IN_MEMORY_MAX_BYTES,
+  artifactPreviewKind,
+  isAttachmentAudioMimeType,
+} from "@rakazo/contracts";
 import { fileSizeParts } from "@rakazo/core";
 import {
   Button,
@@ -22,6 +26,7 @@ import {
   canShareArtifacts,
   downloadArtifact,
   downloadArtifactBytes,
+  downloadArtifactLink,
   fetchArtifactBytes,
   shareArtifact,
   shareArtifactBytes,
@@ -60,7 +65,9 @@ function isPreviewable(mimeType: string) {
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
-  const previewable = isPreviewable(props.mimeType);
+  // Too large to load into the page: it only downloads.
+  const tooLargeToOpen = props.size > ATTACHMENT_IN_MEMORY_MAX_BYTES;
+  const previewable = isPreviewable(props.mimeType) && !tooLargeToOpen;
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -69,7 +76,8 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   async function startDownload() {
     setDownloadError(null);
     try {
-      await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
+      if (tooLargeToOpen) downloadArtifactLink(props.artifactId);
+      else await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
     } catch {
       setDownloadError(t`Could not download ${props.name}. Try again.`);
     }
@@ -84,7 +92,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     }
   }
 
-  if (isAttachmentAudioMimeType(props.mimeType)) {
+  if (isAttachmentAudioMimeType(props.mimeType) && !tooLargeToOpen) {
     return (
       <div>
         <VoiceNotePlayer

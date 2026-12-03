@@ -2193,7 +2193,8 @@ model Artifact {
   name       String
   description String?
   mimeType   String
-  size       Int
+  // Float holds byte counts past 2 GiB exactly and stays a plain number in code.
+  size       Float
   hash       String
   storageKey String
   createdAt  DateTime   @default(now())

@@ -1,4 +1,4 @@
-import { rpc } from "../query/rpc";
+import { rpc, selectedSpaceId } from "../query/rpc";
 
 export type ArtifactTarget = { botId: string } | { groupId: string };
 
@@ -54,6 +54,16 @@ export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uin
   anchor.download = name;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Lets the browser stream a file too large to hold in the page. */
+export function downloadArtifactLink(artifactId: string): void {
+  const space = selectedSpaceId();
+  const query = space ? `?spaceId=${encodeURIComponent(space)}` : "";
+  const anchor = document.createElement("a");
+  anchor.href = `/api/artifacts/${encodeURIComponent(artifactId)}/content${query}`;
+  anchor.download = "";
+  anchor.click();
 }
 
 export async function downloadArtifact(

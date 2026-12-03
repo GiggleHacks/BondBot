@@ -1,6 +1,12 @@
 /** Default for deployments and clients connected to older servers. */
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const ATTACHMENT_MAX_COUNT = 4;
+/** Default largest file for the streamed upload path. */
+export const LARGE_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024 * 1024;
+/** One piece of a streamed upload, and one part of a streamed copy onto a computer. */
+export const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
+/** Larger stored files are streamed, never read into memory whole. */
+export const ATTACHMENT_IN_MEMORY_MAX_BYTES = 128 * 1024 * 1024;
 /** Hard ceiling for the configurable per-message limit. */
 export const ATTACHMENT_COUNT_CEILING = 100;
 /** Shared photo preparation policy for web and mobile composers. */
@@ -61,6 +67,9 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "video/mp4",
   "video/quicktime",
   "video/3gpp",
+  "video/webm",
+  "video/x-matroska",
+  "video/x-msvideo",
   "image/heic",
   "image/heif",
   "application/pdf",

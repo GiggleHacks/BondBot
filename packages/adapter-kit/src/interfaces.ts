@@ -253,6 +253,15 @@ export interface SandboxProvider {
     options: { maxBytes: number; savedAt?: Date },
   ): Promise<Uint8Array | undefined>;
   writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext): Promise<void>;
+  /**
+   * Writes a file too large to hold in memory. The destination appears only once all content has
+   * arrived. Absent where the provider cannot stream.
+   */
+  writeFileStream?(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ): Promise<void>;
   /** Large files may come as streams. A provider that lists first refuses `limits` up front. */
   exportWorkspace(
     computer: ComputerRef,
@@ -599,11 +608,20 @@ export interface KeyProvider {
   unwrap(wrapped: WrappedDataKey, context: KeyWrapContext): Promise<Uint8Array>;
 }
 
+export type ArtifactStreamPut = {
+  name: string;
+  mimeType: string;
+  content: AsyncIterable<Uint8Array>;
+};
+
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
+  /** Stores a file too large to hold in memory. Absent where the store cannot stream. */
+  putStream?(artifact: ArtifactStreamPut, context: AdapterContext): Promise<{ id: string }>;
+  getStream?(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
 }
 
 export interface SecretStore {

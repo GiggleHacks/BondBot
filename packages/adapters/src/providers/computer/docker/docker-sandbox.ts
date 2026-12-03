@@ -26,7 +26,7 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import type { ComputerStats } from "@rakazo/contracts";
-import { COMPUTER_UNRESPONSIVE_ERROR } from "@rakazo/contracts";
+import { COMPUTER_UNRESPONSIVE_ERROR, UPLOAD_CHUNK_BYTES } from "@rakazo/contracts";
 import {
   cancelResponseBody,
   deadlineSignal,
@@ -620,6 +620,45 @@ export class DockerSandboxProvider implements SandboxProvider {
       signal: context.signal,
     });
     if (!res.ok) throw new Error(`sandbox file write failed: ${res.status}`);
+  }
+
+  async writeFileStream(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ) {
+    const path = normalizeWorkspacePath(file.path);
+    let offset = 0;
+    const send = async (part: Buffer, final: boolean) => {
+      const query = new URLSearchParams({ path, offset: String(offset), final: final ? "1" : "0" });
+      const res = await fetch(this.url(`/computers/${computer.id}/files/parts?${query}`), {
+        method: "PUT",
+        headers: {
+          ...this.headers(context, computer.botId),
+          "content-type": "application/octet-stream",
+        },
+        body: new Uint8Array(part),
+        signal: context.signal,
+      });
+      if (!res.ok) throw new Error(`sandbox file write failed: ${res.status}`);
+      offset += part.byteLength;
+    };
+    const part = Buffer.allocUnsafe(UPLOAD_CHUNK_BYTES);
+    let filled = 0;
+    for await (const chunk of file.content) {
+      for (let at = 0; at < chunk.byteLength; ) {
+        const take = Math.min(chunk.byteLength - at, part.length - filled);
+        part.set(chunk.subarray(at, at + take), filled);
+        filled += take;
+        at += take;
+        if (filled === part.length) {
+          await send(part, false);
+          filled = 0;
+        }
+      }
+    }
+    // The final part, even an empty one, moves the finished file into place.
+    await send(part.subarray(0, filled), true);
   }
 
   async *exportWorkspace(

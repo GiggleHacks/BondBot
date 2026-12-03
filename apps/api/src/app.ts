@@ -145,7 +145,6 @@ import {
   requestClientIp,
   withClientIp,
 } from "./http/client-ip.js";
-import { mountDesktopDownloadRoutes } from "./http/desktop-downloads.js";
 import { databaseProbe, healthRoutes, QUIET_HEALTH_PATHS } from "./http/health.js";
 import { startHourlySweep } from "./http/hourly-sweep.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
@@ -154,6 +153,7 @@ import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
 import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
+import { mountFileRoutes } from "./http/upload-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import { pluginSubmissionRoutes } from "./integrations/plugin-submissions.js";
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
@@ -870,7 +870,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     env,
     (c) => sessionActor(c.req.raw),
   );
-  mountDesktopDownloadRoutes(app, env.dataDir, sessionActor);
+  mountFileRoutes(app, { prisma, artifacts, events, env }, sessionActor);
   mountAccountImportRoute(
     app,
     { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes },

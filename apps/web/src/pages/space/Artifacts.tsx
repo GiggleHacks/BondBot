@@ -58,7 +58,11 @@ import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/pages/artifact-open";
+import {
+  decodeArtifactBase64,
+  downloadArtifactBytes,
+  downloadArtifactLink,
+} from "../../lib/pages/artifact-open";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { useObjectUrl } from "../../lib/pages/use-object-url";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -976,6 +980,17 @@ function PreviewPane({
             }))}
             onValueChange={setSelectedVersionId}
           />
+        ) : null}
+        {/* A file too large to preview can still be downloaded. */}
+        {state.status === "error" && selectedVersionId ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => downloadArtifactLink(selectedVersionId)}
+          >
+            <Download className="me-1.5" size={15} strokeWidth={1.9} />
+            <Trans>Download</Trans>
+          </Button>
         ) : null}
         {state.status === "ready" ? (
           <>

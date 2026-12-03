@@ -480,6 +480,16 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).writeFile(computer, file, context);
   }
 
+  async writeFileStream(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ) {
+    const sandbox = await this.route(computer);
+    if (!sandbox.writeFileStream) throw new Error("This computer cannot receive files this large");
+    await sandbox.writeFileStream(computer, file, context);
+  }
+
   async *exportWorkspace(
     computer: ComputerRef,
     context: AdapterContext,
