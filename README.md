@@ -15,7 +15,7 @@ computer. It runs on your own machine, with your own model keys.
 - **Live reasoning** under each reply, and one-tap model switching.
 - **Phone friendly.** Split view with the bot's screen docked above the chat.
 - **The look.** A pixel skull that builds itself out of code, a Quake-font wordmark, pixel cursor
-  effects, and dark blue and dark purple themes.
+  effects, and twelve colour themes from true Black and Neon to warm Paper.
 - **PIN sign-in.** Pick a 6-digit PIN instead of a password, with dial-up tones.
 
 ## Run from source

@@ -23,7 +23,6 @@ import {
 import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
 import type { ComponentProps } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { authClient } from "../../../lib/auth/auth";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -44,6 +43,7 @@ import {
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
+import { authClient } from "../../../lib/auth/auth";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -373,6 +373,7 @@ export const MessageView = memo(function MessageView({
                       live={isLive}
                       stepCount={toolStepCount(block.steps)}
                       durationMs={block.durationMs}
+                      steps={block.steps}
                     >
                       <ToolSteps
                         steps={block.steps}

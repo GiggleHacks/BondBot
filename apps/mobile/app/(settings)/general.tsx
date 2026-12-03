@@ -3,7 +3,11 @@ import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { resolveBotAvatarSet } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
-import { normalizeAppearancePreference } from "@rakazo/ui-tokens";
+import {
+  APPEARANCE_PREFERENCES,
+  namedTheme,
+  normalizeAppearancePreference,
+} from "@rakazo/ui-tokens";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -254,14 +258,17 @@ export default function General() {
         <SettingsGroup>
           <MenuPicker
             label={t`Appearance`}
-            choices={[
-              { key: "system", label: t`System` },
-              { key: "light", label: t`Light` },
-              { key: "dark", label: t`Dark` },
-              { key: "dark-gray", label: "Dark gray" },
-              { key: "dark-blue", label: "Dark blue" },
-              { key: "dark-purple", label: "Dark purple" },
-            ]}
+            choices={APPEARANCE_PREFERENCES.map((key) => ({
+              key,
+              label:
+                key === "system"
+                  ? t`System`
+                  : key === "light"
+                    ? t`Light`
+                    : key === "dark"
+                      ? t`Dark`
+                      : (namedTheme(key)?.name ?? key),
+            }))}
             onChange={(value) => void setAppearancePreference(normalizeAppearancePreference(value))}
             value={appearance}
           />

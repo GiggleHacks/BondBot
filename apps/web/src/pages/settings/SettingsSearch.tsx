@@ -10,8 +10,19 @@ type Entry = { section: SettingsSection; label: string; group?: string; words?: 
 const ENTRIES: Entry[] = [
   { section: "general", label: "Photo", group: "Account", words: "avatar picture profile" },
   { section: "general", label: "Appearance", group: "Preferences", words: "theme dark light mode" },
+  {
+    section: "general",
+    label: "Theme animation",
+    group: "Preferences",
+    words: "motion pixel backdrop",
+  },
   { section: "general", label: "Font", group: "Preferences" },
-  { section: "general", label: "Text size", group: "Preferences", words: "font bigger smaller zoom" },
+  {
+    section: "general",
+    label: "Text size",
+    group: "Preferences",
+    words: "font bigger smaller zoom",
+  },
   { section: "general", label: "Chat colors", group: "Preferences", words: "colours bubbles" },
   { section: "general", label: "Screen backdrop", group: "Preferences" },
   { section: "general", label: "Bot style", group: "Preferences", words: "avatars" },
@@ -23,20 +34,45 @@ const ENTRIES: Entry[] = [
   { section: "general", label: "Show tool activity", group: "Chat" },
   { section: "general", label: "Show reasoning", group: "Chat", words: "thinking" },
   { section: "general", label: "Typing effect", group: "Chat" },
-  { section: "general", label: "Notification sounds", group: "Notifications", words: "sound alert" },
+  {
+    section: "general",
+    label: "Notification sounds",
+    group: "Notifications",
+    words: "sound alert",
+  },
   { section: "general", label: "Password", group: "Security", words: "change login" },
   { section: "general", label: "Passkeys", group: "Security", words: "login fingerprint" },
-  { section: "general", label: "BondBot app", group: "General", words: "version check for updates apk" },
-  { section: "general", label: "Check for updates", group: "BondBot app", words: "version update apk" },
+  {
+    section: "general",
+    label: "BondBot app",
+    group: "General",
+    words: "version check for updates apk",
+  },
+  {
+    section: "general",
+    label: "Check for updates",
+    group: "BondBot app",
+    words: "version update apk",
+  },
   { section: "voice", label: "Voice notes", group: "Voice", words: "record audio" },
-  { section: "voice", label: "Microphone", group: "Voice notes", words: "mic headset bluetooth input" },
+  {
+    section: "voice",
+    label: "Microphone",
+    group: "Voice notes",
+    words: "mic headset bluetooth input",
+  },
   { section: "voice", label: "Provider", group: "Voice", words: "speech" },
   { section: "voice", label: "Speech model", group: "Voice", words: "transcription whisper" },
   { section: "voice", label: "Detect call language automatically", group: "Voice", words: "calls" },
   { section: "models", label: "Main model", group: "Models", words: "llm" },
   { section: "models", label: "Approval model", group: "Models", words: "llm" },
   { section: "models", label: "Computer-use model", group: "Models", words: "llm screen" },
-  { section: "confirmations", label: "Approvals", group: "Approvals", words: "confirm permission rules" },
+  {
+    section: "confirmations",
+    label: "Approvals",
+    group: "Approvals",
+    words: "confirm permission rules",
+  },
   { section: "vault", label: "Vault", group: "Vault", words: "logins keys passwords secrets" },
   { section: "memory", label: "Memory", group: "Memory", words: "remember" },
   { section: "vpn", label: "WireGuard files", group: "VPN", words: "upload" },
@@ -61,7 +97,8 @@ export function revealSetting(label: string) {
           window.clearInterval(timer);
           el.scrollIntoView({ block: "center", behavior: "smooth" });
           const previous = el.style.cssText;
-          el.style.cssText += ";background:color-mix(in srgb,var(--primary,#4f8cff) 28%,transparent);border-radius:6px;outline:2px solid color-mix(in srgb,var(--primary,#4f8cff) 60%,transparent);outline-offset:2px;transition:background .6s,outline-color .6s";
+          el.style.cssText +=
+            ";background:color-mix(in srgb,var(--primary) 28%,transparent);border-radius:6px;outline:2px solid color-mix(in srgb,var(--primary) 60%,transparent);outline-offset:2px;transition:background .6s,outline-color .6s";
           window.setTimeout(() => {
             el.style.cssText = previous;
           }, 2200);
@@ -101,7 +138,11 @@ export function SettingsSearch({
         const label = norm(entry.label);
         const hay = `${label} ${norm(entry.group ?? "")} ${norm(entry.words ?? "")}`;
         if (!words.every((word) => hay.includes(word))) return null;
-        const score = words.every((word) => label.startsWith(word)) ? 0 : label.includes(words[0] ?? "") ? 1 : 2;
+        const score = words.every((word) => label.startsWith(word))
+          ? 0
+          : label.includes(words[0] ?? "")
+            ? 1
+            : 2;
         return { entry, score };
       })
       .filter((hit): hit is { entry: Entry; score: number } => hit !== null)
@@ -120,7 +161,11 @@ export function SettingsSearch({
   }, [query]);
 
   return (
-    <div ref={box} className="relative shrink-0 px-6 pb-3 pt-3 sm:px-8" data-testid="settings-search">
+    <div
+      ref={box}
+      className="relative shrink-0 px-6 pb-3 pt-3 sm:px-8"
+      data-testid="settings-search"
+    >
       <Search
         className="pointer-events-none absolute start-9 top-1/2 size-4 -translate-y-1/2 text-muted-foreground sm:start-11"
         aria-hidden="true"
@@ -174,12 +219,16 @@ export function SettingsSearch({
               >
                 <span className="text-body text-foreground">{entry.label}</span>
                 <span className="text-body-sm text-muted-foreground">
-                  {entry.group === "Section" ? "Section" : `${sectionName(items, entry.section)} › ${entry.group ?? ""}`}
+                  {entry.group === "Section"
+                    ? "Section"
+                    : `${sectionName(items, entry.section)} › ${entry.group ?? ""}`}
                 </span>
               </button>
             ))
           ) : (
-            <p className="px-3 py-3 text-body-sm text-muted-foreground">Nothing found for “{query}”.</p>
+            <p className="px-3 py-3 text-body-sm text-muted-foreground">
+              Nothing found for “{query}”.
+            </p>
           )}
         </div>
       ) : null}

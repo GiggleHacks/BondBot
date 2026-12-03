@@ -108,6 +108,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
         <button
           type="button"
           onClick={() => void startDownload()}
+          data-chat-block="files"
           className="rounded-2xl bg-card px-4 py-3 text-start text-body text-foreground hover:bg-accent"
         >
           <div className="font-medium">{props.name}</div>
@@ -124,7 +125,10 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   return (
     <>
       <div>
-        <BuiCard className="flex min-w-[280px] overflow-hidden text-start text-foreground">
+        <BuiCard
+          data-chat-block="files"
+          className="flex min-w-[280px] overflow-hidden text-start text-foreground"
+        >
           <button
             ref={previewButton}
             type="button"

@@ -279,6 +279,7 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
+      data-chat-block={!answered && canAnswer ? "needs" : undefined}
       className={cn(
         "w-full min-w-0 px-5 py-4",
         routineUpdate ? "max-w-md" : "max-w-xl",

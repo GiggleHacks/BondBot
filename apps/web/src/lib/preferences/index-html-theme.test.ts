@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { darkPaletteOverrides, webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
+import {
+  NAMED_THEMES,
+  webDarkTokens,
+  webLightTokens,
+  webTokensForAppearance,
+} from "@rakazo/ui-tokens";
 import { describe, expect, it } from "vitest";
 import { parseChatPalette } from "./chat-style-prefs";
 
@@ -19,10 +24,27 @@ describe("index.html theme bootstrap", () => {
     expect(script).toContain(
       `theme === "light" ? "${webLightTokens.background.toLowerCase()}" : "${webDarkTokens.background.toLowerCase()}"`,
     );
-    expect(script).toContain(
-      `{ gray: "${darkPaletteOverrides.gray.background.toLowerCase()}", blue: "${darkPaletteOverrides.blue.background.toLowerCase()}", purple: "${darkPaletteOverrides.purple.background.toLowerCase()}" }`,
-    );
   });
+
+  it.each(Object.entries(NAMED_THEMES))(
+    "paints the %s theme with its base, palette and page colour",
+    (preference, { base, palette }) => {
+      const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+      const meta = {
+        content: "",
+        setAttribute: (_: string, value: string) => (meta.content = value),
+      };
+      const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
+      run(
+        { documentElement: root, querySelector: () => meta },
+        { platform: "Linux x86_64", maxTouchPoints: 0 },
+        { getItem: (key: string) => (key === "rakazo.uiAppearance" ? preference : null) },
+        () => ({ matches: base === "dark" }),
+      );
+      expect(root.dataset).toMatchObject({ theme: base, palette });
+      expect(meta.content).toBe(webTokensForAppearance(base, palette).background.toLowerCase());
+    },
+  );
 
   it("loads the bootstrap as a file so the CSP needs no inline scripts", () => {
     expect(html).toContain('<script src="/theme.js"></script>');

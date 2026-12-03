@@ -130,7 +130,11 @@ export function ToolQuestionCard({
   const status = toolQuestionShownStatus(block.status, sent);
   const open = status === "pending" && canAnswer;
   return (
-    <BuiCard data-testid="tool-question-card" className="w-full min-w-0 max-w-xl px-5 py-4">
+    <BuiCard
+      data-testid="tool-question-card"
+      data-chat-block={open ? "needs" : undefined}
+      className="w-full min-w-0 max-w-xl px-5 py-4"
+    >
       <div className="text-body-sm text-muted-foreground">{question.source}</div>
       <p className="mt-1 whitespace-pre-wrap break-words text-body-lg leading-[1.5] text-foreground">
         {question.message}

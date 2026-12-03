@@ -1,0 +1,12 @@
+/* Local addition (BondBot): an animated theme's canvas, drawn in big crisp pixels. */
+.theme-backdrop {
+  image-rendering: pixelated;
+}
+
+/* Corrupted: for a moment the messages jump sideways with a split-colour edge. */
+[data-glitch] [data-testid="transcript"] {
+  transform: translateX(3px);
+  text-shadow:
+    -2px 0 rgb(255 46 99 / 0.8),
+    2px 0 rgb(0 240 255 / 0.8);
+}

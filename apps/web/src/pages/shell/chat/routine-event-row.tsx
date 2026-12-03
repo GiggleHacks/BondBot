@@ -44,6 +44,7 @@ export function RoutineEventRow({
   return (
     <div
       data-testid="routine-event-row"
+      data-chat-block="routine"
       data-change={block.change}
       className="flex flex-col items-center gap-1.5 py-0.5"
     >

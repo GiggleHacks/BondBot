@@ -14,6 +14,7 @@ import {
   PIN_LENGTH,
   sameTimeZone,
 } from "@rakazo/core";
+import { namedTheme } from "@rakazo/ui-tokens";
 import {
   Button,
   Field,
@@ -27,7 +28,6 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { AppUpdateSetting } from "./AppUpdateSetting";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { AccountPhoto } from "../../components/account/AccountPhoto";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
@@ -43,6 +43,11 @@ import { AccountDataSettings } from "../../components/settings/AccountDataSettin
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
+import {
+  systemReducesMotion,
+  themeMotionMoves,
+  themeMotionPreference,
+} from "../../components/theme-backdrop/theme-motion-pref";
 import { authClient } from "../../lib/auth/auth";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { usePasskeysSupported } from "../../lib/auth/passkeys";
@@ -83,6 +88,7 @@ import { authErrorText } from "../../lib/query/user-error";
 import { reasoningPreference } from "../../lib/reasoning-preference";
 import { BotStyleGallery } from "../shell/bots/bot-style-picker";
 import { AppIconPicker } from "./AppIconPicker";
+import { AppUpdateSetting } from "./AppUpdateSetting";
 import {
   AppearancePicker,
   AppFontPicker,
@@ -170,6 +176,8 @@ export function GeneralSettingsPanels({
   const textSize = textSizePreference.use();
   const appFont = appFontPreference.use();
   const screenBackdrop = screenBackdropPreference.use();
+  const themeMotion = themeMotionPreference.use();
+  const themeMotionId = useId();
   // A colour hovered or focused in the picker, shown in the sample only until it is left or chosen.
   const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const sidebarDensityLabelId = useId();
@@ -366,6 +374,23 @@ export function GeneralSettingsPanels({
             />
           }
         />
+        {namedTheme(appearance)?.backdrop ? (
+          <SettingsRow
+            label={
+              <Label htmlFor={themeMotionId} className="text-body font-normal text-foreground">
+                Theme animation
+              </Label>
+            }
+            control={
+              <Switch
+                id={themeMotionId}
+                data-testid="theme-motion-toggle"
+                checked={themeMotionMoves(themeMotion, systemReducesMotion())}
+                onCheckedChange={(checked) => themeMotionPreference.set(checked ? "on" : "off")}
+              />
+            }
+          />
+        ) : null}
         <SettingsRow
           label={<Trans>Font</Trans>}
           control={

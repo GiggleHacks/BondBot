@@ -1,4 +1,5 @@
 import { cn } from "@rakazo/ui-web/lib/utils";
+import type { ReactNode } from "react";
 import type { FieldSize } from "../../lib/control-size.js";
 import {
   Select,
@@ -13,6 +14,8 @@ type SelectOption<T extends string> = {
   readonly value: T;
   readonly label: string;
   readonly disabled?: boolean;
+  /** Drawn before the label in the menu only. */
+  readonly icon?: ReactNode;
 };
 
 /**
@@ -71,6 +74,7 @@ function OptionSelect<T extends string>({
         <SelectGroup>
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+              {option.icon}
               {option.label}
             </SelectItem>
           ))}

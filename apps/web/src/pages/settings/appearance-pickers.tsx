@@ -1,8 +1,44 @@
 import { useLingui } from "@lingui/react/macro";
+import { APPEARANCE_PREFERENCES, namedTheme } from "@rakazo/ui-tokens";
 import { OptionSelect, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import type { AppFont, ChatPalette, TextSize } from "../../lib/preferences/chat-style-prefs";
 import { APP_FONTS, CHAT_PALETTES, TEXT_SIZES } from "../../lib/preferences/chat-style-prefs";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
+
+/** The name of an appearance in the current language; named themes keep their proper names. */
+export function useAppearanceLabel(): (preference: AppearancePreference) => string {
+  const { t } = useLingui();
+  const plain: Partial<Record<AppearancePreference, string>> = {
+    system: t`System`,
+    light: t`Light`,
+    dark: t`Dark`,
+  };
+  return (preference) => plain[preference] ?? namedTheme(preference)?.name ?? preference;
+}
+
+/** A theme's page with a message bubble and its accent, drawn in that theme's own colours. */
+function ThemeSwatch({ preference }: { preference: AppearancePreference }) {
+  if (preference === "system") {
+    return (
+      <span className="theme-swatch theme-swatch-split" aria-hidden="true">
+        <span className="theme-swatch-half" data-theme="light" />
+        <span className="theme-swatch-half" data-theme="dark" />
+      </span>
+    );
+  }
+  const theme = namedTheme(preference);
+  return (
+    <span
+      className="theme-swatch"
+      data-theme={theme?.base ?? preference}
+      data-palette={theme?.palette}
+      aria-hidden="true"
+    >
+      <span className="theme-swatch-bubble" />
+      <span className="theme-swatch-dot" />
+    </span>
+  );
+}
 
 export function AppearancePicker({
   value,
@@ -12,20 +48,17 @@ export function AppearancePicker({
   onChange: (next: AppearancePreference) => void;
 }) {
   const { t } = useLingui();
-  const options: { value: AppearancePreference; label: string }[] = [
-    { value: "system", label: t`System` },
-    { value: "light", label: t`Light` },
-    { value: "dark", label: t`Dark` },
-    { value: "dark-gray", label: "Dark gray" },
-    { value: "dark-blue", label: "Dark blue" },
-    { value: "dark-purple", label: "Dark purple" },
-  ];
+  const label = useAppearanceLabel();
   return (
     <OptionSelect
       className="w-56 max-w-full"
       data-testid="ui-appearance-select"
       aria-label={t`Appearance`}
-      options={options}
+      options={APPEARANCE_PREFERENCES.map((preference) => ({
+        value: preference,
+        label: label(preference),
+        icon: <ThemeSwatch preference={preference} />,
+      }))}
       value={value}
       onValueChange={onChange}
     />
@@ -76,6 +109,7 @@ export function ChatPalettePicker({
   const { t } = useLingui();
   const labels: Record<ChatPalette, string> = {
     off: t`Off`,
+    spectrum: "Spectrum",
     steel: "Steel",
     cobalt: "Cobalt",
     glacier: "Glacier",

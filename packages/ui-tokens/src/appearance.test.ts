@@ -7,6 +7,7 @@ import {
   cssVariableName,
   darkTokens,
   lightTokens,
+  NAMED_THEMES,
   normalizeAppearancePreference,
   paletteForPreference,
   persistAppearancePreference,
@@ -35,15 +36,32 @@ describe("appearance preference", () => {
     expect(resolveAppearance("dark", "light")).toBe("dark");
   });
 
-  it("resolves the tinted dark themes to dark with their palette", () => {
+  it("resolves a named theme to its base with its palette", () => {
     expect(normalizeAppearancePreference("dark-purple")).toBe("dark-purple");
     expect(resolveAppearance("dark-blue", "light")).toBe("dark");
+    expect(resolveAppearance("paper", "dark")).toBe("light");
     expect(paletteForPreference("dark-blue")).toBe("blue");
-    expect(paletteForPreference("dark-purple")).toBe("purple");
+    expect(paletteForPreference("paper")).toBe("paper");
     expect(paletteForPreference("dark")).toBe("default");
     expect(tokensForAppearance("dark", "purple").background).not.toBe(darkTokens.background);
+    expect(tokensForAppearance("light", "paper").background).not.toBe(lightTokens.background);
     expect(webTokensForAppearance("light", "blue")).toBe(webLightTokens);
+    expect(webTokensForAppearance("dark", "paper")).toBe(webDarkTokens);
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="purple"]');
+    expect(renderTokensCss()).toContain(
+      '[data-theme="light"][data-palette="paper"] {\n  color-scheme: light;',
+    );
+  });
+
+  it("gives every theme its own page colour", () => {
+    const backgrounds = [
+      webDarkTokens.background,
+      webLightTokens.background,
+      ...Object.values(NAMED_THEMES).map(
+        ({ base, palette }) => webTokensForAppearance(base, palette).background,
+      ),
+    ];
+    expect(new Set(backgrounds).size).toBe(backgrounds.length);
   });
 
   it("reads and writes storage", () => {
@@ -277,7 +295,11 @@ describe("web palette", () => {
 describe.each([
   ["dark", webDarkTokens],
   ["light", webLightTokens],
-] as const)("web %s palette contrast", (theme, palette: ColorTokens) => {
+  ...Object.entries(NAMED_THEMES).map(
+    ([name, { base, palette }]) => [name, webTokensForAppearance(base, palette)] as const,
+  ),
+] as const)("web %s palette contrast", (name, palette: ColorTokens) => {
+  const theme = name in NAMED_THEMES ? NAMED_THEMES[name as keyof typeof NAMED_THEMES].base : name;
   // Opaque text on the surfaces it is drawn on. The web palette copies the target design
   // exactly, so in light mode success and warning text on cards and white on the red fill
   // sit below 4.5:1 and are not listed.

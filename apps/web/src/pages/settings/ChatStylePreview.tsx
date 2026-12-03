@@ -28,6 +28,20 @@ export function ChatStylePreview({ palette }: { palette: ChatPalette }) {
           {t`Reasoning`}
         </span>
       </div>
+      {/* Tool names, as a run lists them: data, so not translated. */}
+      <div>
+        {(
+          [
+            ["shell", "Bash"],
+            ["files", "Read file"],
+          ] as const
+        ).map(([kind, name]) => (
+          <div key={kind} data-tool-kind={kind} className="flex gap-2 text-body-sm">
+            <span>✓</span>
+            <span className="text-muted-foreground">{name}</span>
+          </div>
+        ))}
+      </div>
       <div
         data-chat-sample="bot"
         className="max-w-[90%] rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"

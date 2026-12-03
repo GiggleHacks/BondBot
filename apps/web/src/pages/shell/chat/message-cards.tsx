@@ -61,7 +61,10 @@ export function ChoiceCard({
 
   return (
     <div className="flex justify-start">
-      <BuiCard className="relative w-[420px] max-w-full px-[18px] py-[14px]">
+      <BuiCard
+        data-chat-block={block.answerId ? undefined : "needs"}
+        className="relative w-[420px] max-w-full px-[18px] py-[14px]"
+      >
         {!block.answerId ? (
           <Button
             variant="ghost"
@@ -214,6 +217,7 @@ export function AppConnectCard({
     <BuiCard
       role="group"
       aria-label={t`${block.name} connection`}
+      data-chat-block={status === "pending" && canAuthorize ? "needs" : undefined}
       className="w-full max-w-[440px] px-4 py-3.5"
     >
       <div className="flex items-center gap-3.5">
@@ -414,7 +418,11 @@ export function McpApprovalCard({
 
   const summary = endpoint ?? `stdio (${transport})`;
   return (
-    <BuiCard data-testid="mcp-approval-card" className="w-full min-w-0 max-w-xl p-4">
+    <BuiCard
+      data-testid="mcp-approval-card"
+      data-chat-block={state === "pending" ? "needs" : undefined}
+      className="w-full min-w-0 max-w-xl p-4"
+    >
       <div className="flex items-center gap-2">
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-muted text-label text-foreground">
           M

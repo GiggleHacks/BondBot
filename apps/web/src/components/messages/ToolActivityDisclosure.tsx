@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { Fragment } from "react";
 import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import { toolKind } from "../../lib/chat/tool-kind";
+import { ToolKindDots } from "./ToolKindDots";
 
 type ToolStep = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>["steps"][number];
 
@@ -86,11 +87,13 @@ export function ToolActivityDisclosure({
   live,
   stepCount,
   durationMs,
+  steps,
   children,
 }: {
   live: boolean;
   stepCount: number;
   durationMs?: number;
+  steps?: readonly ToolStep[];
   children: ReactNode;
 }) {
   const duration = formatCompactDuration(durationMs);
@@ -120,6 +123,7 @@ export function ToolActivityDisclosure({
             <Plural value={toolCount} one="# tool" other="# tools" />
           </span>
           {!live && duration ? <span>{duration}</span> : null}
+          {!live && steps ? <ToolKindDots steps={steps} /> : null}
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent hiddenUntilFound>
@@ -148,7 +152,12 @@ export function StandaloneToolActivity({
   return (
     <div className="flex justify-start" dir="ltr" data-testid="tool-activity-line">
       <div className="max-w-full min-w-0 ps-1">
-        <ToolActivityDisclosure live={live} stepCount={stepCount} durationMs={durationMs}>
+        <ToolActivityDisclosure
+          live={live}
+          stepCount={stepCount}
+          durationMs={durationMs}
+          steps={steps}
+        >
           <ToolSteps
             steps={steps}
             currentIndex={live ? steps.length - 1 : undefined}

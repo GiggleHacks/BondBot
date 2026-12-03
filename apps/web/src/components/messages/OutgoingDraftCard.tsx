@@ -52,6 +52,7 @@ export function OutgoingDraftCard({
   return (
     <BuiCard
       data-testid="outgoing-draft-card"
+      data-chat-block={open ? "needs" : undefined}
       className="w-full min-w-0 max-w-xl overflow-hidden border border-border"
     >
       <div className="px-5 pt-5 sm:px-6">
