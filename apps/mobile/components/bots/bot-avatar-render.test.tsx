@@ -146,6 +146,13 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 describe("BotAvatar", () => {
+  it("draws an Operator as a still frame in the bot's colour", () => {
+    const view = render("#FF3E51", "grin");
+    const paths = [...view.querySelectorAll("svg path")];
+    expect(paths.length).toBeGreaterThan(4);
+    expect(paths.some((path) => path.getAttribute("data-fill") === "#ff3e51")).toBe(true);
+  });
+
   it("renders the thinking pose only while the production mobile store has a genuine marker", () => {
     mobileLogoAvatarActivity.hydrate("native-test", {
       threadId: "native-thread",
@@ -202,7 +209,7 @@ describe("BotAvatar", () => {
 
   function render(
     color: string,
-    avatarSet?: "organic" | "rakazo",
+    avatarSet?: "organic" | "rakazo" | "grin",
     props: Partial<BotAvatarProps> = {},
     focused = true,
   ) {

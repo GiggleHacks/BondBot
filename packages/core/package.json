@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./operator-avatars": {
+      "types": "./src/avatars/operators/operator-avatar.ts",
+      "development": "./src/avatars/operators/operator-avatar.ts",
+      "default": "./src/avatars/operators/operator-avatar.ts"
+    },
     "./pixel-avatars": {
       "types": "./src/avatars/pixel/pixel-designs.ts",
       "development": "./src/avatars/pixel/pixel-designs.ts",
