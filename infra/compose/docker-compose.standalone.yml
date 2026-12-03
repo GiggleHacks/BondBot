@@ -47,6 +47,7 @@ services:
     command:
       - find
       - /data
+      - /stt-cache
       - "!"
       - (
       - -user
@@ -64,6 +65,35 @@ services:
     restart: "no"
     volumes:
       - appdata:/data
+      - stt-cache:/stt-cache
+  stt:
+    image: ${RAKAZO_STT_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: ${WHISPER_INFERENCE_DEVICE:-cpu}
+      WHISPER__COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER__CPU_THREADS: ${WHISPER_CPU_THREADS:-2}
+      WHISPER__TTL: ${WHISPER_TTL:-900}
+      ENABLE_UI: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - stt-cache:/home/ubuntu/.cache/huggingface/hub
+    networks:
+      - app
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')
+      interval: 10s
+      timeout: 5s
+      retries: 10
   supervisor:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
@@ -575,8 +605,8 @@ services:
       CREDIT_CODES:
       DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
-      VOICE_NOTES_STT_URL:
-      VOICE_NOTES_STT_MODEL:
+      VOICE_NOTES_STT_URL: ${VOICE_NOTES_STT_URL:-http://stt:8000/v1}
+      VOICE_NOTES_STT_MODEL: ${VOICE_NOTES_STT_MODEL:-Systran/faster-whisper-small}
       FFMPEG_PATH:
       BONDBOT_UPDATER_URL:
       BONDBOT_UPDATER_TOKEN:
@@ -600,6 +630,8 @@ services:
         condition: service_completed_successfully
       supervisor:
         condition: service_healthy
+      stt:
+        condition: service_started
       secrets:
         condition: service_completed_successfully
     healthcheck:
@@ -1137,6 +1169,7 @@ volumes:
   tailscale-ingress-state:
   pgdata:
   appdata:
+  stt-cache:
   webassets:
   vpn-data:
   secrets:

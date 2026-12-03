@@ -456,6 +456,7 @@ services:
       [
         "find",
         "/data",
+        "/stt-cache",
         "!",
         "(",
         "-user",
@@ -473,6 +474,35 @@ services:
     restart: "no"
     volumes:
       - ../../data:/data
+      - stt-cache:/stt-cache
+
+  # Self-hosted Whisper speech-to-text for voice notes (OpenAI-compatible /v1/audio/transcriptions).
+  stt:
+    image: ${RAKAZO_STT_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WHISPER__INFERENCE_DEVICE: ${WHISPER_INFERENCE_DEVICE:-cpu}
+      WHISPER__COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER__CPU_THREADS: ${WHISPER_CPU_THREADS:-2}
+      WHISPER__TTL: ${WHISPER_TTL:-900}
+      ENABLE_UI: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - stt-cache:/home/ubuntu/.cache/huggingface/hub
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   # Applies migrations as the database owner, creates the runtime login, and exits. Only this
   # container gets the owner login: the API and worker connect as rakazo_app, which row-level
@@ -561,8 +591,8 @@ services:
       CREDIT_CODES:
       DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
-      VOICE_NOTES_STT_URL:
-      VOICE_NOTES_STT_MODEL:
+      VOICE_NOTES_STT_URL: ${VOICE_NOTES_STT_URL:-http://stt:8000/v1}
+      VOICE_NOTES_STT_MODEL: ${VOICE_NOTES_STT_MODEL:-Systran/faster-whisper-small}
       FFMPEG_PATH:
       BONDBOT_UPDATER_URL:
       BONDBOT_UPDATER_TOKEN:
@@ -588,6 +618,8 @@ services:
         condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
+      stt:
+        condition: service_started
 
   worker:
     build:
@@ -679,4 +711,5 @@ volumes:
   vpn-data:
   postgres:
   pgdata:
+  stt-cache:
   webassets:

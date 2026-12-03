@@ -61,6 +61,7 @@ describe("the images compose file", () => {
       "data-init",
       "migrate",
       "postgres",
+      "stt",
       "supervisor",
       "tailscale-ingress",
       "updater",

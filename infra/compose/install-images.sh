@@ -399,6 +399,45 @@ remove_replaced_images() {
   done < <(docker compose --env-file "$ENV_FILE" "${compose_files[@]}" config --images 2>/dev/null)
 }
 
+# The built-in speech server starts with an empty model cache and runs as UID 1000.
+# Ensure cache ownership and download the default Whisper model so voice notes work out of the box.
+ensure_stt_model() {
+  local stt_url stt_model
+  [[ "$offline" == true ]] && return 0
+  grep -qE '^[[:space:]]{2}stt:' "$COMPOSE_FILE" || return 0
+  stt_url=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?VOICE_NOTES_STT_URL[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" "$ENV_FILE" | tail -n 1)
+  if [[ -n "$stt_url" && "$stt_url" != http://stt:* && "$stt_url" != https://stt:* ]]; then
+    return 0
+  fi
+  stt_model=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?VOICE_NOTES_STT_MODEL[[:space:]]*=[[:space:]]*[\"']?([^\"'#[:space:]]*).*/\2/p" "$ENV_FILE" | tail -n 1)
+  stt_model="${stt_model:-Systran/faster-whisper-small}"
+  echo "Ensuring Whisper speech model (${stt_model}) is installed..."
+  docker compose --env-file "$ENV_FILE" "${compose_files[@]}" exec -T -u root stt \
+    chown -R 1000:1000 /home/ubuntu/.cache/huggingface/hub || true
+  if ! docker compose --env-file "$ENV_FILE" "${compose_files[@]}" exec -T -e "STT_MODEL=${stt_model}" stt python3 -c '
+import json, os, sys, time, urllib.error, urllib.parse, urllib.request
+model = os.environ["STT_MODEL"]
+base = "http://127.0.0.1:8000/v1"
+for _ in range(30):
+    try:
+        with urllib.request.urlopen(f"{base}/models", timeout=5) as r:
+            data = json.loads(r.read().decode()).get("data", [])
+            if any(isinstance(m, dict) and m.get("id") == model for m in data):
+                print(f"Whisper model ready: {model}")
+                sys.exit(0)
+            break
+    except Exception:
+        time.sleep(2)
+req = urllib.request.Request(f"{base}/models/{urllib.parse.quote(model, safe=\"\")}", method="POST")
+with urllib.request.urlopen(req, timeout=300) as r:
+    if r.status >= 400:
+        sys.exit(1)
+print(f"Downloaded Whisper model: {model}")
+'; then
+    echo "Warning: could not pre-download Whisper model (${stt_model}); the API will retry automatically." >&2
+  fi
+}
+
 for filename in "${required_files[@]}"; do
   download "$filename"
 done
@@ -455,5 +494,6 @@ else
   docker compose --env-file "$ENV_FILE" "${compose_files[@]}" up -d ${up_pull_args[@]+"${up_pull_args[@]}"}
 fi
 remove_replaced_images
+ensure_stt_model
 
 echo "Rakazo is starting at http://127.0.0.1:5173"
