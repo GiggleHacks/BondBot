@@ -3,19 +3,22 @@ import { messageUnreadFor, showsAsLiveStep } from "@rakazo/core";
 
 export type ChatSoundCue = "sent" | "working" | "attention" | "error";
 
-export type ChatSound = { cue: ChatSoundCue } | { streamed: number };
+/** Characters streamed in one event: reasoning sounds as thinking, reply text as typing. */
+export type StreamedChars = { thinking: number; typing: number };
+
+export type ChatSound = { cue: ChatSoundCue } | { streamed: StreamedChars };
 
 type SoundEvent = Pick<ProductEvent, "type" | "payload" | "createdAt">;
 
 /** Events replayed after a reconnect already happened; they make no sound. */
 const STALE_MS = 30_000;
 
-function streamedChars(payload: Record<string, unknown>): number {
-  const reasoning = typeof payload.reasoning === "string" ? payload.reasoning.length : 0;
-  const delta = typeof payload.delta === "string" ? payload.delta.length : 0;
-  if (reasoning + delta > 0) return reasoning + delta;
-  // A whole step line replaced at once still moves the text a little.
-  return typeof payload.text === "string" && payload.text.trim() ? 1 : 0;
+function streamedChars(payload: Record<string, unknown>): StreamedChars {
+  const thinking = typeof payload.reasoning === "string" ? payload.reasoning.length : 0;
+  const typing = typeof payload.delta === "string" ? payload.delta.length : 0;
+  if (thinking + typing > 0) return { thinking, typing };
+  // A whole step line replaced at once still moves the thinking a little.
+  return { thinking: typeof payload.text === "string" && payload.text.trim() ? 1 : 0, typing: 0 };
 }
 
 /** The sound an open chat's live event makes, if any. Replies finishing stay silent. */
@@ -34,8 +37,8 @@ export function chatSoundFor(
         ? { cue: "sent" }
         : null;
     case "thread.progress": {
-      const chars = streamedChars(payload);
-      return chars > 0 ? { streamed: chars } : null;
+      const streamed = streamedChars(payload);
+      return streamed.thinking + streamed.typing > 0 ? { streamed } : null;
     }
     case "agent.tool.called":
       return showsAsLiveStep(payload.name) ? { cue: "working" } : null;

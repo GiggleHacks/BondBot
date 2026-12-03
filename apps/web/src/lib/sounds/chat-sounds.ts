@@ -12,10 +12,12 @@ import workingUrl from "./assets/working.m4a";
 import workingUrl2 from "./assets/working-2.m4a";
 import workingUrl3 from "./assets/working-3.m4a";
 import workingUrl4 from "./assets/working-4.m4a";
-import type { ChatSoundCue } from "./chat-sound-events";
+import type { ChatSoundCue, StreamedChars } from "./chat-sound-events";
 import { chatSoundFor } from "./chat-sound-events";
 import type { TickState } from "./tick-plan";
 import { idleTicks, nextVariant, planTicks } from "./tick-plan";
+import type { TickVoice } from "./tick-voices";
+import { renderVoice, THINKING_VOICES, TYPING_VOICES, voiceFor } from "./tick-voices";
 
 /** The everyday cues have several versions. The two that ask for you stay recognisable. */
 const CUE_URLS: Record<ChatSoundCue, string[]> = {
@@ -49,39 +51,18 @@ const REPEAT_MS: Record<ChatSoundCue, number> = {
   error: 5_000,
 };
 
-/** Barely there: thinking should be noticed only if you listen for it. */
+/** Barely there: thinking and typing should be noticed only if you listen for them. */
 const TICK_PEAK = 0.022;
-/** Four sets of relay ticks and tocks. Each burst of thinking uses one set. */
-const TICK_SETS = [
-  { ticks: [2_100, 2_400, 1_900], tocks: [950, 1_050, 1_000] },
-  { ticks: [1_700, 1_900, 1_600], tocks: [760, 850, 810] },
-  { ticks: [2_500, 2_800, 2_300], tocks: [1_150, 1_250, 1_200] },
-  { ticks: [1_450, 1_650, 1_350], tocks: [660, 720, 690] },
-];
-/** A pause this long, in seconds, ends a burst, and the next may sound different. */
-const BURST_GAP = 2;
+const VOICES: Record<keyof StreamedChars, readonly TickVoice[]> = {
+  thinking: THINKING_VOICES,
+  typing: TYPING_VOICES,
+};
+/** Each pitch is rendered as a few slightly detuned takes, so no two ticks in a row match. */
+const TAKES = 3;
+const DETUNE = 0.05;
 
-/** A relay tick: a short noise snap over a ringing body that dies in a few milliseconds. */
-function renderTick(ctx: BaseAudioContext, freq: number): AudioBuffer {
-  const rate = ctx.sampleRate;
-  const length = Math.round(rate * 0.012);
-  const buffer = ctx.createBuffer(1, length, rate);
-  const data = buffer.getChannelData(0);
-  const fadeFrom = length - Math.round(rate * 0.002);
-  let peak = 0;
-  for (let i = 0; i < length; i += 1) {
-    const t = i / rate;
-    const snap = (Math.random() * 2 - 1) * Math.exp(-t / 0.0004) * 0.4;
-    const body =
-      Math.sin(2 * Math.PI * freq * t) * Math.exp(-t / 0.0015) +
-      0.35 * Math.sin(2 * Math.PI * freq * 1.63 * t) * Math.exp(-t / 0.0009);
-    const fade = i < fadeFrom ? 1 : (length - i) / (length - fadeFrom);
-    data[i] = (snap + body) * fade;
-    peak = Math.max(peak, Math.abs(data[i] ?? 0));
-  }
-  for (let i = 0; i < length; i += 1) data[i] = (data[i] ?? 0) / (peak || 1);
-  return buffer;
-}
+type TickBank = { ticks: AudioBuffer[]; tocks: AudioBuffer[] };
+type TickStream = { state: TickState; tock: boolean };
 
 class ChatSounds {
   private enabled = false;
@@ -89,10 +70,9 @@ class ChatSounds {
   private output: AudioNode | null = null;
   private cues = new Map<string, Promise<AudioBuffer>>();
   private lastVariant = new Map<ChatSoundCue, number>();
-  private tickSets: { ticks: AudioBuffer[]; tocks: AudioBuffer[] }[] = [];
-  private tickSet = -1;
-  private tickState: TickState = idleTicks;
-  private nextIsTock = false;
+  private tickBanks = new Map<TickVoice, TickBank>();
+  /** Each bot's thinking and typing tick on their own, even when two bots stream at once. */
+  private tickStreams = new Map<string, TickStream>();
   private lastPlayed = new Map<string, number>();
 
   setEnabled(enabled: boolean) {
@@ -108,14 +88,17 @@ class ChatSounds {
 
   /** A sound for a live event in the open chat. */
   threadEvent(
-    event: Pick<ProductEvent, "type" | "payload" | "createdAt" | "threadId">,
+    event: Pick<ProductEvent, "type" | "payload" | "createdAt" | "threadId" | "botId">,
     meId: string | undefined,
   ) {
     if (!this.enabled) return;
     const sound = chatSoundFor(event, meId);
     if (!sound) return;
     if ("cue" in sound) this.play(sound.cue, event.threadId);
-    else this.streamed(sound.streamed);
+    else {
+      this.streamed(event.botId, "thinking", sound.streamed.thinking);
+      this.streamed(event.botId, "typing", sound.streamed.typing);
+    }
   }
 
   play(cue: ChatSoundCue, threadId: string) {
@@ -133,22 +116,47 @@ class ChatSounds {
     );
   }
 
-  private streamed(chars: number) {
+  private streamed(botId: string, kind: keyof StreamedChars, chars: number) {
+    if (chars <= 0) return;
     const ctx = this.running();
     if (!ctx || muted("thinking")) return;
-    const { lastArrival } = this.tickState;
-    if (lastArrival === null || ctx.currentTime - lastArrival > BURST_GAP)
-      this.tickSet = nextVariant(this.tickSets.length, this.tickSet);
-    const set = this.tickSets[this.tickSet];
-    if (!set) return;
-    const planned = planTicks(chars, ctx.currentTime, this.tickState);
-    this.tickState = planned.state;
+    const voices = VOICES[kind];
+    const voice = voices[voiceFor(botId, voices.length)];
+    if (!voice) return;
+    const key = `${botId}:${kind}`;
+    const stream = this.tickStreams.get(key) ?? { state: idleTicks, tock: false };
+    const planned = planTicks(chars, ctx.currentTime, stream.state);
+    stream.state = planned.state;
+    this.tickStreams.set(key, stream);
+    const bank = this.tickBank(ctx, voice);
     for (const at of planned.times) {
-      const bank = this.nextIsTock ? set.tocks : set.ticks;
-      this.nextIsTock = !this.nextIsTock;
-      const buffer = bank[Math.floor(Math.random() * bank.length)];
-      if (buffer) this.start(ctx, buffer, at, TICK_PEAK * (0.6 + Math.random() * 0.4));
+      const takes = stream.tock ? bank.tocks : bank.ticks;
+      stream.tock = !stream.tock;
+      const buffer = takes[Math.floor(Math.random() * takes.length)];
+      if (buffer)
+        this.start(ctx, buffer, at, TICK_PEAK * voice.level * (0.6 + Math.random() * 0.4));
     }
+  }
+
+  private tickBank(ctx: AudioContext, voice: TickVoice): TickBank {
+    const cached = this.tickBanks.get(voice);
+    if (cached) return cached;
+    const render = (pitches: number[]) =>
+      pitches.flatMap((pitch) =>
+        Array.from({ length: TAKES }, () => {
+          const data = renderVoice(
+            voice,
+            pitch * (1 + (Math.random() * 2 - 1) * DETUNE),
+            ctx.sampleRate,
+          );
+          const buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
+          buffer.copyToChannel(data, 0);
+          return buffer;
+        }),
+      );
+    const bank = { ticks: render(voice.ticks), tocks: render(voice.tocks) };
+    this.tickBanks.set(voice, bank);
+    return bank;
   }
 
   private start(ctx: AudioContext, buffer: AudioBuffer, at: number, level: number) {
@@ -195,10 +203,6 @@ class ChatSounds {
     lowpass.connect(ctx.destination);
     this.ctx = ctx;
     this.output = lowpass;
-    this.tickSets = TICK_SETS.map(({ ticks, tocks }) => ({
-      ticks: ticks.map((freq) => renderTick(ctx, freq)),
-      tocks: tocks.map((freq) => renderTick(ctx, freq)),
-    }));
     return ctx;
   }
 }

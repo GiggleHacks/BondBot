@@ -9,12 +9,12 @@ function event(type: string, payload: Record<string, unknown>, age = 0) {
 }
 
 describe("chatSoundFor", () => {
-  it("ticks with the reasoning and reply text that streams in", () => {
+  it("ticks reasoning as thinking and the reply as typing", () => {
     expect(chatSoundFor(event("thread.progress", { reasoning: "Let me see" }), "me", NOW)).toEqual({
-      streamed: 10,
+      streamed: { thinking: 10, typing: 0 },
     });
     expect(chatSoundFor(event("thread.progress", { delta: "Hello" }), "me", NOW)).toEqual({
-      streamed: 5,
+      streamed: { thinking: 0, typing: 5 },
     });
   });
 

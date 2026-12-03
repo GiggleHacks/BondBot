@@ -5,6 +5,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## Unreleased
 
+- New thinking and typing sounds, picked by vote from synthesized candidates. Reasoning now ticks as thinking and the reply as typing, each with its own sound. Each bot keeps one thinking voice, chosen from its id so it sounds the same everywhere: Radar blip, Numbers station, Tritone or Cluster. Typing is a very soft Pin drop for every bot. Every tick is one of several slightly detuned takes, so a patter never repeats exactly. The old relay tick is gone. Same switch as before (While a bot thinks or writes). Files: lib/sounds/tick-voices.ts (voices and synthesis), chat-sounds.ts, chat-sound-events.ts. Not heard in the real app yet.
 - Desktop app: if your server cannot be reached at launch (for example during an update), the setup window now keeps retrying it every 5 seconds and opens by itself, and Existing instance shows the address instead of an empty field. Needs a rebuilt desktop app.
 
 ## Server-side (2026-11-21, no UI version bump)
