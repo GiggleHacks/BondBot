@@ -25,11 +25,15 @@ test("draws every pixel set in each pose and picks one from the style grid", asy
     await captureScreenshot(page, testInfo, `pixel-avatars-${theme}`);
   }
   const picker = page.getByRole("region", { name: "Style picker" });
-  await picker.getByRole("button", { name: "Reaper" }).click();
-  await expect(picker.getByRole("button", { name: "Reaper" })).toHaveAttribute(
+  await picker.getByRole("button", { name: "Wraith" }).click();
+  await expect(picker.getByRole("button", { name: "Wraith" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await expect(picker.locator(".pxa-reaper").first()).toBeVisible();
+  await expect(picker.locator(".pxa-wraith").first()).toBeVisible();
+  await picker.getByRole("button", { name: "Grin" }).click();
+  await expect(
+    picker.locator('canvas.rakazo-operator-avatar[data-set="grin"]').first(),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

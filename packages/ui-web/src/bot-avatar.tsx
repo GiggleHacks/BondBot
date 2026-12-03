@@ -1,5 +1,10 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS, isPixelBotAvatarSet } from "@rakazo/contracts";
+import {
+  BOT_COLOR_LIST,
+  BOT_COLORS,
+  isOperatorBotAvatarSet,
+  isPixelBotAvatarSet,
+} from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -27,6 +32,7 @@ import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { OperatorAvatar } from "./operator-avatar.js";
 import { PixelAvatar } from "./pixel-avatar.js";
 import "./styles.css";
 
@@ -161,6 +167,20 @@ export const BotAvatar = memo(function BotAvatar({
       <PixelAvatar key={effectiveId} {...props} activity={activity} />
     );
   }
+  if (parsed.shapeIndex === undefined && isOperatorBotAvatarSet(avatarSet)) {
+    const props = {
+      set: avatarSet,
+      color: colorDef.hex,
+      identity: effectiveId,
+      size,
+      className,
+    };
+    return activity === undefined ? (
+      <LiveOperatorAvatar key={effectiveId} {...props} status={status} />
+    ) : (
+      <OperatorAvatar key={effectiveId} {...props} activity={activity} />
+    );
+  }
   if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
@@ -218,6 +238,14 @@ function LivePixelAvatar({
 }: ComponentProps<typeof PixelAvatar> & { status?: string }) {
   const activity = useBotAvatarActivity(props.identity ?? "", status);
   return <PixelAvatar {...props} activity={activity} />;
+}
+
+function LiveOperatorAvatar({
+  status,
+  ...props
+}: ComponentProps<typeof OperatorAvatar> & { status?: string }) {
+  const activity = useBotAvatarActivity(props.identity ?? "", status);
+  return <OperatorAvatar {...props} activity={activity} />;
 }
 
 function OrganicAvatar({

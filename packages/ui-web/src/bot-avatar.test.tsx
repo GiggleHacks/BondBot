@@ -12,6 +12,19 @@ import {
 } from "./bot-avatar.js";
 
 describe("BotAvatar", () => {
+  it.each([
+    ["running", "work"],
+    [undefined, "idle"],
+  ])("draws an Operator on a canvas that acts out run status %s", (status, pose) => {
+    const html = renderToString(
+      <BotAvatar color="#FF3E51" identity="maya" avatarSet="nullface" status={status} />,
+    );
+    const canvas = html.match(/<canvas[^>]*>/)?.[0];
+    expect(canvas).toContain("rakazo-operator-avatar");
+    expect(canvas).toContain(`data-pose="${pose}"`);
+    expect(canvas).toContain('data-set="nullface"');
+  });
+
   it("moves a working studio shape like an organic body, without a ring", () => {
     const html = renderToString(
       <BotAvatar color="#8B5CF6::shape_0" identity="maya" status="running" />,

@@ -18,9 +18,8 @@ export function useBotAvatarFamilyLabels(): Record<BotAvatarFamily, string> {
   return {
     classic: t`Classic`,
     aliens: t`Aliens`,
-    robots: t`Evil robots`,
     ghosts: t`Ghosts`,
-    constructs: t`Constructs`,
+    operators: t`Operators`,
   };
 }
 

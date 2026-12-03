@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { isPixelBotAvatarSet } from "@rakazo/contracts";
+import { isOperatorBotAvatarSet, isPixelBotAvatarSet } from "@rakazo/contracts";
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -42,6 +42,7 @@ import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { LogoAvatar } from "./logo-avatar";
+import { OperatorAvatar } from "./operator-avatar";
 import { PixelAvatar } from "./pixel-avatar";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
@@ -140,7 +141,7 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   return <LegacyBotAvatar {...props} />;
 });
 
-/** The Rakazo logo or a pixel set, acting out what the bot is doing. */
+/** The Rakazo logo, a pixel set or an Operator, acting out what the bot is doing. */
 function ActivityBotAvatar({
   color,
   avatarSet,
@@ -168,7 +169,15 @@ function ActivityBotAvatar({
   const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
   return (
     <View style={{ width: size, height: size }}>
-      {isPixelBotAvatarSet(avatarSet) ? (
+      {isOperatorBotAvatarSet(avatarSet) ? (
+        <OperatorAvatar
+          set={avatarSet}
+          color={color}
+          identity={identity}
+          size={size}
+          activity={resolved}
+        />
+      ) : isPixelBotAvatarSet(avatarSet) ? (
         <PixelAvatar
           set={avatarSet}
           color={color}
