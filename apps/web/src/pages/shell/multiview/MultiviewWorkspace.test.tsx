@@ -153,6 +153,59 @@ it("puts four large screens in columns, each above its chat, and remembers it", 
   expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(0);
 });
 
+/** The sidebar row a drag starts from, as the roster marks it. */
+function startRosterDrag(botId: string) {
+  const row = document.createElement("button");
+  row.dataset.rosterBotId = botId;
+  document.body.append(row);
+  act(() => void row.dispatchEvent(new Event("dragstart", { bubbles: true })));
+  return {
+    end: () => {
+      act(() => void row.dispatchEvent(new Event("dragend", { bubbles: true })));
+      row.remove();
+    },
+  };
+}
+
+const dropTargets = () => container.querySelectorAll<HTMLElement>("[data-multiview-drop]");
+
+function fireDrag(target: HTMLElement, type: string) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { dropEffect: "none" } });
+  act(() => void target.dispatchEvent(event));
+  return event;
+}
+
+it("shows a bot dragged from the sidebar in the tile it is dropped on", () => {
+  renderWorkspace(false);
+  const drag = startRosterDrag("b3");
+  const second = dropTargets()[1]!;
+  expect(fireDrag(second, "dragover").defaultPrevented).toBe(true);
+  fireDrag(second, "drop");
+  drag.end();
+
+  expect(
+    [...container.querySelectorAll('[data-testid^="tile-"]')].map((tile) =>
+      tile.getAttribute("data-testid"),
+    ),
+  ).toEqual(["tile-b1", "tile-b3"]);
+  expect(dropTargets()).toHaveLength(0);
+});
+
+it("offers tiles as drop targets only while one of this Space's bots is dragged", () => {
+  renderWorkspace(false);
+  expect(dropTargets()).toHaveLength(0);
+
+  const elsewhere = startRosterDrag("other-space-bot");
+  expect(dropTargets()).toHaveLength(0);
+  elsewhere.end();
+
+  const drag = startRosterDrag("b3");
+  expect(dropTargets()).toHaveLength(2);
+  drag.end();
+  expect(dropTargets()).toHaveLength(0);
+});
+
 it("caps mobile at 2 simultaneous screens and pages to screens 3 and 4", () => {
   localStorage.setItem(
     "bondbot.multiview:space-1",

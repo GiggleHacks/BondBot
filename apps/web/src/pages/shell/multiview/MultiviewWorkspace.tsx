@@ -21,6 +21,7 @@ import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { MultiviewDropTarget, useRosterDraggedBotId } from "./MultiviewDropTarget";
 import { MultiviewTile } from "./MultiviewTile";
 import type { MultiviewCount } from "./multiview-state";
 import {
@@ -115,6 +116,10 @@ export function MultiviewWorkspace({
 
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const liveBotCount = useMemo(() => bots.filter((bot) => !bot.archivedAt).length, [bots]);
+  const draggedBotId = useRosterDraggedBotId();
+  // The sidebar also lists other Spaces' bots, which have no tile here.
+  const droppedBot = draggedBotId ? botsById.get(draggedBotId) : undefined;
+  const droppableBotId = droppedBot && !droppedBot.archivedAt ? droppedBot.id : null;
 
   const mobilePages = mobileMultiviewPageCount(tileIds.length);
   const clampedMobilePage = mobilePage >= mobilePages ? 0 : mobilePage;
@@ -396,10 +401,18 @@ export function MultiviewWorkspace({
               visibleBots.length === 3 &&
               config.threeLayout === "featured" &&
               visibleIndex === 0;
+            const showInSlot = (nextBotId: string) =>
+              updateConfig((prev) => ({
+                ...prev,
+                tileBotIds: swapMultiviewTile(tileIds, slotIndex, nextBotId),
+              }));
             return (
               <div
                 key={bot.id}
-                className={cn("flex min-h-0 min-w-0 flex-col", featured && "md:row-span-2")}
+                className={cn(
+                  "relative flex min-h-0 min-w-0 flex-col",
+                  featured && "md:row-span-2",
+                )}
               >
                 <MultiviewTile
                   bot={bot}
@@ -437,12 +450,7 @@ export function MultiviewWorkspace({
                       chatHeights: withChatHeight(prev.chatHeights, bot.id, height),
                     }))
                   }
-                  onSwapBot={(nextBotId) =>
-                    updateConfig((prev) => ({
-                      ...prev,
-                      tileBotIds: swapMultiviewTile(tileIds, slotIndex, nextBotId),
-                    }))
-                  }
+                  onSwapBot={showInSlot}
                   onRemoveTile={() =>
                     updateConfig((prev) => ({
                       ...prev,
@@ -459,6 +467,9 @@ export function MultiviewWorkspace({
                   outOfSight={drawerOpen || covered || maximizedBotId !== null}
                   modelPicker={modelPicker}
                 />
+                {droppableBotId ? (
+                  <MultiviewDropTarget onDrop={() => showInSlot(droppableBotId)} />
+                ) : null}
               </div>
             );
           })}
