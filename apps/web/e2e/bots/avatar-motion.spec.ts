@@ -46,35 +46,20 @@ test("photo working avatars show a visible ring while idle avatars stay plain", 
   await captureScreenshot(page, testInfo, "avatar-photo-working-and-idle");
 });
 
-test("photo avatar animations stay still when reduced motion is enabled", async ({ page }) => {
+test("photo avatar animations keep playing when reduced motion is enabled", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/e2e/fixtures/avatar-motion.html");
 
   const avatar = page.locator(".avatar-working");
-  await expect(avatar).toBeVisible();
   await expect(avatar).toHaveAttribute("data-working", "true");
-
-  const ring = avatar.locator(".rakazo-bot-avatar-ring");
-  const picture = avatar.locator(".rakazo-bot-avatar-picture");
-  await expect(ring).toBeVisible();
-  const snapshot = () =>
-    Promise.all([
-      ring.evaluate((el: SVGElement) => ({
-        animationName: getComputedStyle(el).animationName,
-        transform: getComputedStyle(el).transform,
-      })),
-      picture.evaluate((el) => ({
-        animationName: getComputedStyle(el).animationName,
-        transform: getComputedStyle(el).transform,
-      })),
-    ]);
-  const first = await snapshot();
-  await page.waitForTimeout(300);
-  const second = await snapshot();
-
-  expect(first[0]?.animationName).toBe("none");
-  expect(first[1]?.animationName).toBe("none");
-  expect(second).toEqual(first);
+  await expect(avatar.locator(".rakazo-bot-avatar-ring")).toHaveCSS(
+    "animation-name",
+    "rakazo-avatar-spin",
+  );
+  await expect(avatar.locator(".rakazo-bot-avatar-picture")).toHaveCSS(
+    "animation-name",
+    "rakazo-avatar-breathe",
+  );
 });
 
 test("working studio shapes move their body like organic avatars, with no ring", async ({

@@ -26,7 +26,7 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { memo, useLayoutEffect, useMemo } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
@@ -300,12 +300,7 @@ function MascotAvatar({
   isWorking: boolean;
   className?: string;
 }) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    reducedMotionSnapshot,
-    () => false,
-  );
-  const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
+  const { ref, visible } = useAvatarMotionVisibility(true);
   const morphMs = 4800 + (seed % 24) * 100;
   // The CSS loops take their timing from the shape family alone; this offset keeps two
   // different bots of one family from moving in unison while copies of one bot still match.
@@ -322,7 +317,7 @@ function MascotAvatar({
     }
     svg.unpauseAnimations?.();
     svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
-  }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
+  }, [ref, visible, isWorking, morphMs, phaseMs]);
   const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
   const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);
 
@@ -363,7 +358,7 @@ function MascotAvatar({
           }
         >
           {/* Only a working body morphs, on the svg clock the effect above sets. */}
-          {morph && !reducedMotion && mode === "working" && isWorking ? (
+          {morph && mode === "working" && isWorking ? (
             <animate
               attributeName="d"
               values={`${body};${morph};${body}`}
@@ -402,18 +397,6 @@ function eyeFill(bodyHex: string): string {
   if (tone === "dark") return "fill-foreground dark:fill-background";
   if (tone === "light") return "fill-background dark:fill-foreground";
   return "fill-background";
-}
-
-const reducedMotionMedia = "(prefers-reduced-motion: reduce)";
-
-function reducedMotionSnapshot(): boolean {
-  return window.matchMedia(reducedMotionMedia).matches;
-}
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const media = window.matchMedia(reducedMotionMedia);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
 }
 
 export function BotShapePreview({

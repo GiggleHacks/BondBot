@@ -488,20 +488,6 @@
     opacity: 0.85;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-body,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-scan,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-action,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
-    animation: none;
-  }
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-gaze,
-  .rakazo-logo-avatar[data-motion][data-activity] .logo-avatar-eye-lid {
-    transition: none;
-  }
-}
-
 /* Native fades temporarily overlap continuing poses; their clocks do not restart. */
 .logo-avatar-layer[data-entering="true"] {
   animation: logo-avatar-layer-in 180ms ease-in-out both;
@@ -523,10 +509,5 @@
   }
   to {
     opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rakazo-logo-avatar[data-motion] .logo-avatar-layer {
-    animation: none;
   }
 }

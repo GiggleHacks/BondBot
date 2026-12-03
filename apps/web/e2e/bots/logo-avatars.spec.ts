@@ -68,7 +68,7 @@ test("resolves real public event shapes without pretending unknown work is think
   }
 });
 
-test("motion changes the gaze, transitions smoothly and stops under reduced motion", async ({
+test("motion changes the gaze, transitions smoothly and ignores reduced motion", async ({
   page,
 }) => {
   await page.goto("/e2e/fixtures/logo-avatars.html");
@@ -101,16 +101,8 @@ test("motion changes the gaze, transitions smoothly and stops under reduced moti
   ).toHaveCSS("transition-duration", "0.18s");
   expect(await selected.locator(".logo-avatar-art > path").first().getAttribute("d")).toBe(source);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const animated = await page
-    .locator(".rakazo-logo-avatar")
-    .evaluateAll((elements) =>
-      elements.flatMap((element) =>
-        element.getAnimations({ subtree: true }).map((animation) => animation.playState),
-      ),
-    );
-  expect(animated).toEqual([]);
-  await expect(scan).toHaveCSS("animation-name", "none");
-  await expect(reading.locator(".logo-avatar-gaze")).toHaveCSS("transition-duration", "0s");
+  await expect(scan).not.toHaveCSS("animation-name", "none");
+  await expect(reading.locator(".logo-avatar-gaze")).not.toHaveCSS("transition-duration", "0s");
 });
 
 test("logo bodies are vector-only and do not request a body raster", async ({ page }) => {
@@ -482,9 +474,7 @@ test("thinking ponders in one direction with a long squint and a small reconside
   }
 });
 
-test("paired blinks last 160ms with uneven spacing and reduced motion opens the eyes", async ({
-  page,
-}) => {
+test("paired blinks last 160ms with uneven spacing", async ({ page }) => {
   await page.goto("/e2e/fixtures/logo-avatars.html");
   const proof = await page
     .getByTestId("same-state-bots")
@@ -527,20 +517,6 @@ test("paired blinks last 160ms with uneven spacing and reduced motion opens the 
     expect(new Set(bot.gaps.map(Math.round)).size).toBe(bot.count);
     for (const duration of bot.durations) expect(duration).toBeCloseTo(160, 2);
   }
-  const eye = page
-    .getByRole("img", { name: "Thinking", exact: true })
-    .locator(".logo-avatar-eye")
-    .first();
-  await eye.evaluate((node) => {
-    const animation = node.getAnimations()[0]!;
-    animation.pause();
-    const effect = animation.effect as KeyframeEffect;
-    const frame = effect.getKeyframes().find((frame) => String(frame.transform).includes("0.06"))!;
-    animation.currentTime = frame.computedOffset * 24000 + Number(effect.getTiming().delay) + 24000;
-  });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(eye).toHaveCSS("animation-name", "none");
-  await expect(eye).toHaveCSS("transform", "none");
 });
 
 test("expressive gaze reads at24/32/38px and stays on the logo silhouette", async ({ page }) => {

@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## Unreleased
+
+- Avatars now move on web and desktop even when the system asks for reduced motion (on Windows: Animation effects off). Covers every animated avatar: Operators, pixel sets, the Rakazo and organic bodies, studio shapes and the working ring on photos. There is no setting to turn it off. Other effects still follow the system setting, and mobile avatars still follow the phone's.
+
 ## v0.17.0 (2026-12-03)  Operator avatars, Spectrum chat colours, voice-note setup
 
 - Chat colours: a new Spectrum choice (Settings > General > Chat colors) gives each kind of activity its own hue as a tinted block with a coloured edge. A folded tool run keeps one dot per kind of tool used. Web and desktop.
