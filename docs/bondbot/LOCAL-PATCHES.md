@@ -61,19 +61,19 @@ taken from the environment at build time (`apps/desktop/scripts/build.mjs` inlin
 falling back to the local stack (`http://127.0.0.1:45173`) when unset — so a development build behaves
 as before, but a shipped build must set it or it offers the local stack to users.
 
-**David must set it** on every desktop build, or his installers lose the cccbox default:
+Set it on every desktop build, or the installers have no default server:
 
-    RAKAZO_CLOUD_URL=https://cccbox.tail2b1072.ts.net:5173 pnpm --filter @rakazo/desktop build
+    RAKAZO_CLOUD_URL= pnpm --filter @rakazo/desktop build
 
 `pnpm --filter @rakazo/desktop build` runs `scripts/build.mjs`, which is where the value is baked. Set it
 in the same environment as the build, e.g. in the release workflow's build step, or in `eas.json`-style
 CI env. `release-desktop.yml` now passes `vars.RAKAZO_CLOUD_URL` (and `vars.RAKAZO_PASSKEY_RP_ID`) into
-that step, so on GitHub he only has to create the repository variable:
+that step, so on GitHub only the repository variable is needed:
 
     Repository → Settings → Secrets and variables → Actions → Variables → New variable
-    RAKAZO_CLOUD_URL = https://cccbox.tail2b1072.ts.net:5173
+    RAKAZO_CLOUD_URL =
 
-Also set `RAKAZO_PASSKEY_RP_ID=cccbox.tail2b1072.ts.net` there, otherwise passkeys bind to `localhost`
+Also set `RAKAZO_PASSKEY_RP_ID=` there, otherwise passkeys bind to `localhost`
 (the RP id is now derived from the cloud URL and needs a domain, not the loopback fallback).
 
 Packaging and notarization are unaffected: only `scripts/build.mjs` reads the value.
