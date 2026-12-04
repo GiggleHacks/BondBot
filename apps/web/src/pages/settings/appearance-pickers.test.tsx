@@ -55,4 +55,7 @@ it("saves the swatch that is clicked", () => {
   act(() => swatch("Spectrum Neon").click());
 
   expect(onChange).toHaveBeenCalledWith("spectrum-neon");
+
+  act(() => swatch("Tactical").click());
+  expect(onChange).toHaveBeenCalledWith("spectrum-tactical");
 });

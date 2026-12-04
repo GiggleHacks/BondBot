@@ -36,7 +36,10 @@ function setup() {
     },
   };
   const deps = {
-    prisma: { starredModel } as unknown as PrismaClient,
+    prisma: {
+      starredModel,
+      space: { findUnique: async () => ({ pausedAt: null }) },
+    } as unknown as PrismaClient,
     events: { publishSpaceChange },
     env: {
       defaultProvider: "fake",

@@ -235,6 +235,7 @@ function ComputerPreview({
             />
             <div
               data-testid="computer-preview-control-tag"
+              // off-scale: tag over the screen preview.
               className="absolute bottom-2 start-2 z-10 flex items-center gap-2 rounded-full bg-black/70 py-1 pe-1 ps-2.5 text-[11px] text-white ring-1 ring-white/20"
             >
               <span
@@ -257,6 +258,7 @@ function ComputerPreview({
         ) : null}
         {taking ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[5] flex justify-center">
+            {/* off-scale: tag over the screen preview. */}
             <span className="rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20">
               Taking control…
             </span>
@@ -270,6 +272,7 @@ function ComputerPreview({
             onClick={onTakeControl}
             className="group/preview absolute inset-0 z-[5] flex cursor-pointer items-end justify-center p-2.5 outline-none transition-all hover:bg-black/15 hover:ring-2 hover:ring-inset hover:ring-emerald-400/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
+            {/* off-scale: hint over the screen preview. */}
             <span className="pointer-events-none rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm ring-1 ring-emerald-400/50 transition-opacity group-hover/preview:opacity-100 group-focus-visible/preview:opacity-100">
               Click to take control
             </span>

@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): the docked screen above the chat.
+// Local addition (BondBot, 2026-11-21): the docked screen above the chat.
 import { createStoredPreference } from "./preferences/stored-preference";
 
 /** Whether the live screen is docked above the chat, on this device. */

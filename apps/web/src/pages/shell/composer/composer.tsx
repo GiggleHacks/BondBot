@@ -61,7 +61,10 @@ import {
   PendingAttachmentChips,
   SlashPicker,
 } from "./composer-parts";
+import type { QuoteActions } from "./composer-quotes";
+import { ComposerQuotes } from "./composer-quotes";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
+import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
@@ -98,7 +101,8 @@ const ComposerBody = memo(function Composer({
   phoneCallsEnabled,
   dictationTranscribe,
   replyTarget,
-  replyQuote,
+  replyQuotes,
+  quoteActions,
   replyTargetName,
   onClearReply,
   mentionTargets,
@@ -144,7 +148,8 @@ const ComposerBody = memo(function Composer({
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
   replyTarget?: ThreadMessage | null;
-  replyQuote?: string | null;
+  replyQuotes?: readonly ArmedQuote[];
+  quoteActions?: QuoteActions;
   replyTargetName?: string;
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
@@ -252,6 +257,8 @@ const ComposerBody = memo(function Composer({
   attachmentsRef.current = pendingAttachments;
   const removeAttachmentRef = useRef(onRemoveAttachment);
   removeAttachmentRef.current = onRemoveAttachment;
+  const selectedSkillRef = useRef(selectedSkill);
+  selectedSkillRef.current = selectedSkill;
   const voiceNotesEnabled = bondbotFeatures.voiceNotes.use();
   const canRecordVoiceNote = voiceNotesEnabled && voiceNotesSupported();
   const talk = useHoldToTalk({
@@ -260,18 +267,37 @@ const ComposerBody = memo(function Composer({
     onBeforeStop: (send) => {
       if (!send) {
         voiceNotes.stageCompanions([]);
+        voiceNotes.stageCompanionText("");
         return;
       }
       const files = attachmentsRef.current;
-      if (!files.length) return;
-      voiceNotes.stageCompanions(
-        files.map((attachment) => ({
-          name: attachment.file.name,
-          mimeType: attachment.file.type,
-          file: attachment.file,
-        })),
-      );
-      for (const attachment of files) removeAttachmentRef.current(attachment);
+      if (files.length) {
+        voiceNotes.stageCompanions(
+          files.map((attachment) => ({
+            name: attachment.file.name,
+            mimeType: attachment.file.type,
+            file: attachment.file,
+          })),
+        );
+        for (const attachment of files) removeAttachmentRef.current(attachment);
+      }
+      const submitted = compositionRef.current;
+      const companionText = serializeComposerPrompt(
+        submitted.text,
+        selectedSkillRef.current,
+      ).trim();
+      if (companionText) {
+        const submission = beginComposerDraftSubmission(draftKeyRef.current, submitted.text);
+        voiceNotes.stageCompanionText(companionText);
+        settleComposerDraftSubmission(draftKeyRef.current, submission, true);
+        if (mountedRef.current) {
+          commitComposition({ text: "", bindings: [] }, false);
+          setMentionQuery(null);
+          setMentionHighlightKey(null);
+          setSlashQuery(null);
+          setSelectedSkill(null);
+        }
+      }
     },
   });
 
@@ -323,7 +349,7 @@ const ComposerBody = memo(function Composer({
     markEdited();
   }, [openPageId]);
   const replyId = replyTarget?.id ?? null;
-  const quote = replyTarget ? (replyQuote ?? null) : null;
+  const quote = replyTarget ? (replyQuotes ?? null) : null;
   const previousReply = useRef({ id: replyId, quote });
   useEffect(() => {
     if (previousReply.current.id !== replyId || previousReply.current.quote !== quote) {
@@ -355,10 +381,10 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkill !== null);
+  } = useComposerLayout(draft, selectedSkill !== null || talk.recording !== null);
   useVoiceNoteShortcut({
     talk,
-    available: !disabled && !onCall && canRecordVoiceNote && draft.trim().length === 0,
+    available: !disabled && !onCall && canRecordVoiceNote,
     textareaRef,
   });
   useLayoutEffect(() => {
@@ -403,8 +429,9 @@ const ComposerBody = memo(function Composer({
     disabled,
     onDropFiles: pickAttachments,
   });
+  const quoted = Boolean(replyTarget && replyQuotes?.length);
   const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0;
+    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || quoted;
 
   function markEdited() {
     setLargePaste(null);
@@ -620,6 +647,13 @@ const ComposerBody = memo(function Composer({
       setPendingAnnounce({});
     }
   }, [replyTarget, replyName, t]);
+  const cancelReply = () => {
+    replyAnnouncementKind.current = "cancelled";
+    setPendingAnnounce(null);
+    onClearReply?.();
+    setReplyAnnouncement(t`Reply cancelled`);
+    textareaRef.current?.focus();
+  };
 
   return (
     // Not a fieldset: inside one, Chromium stops drawing the bar's width-queried contents when the
@@ -649,20 +683,15 @@ const ComposerBody = memo(function Composer({
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
-      {replyTarget ? (
+      {quoted && quoteActions ? (
+        <ComposerQuotes quotes={replyQuotes!} actions={quoteActions} onCancel={cancelReply} />
+      ) : replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
           text={previewMessageText(replyTarget)}
-          quote={replyQuote}
           attachment={replyAttachment(replyTarget.blocks)}
           target={artifactTarget}
-          onDismiss={() => {
-            replyAnnouncementKind.current = "cancelled";
-            setPendingAnnounce(null);
-            onClearReply?.();
-            setReplyAnnouncement(t`Reply cancelled`);
-            textareaRef.current?.focus();
-          }}
+          onDismiss={cancelReply}
         />
       ) : null}
       {attachmentNotice ? (
@@ -717,11 +746,25 @@ const ComposerBody = memo(function Composer({
           onAction={runSlashAction}
         />
       ) : null}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Padding redirects to the keyboard-accessible textarea. */}
       <div
         ref={composerBarRef}
         data-testid="composer-bar"
         data-expanded={expanded}
-        className={`@container/composer grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input ${
+        onMouseDown={(event) => {
+          if (event.button !== 0 || disabled || talk.recording) return;
+          // Only the layout surfaces redirect focus. The textarea handles caret placement.
+          const target = event.target;
+          if (
+            target !== event.currentTarget &&
+            target !== composerFieldRef.current &&
+            target !== composerActionsRef.current
+          )
+            return;
+          event.preventDefault();
+          textareaRef.current?.focus({ preventScroll: true });
+        }}
+        className={`@container/composer grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
@@ -771,7 +814,7 @@ const ComposerBody = memo(function Composer({
             />
           ) : null}
           <HoldToTalkStrip talk={talk} />
-          <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
+          <div className="relative min-w-[8rem] flex-1">
             <textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}
@@ -868,7 +911,8 @@ const ComposerBody = memo(function Composer({
                 }
                 if (action.type === "send") {
                   event.preventDefault();
-                  void send();
+                  if (talk.recording) talk.submit();
+                  else void send();
                   return;
                 }
                 if (
@@ -882,7 +926,7 @@ const ComposerBody = memo(function Composer({
                   event.altKey
                 )
                   return;
-                if (running && !sending && !talk.recording?.locked) {
+                if (running && !sending && !talk.recording) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -924,7 +968,7 @@ const ComposerBody = memo(function Composer({
           expanded={expanded}
           talk={talk}
           running={running}
-          showTalk={canRecordVoiceNote && draft.trim().length === 0}
+          showTalk={canRecordVoiceNote}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           stopDisabled={sending}

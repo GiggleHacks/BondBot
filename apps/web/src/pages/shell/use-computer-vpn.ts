@@ -4,6 +4,8 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countryNameFor, UNKNOWN_COUNTRY } from "../../components/vpn/vpn-labels";
+import type { OpsecWarning } from "../../components/vpn/vpn-opsec";
+import { vpnOpsecWarnings } from "../../components/vpn/vpn-opsec";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { playVpnSound, primeVpnAudio } from "../../lib/vpn-sounds";
@@ -13,6 +15,8 @@ export interface ComputerVpnController {
   pendingBotId: string | null;
   refreshVpn: () => Promise<void>;
   setBotVpn: (input: SetComputerVpnInput) => Promise<BotVpnStatus | null>;
+  /** Privacy problems in the live VPN state: shared addresses, leaks, mislabelled VPNs. */
+  opsec?: OpsecWarning[];
   /** Opens Settings › VPN, where WireGuard files are uploaded and tested. */
   openVpnSettings?: () => void;
 }
@@ -26,6 +30,41 @@ function pollingAllowed(): boolean {
 
 function vpnToastId(botId: string): string {
   return `vpn-down-${botId}`;
+}
+
+/** Privacy warnings already shown this browser session, so a reload does not repeat them. */
+const OPSEC_SEEN_KEY = "bondbot.opsecSeen";
+
+function opsecSeen(): Set<string> {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(OPSEC_SEEN_KEY) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Toasts each new shared-address or wrong-country warning once; outages have their own toast. */
+function toastNewOpsecWarnings(warnings: OpsecWarning[], openBot?: (botId: string) => void): void {
+  const seen = opsecSeen();
+  let changed = false;
+  for (const warning of warnings) {
+    if (warning.kind !== "shared-ip" && warning.kind !== "wrong-country") continue;
+    if (seen.has(warning.id)) continue;
+    seen.add(warning.id);
+    changed = true;
+    const botId = warning.botIds[0];
+    toast.warning(warning.message, {
+      id: `opsec-${warning.id}`,
+      duration: 15_000,
+      action: openBot && botId ? { label: "Change VPN", onClick: () => openBot(botId) } : undefined,
+    });
+  }
+  if (!changed) return;
+  try {
+    sessionStorage.setItem(OPSEC_SEEN_KEY, JSON.stringify([...seen].slice(-200)));
+  } catch {
+    // Private mode: the toast may show again next load.
+  }
 }
 
 export function vpnOutageLabel(status: BotVpnStatus, overview: ComputerVpnOverview): string | null {
@@ -151,6 +190,10 @@ export function useComputerVpn({
       const next = await rpc.computer.vpnState();
       if (request !== latestRequest.current) return;
       notifyOutages(next);
+      toastNewOpsecWarnings(
+        vpnOpsecWarnings(next, (botId) => botNamesRef.current?.get(botId) ?? "A bot"),
+        onOpenBotVpnRef.current,
+      );
       // Same answer as the last one: keep the object so nothing downstream re-renders.
       setOverview((current) =>
         current && JSON.stringify(current) === JSON.stringify(next) ? current : next,
@@ -170,8 +213,9 @@ export function useComputerVpn({
   useEffect(() => dismissTrackedToasts, [dismissTrackedToasts]);
 
   // Refreshes at once, then every 15 s; stops while the tab is hidden or offline and
-  // refreshes once more when it comes back.
+  // refreshes once more when it comes back. A server without VPN support is not asked again.
   const [polls, setPolls] = useState(0);
+  const unsupported = overview?.supported === false;
   useEffect(() => {
     if (spaceId && polling) void refreshVpn();
   }, [spaceId, polling, refreshVpn]);
@@ -180,7 +224,7 @@ export function useComputerVpn({
       void refreshVpn();
       setPolls((count) => count + 1);
     },
-    spaceId && polling ? POLL_MS : null,
+    spaceId && polling && !unsupported ? POLL_MS : null,
     `${spaceId}:${polls}`,
   );
 
@@ -220,14 +264,19 @@ export function useComputerVpn({
   );
 
   const openVpnSettingsStable = useCallback(() => openSettings.current?.(), []);
+  const opsec = useMemo(
+    () => vpnOpsecWarnings(overview, (botId) => botNames?.get(botId) ?? "A bot"),
+    [overview, botNames],
+  );
   return useMemo(
     () => ({
       overview,
       pendingBotId,
       refreshVpn,
       setBotVpn,
+      opsec,
       openVpnSettings: openVpnSettingsStable,
     }),
-    [overview, pendingBotId, refreshVpn, setBotVpn, openVpnSettingsStable],
+    [overview, pendingBotId, refreshVpn, setBotVpn, opsec, openVpnSettingsStable],
   );
 }

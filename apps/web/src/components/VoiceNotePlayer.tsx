@@ -1,9 +1,10 @@
-// Local addition (David, 2026-11-20): Telegram-style voice note player for audio attachments.
+// Local addition (BondBot, 2026-11-20): Telegram-style voice note player for audio attachments.
 import { Spinner } from "@rakazo/ui-web";
 import { Download, Pause, Play } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../lib/pages/artifact-open";
+import { errorCode } from "../lib/query/user-error";
 import {
   formatVoiceTime,
   nextVoiceSpeed,
@@ -28,16 +29,15 @@ let activeDecodes = 0;
 const decodeWaiters: Array<() => void> = [];
 
 async function withDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
-  if (activeDecodes >= MAX_CONCURRENT_DECODES) {
+  while (activeDecodes >= MAX_CONCURRENT_DECODES) {
     await new Promise<void>((resolve) => decodeWaiters.push(resolve));
   }
   activeDecodes += 1;
   try {
     return await task();
   } finally {
-    const next = decodeWaiters.shift();
-    if (next) next();
-    else activeDecodes -= 1;
+    activeDecodes -= 1;
+    decodeWaiters.shift()?.();
   }
 }
 
@@ -98,7 +98,7 @@ export function VoiceNotePlayer({
   const controller = useRef({ pause: () => audio.current?.pause() });
   const life = useRef({ gone: false, loading: false, url: undefined as string | undefined });
   const playWhenReady = useRef(false);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error" | "expired">("idle");
   const [src, setSrc] = useState<string>();
   const [peaks, setPeaks] = useState<number[]>(() => placeholderPeaks(artifactId, VOICE_NOTE_BARS));
   const [analysed, setAnalysed] = useState<number | null>(null);
@@ -154,8 +154,9 @@ export function VoiceNotePlayer({
           setPeaks(result.peaks);
           setAnalysed(result.duration);
         });
-      } catch {
-        if (!state.gone) setStatus("error");
+      } catch (error) {
+        // BondBot: recordings are deleted after two weeks; the transcript stays in the message.
+        if (!state.gone) setStatus(errorCode(error) === "NOT_FOUND" ? "expired" : "error");
       } finally {
         state.loading = false;
       }
@@ -326,7 +327,11 @@ export function VoiceNotePlayer({
         {/* off-scale: time inside the small voice note pill. */}
         <div className="flex items-center justify-between text-[9px] leading-none tabular-nums">
           <span className="opacity-80">
-            {status === "error" ? `Could not load. Tap play to retry.` : label}
+            {status === "error"
+              ? `Could not load. Tap play to retry.`
+              : status === "expired"
+                ? `Audio expired`
+                : label}
           </span>
           <span className="flex items-center gap-2">
             {started ? (

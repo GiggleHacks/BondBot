@@ -8,10 +8,11 @@ import type {
   Run,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { isComputerAllowanceUsed } from "@rakazo/contracts";
+import { COMPUTER_BUSY_ERROR, isComputerAllowanceUsed } from "@rakazo/contracts";
 import {
   COMPUTER_CONTROL_HEARTBEAT_MS,
   COMPUTER_HEARTBEAT_MS,
+  errorCode,
   isRetryableError,
   newClientId,
 } from "@rakazo/core";
@@ -148,6 +149,7 @@ export function useComputerControls({
     setScreenLoadError(null);
   }, [computerBot?.id, screenUrl]);
   const computerBootEpoch = useRef(0);
+  const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
   const [takingControlBotIds, setTakingControlBotIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -187,6 +189,8 @@ export function useComputerControls({
     if (needsBoot) setBootingBotId(targetBotId);
     setComputerError(null);
     setComputerErrorFromScreen(false);
+    setRefusedBootBotId(null);
+    let starting = needsBoot;
     try {
       if (needsBoot) {
         const status = await bootComputerOnce(bootsInFlight.current, targetBotId, () =>
@@ -199,6 +203,7 @@ export function useComputerControls({
         }
         if (!takeControl) setBootingBotId(null);
       }
+      starting = false;
       if (takeControl) {
         expectOwnControlEvent(targetBotId, "computer.takeover.granted");
         const { leaseId } = await rpc.computer
@@ -215,6 +220,15 @@ export function useComputerControls({
         : refreshComputerFor(targetBotId));
     } catch (error) {
       if (!stillThisBoot() || !stillThisBot()) return;
+      if (starting && errorCode(error) === COMPUTER_BUSY_ERROR) {
+        // Another run holds it: the fresh status names the bot instead of a failed boot.
+        await bestEffort("read busy computer status", refreshComputerFor(targetBotId, false));
+        if (!stillThisBoot() || !stillThisBot()) return;
+        if (computerRef.current?.busyBotName) {
+          setRefusedBootBotId(targetBotId);
+          throw error;
+        }
+      }
       setComputerError(
         errorText(error, takeControl ? t`Could not take control` : t`Computer failed to boot`),
       );
@@ -311,6 +325,7 @@ export function useComputerControls({
     if (!computer?.busyBotName) {
       setComputerError(null);
       setComputerErrorFromScreen(false);
+      setRefusedBootBotId(null);
     }
   }, [computer?.busyBotName]);
 
@@ -354,7 +369,7 @@ export function useComputerControls({
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
-  // Local change (David, 2026-11-23): control taken from an in-place view (the docked screen or
+  // Local change (BondBot, 2026-11-23): control taken from an in-place view (the docked screen or
   // the side panel preview), which never opens the full window. It keeps the same check-ins and
   // hand-back as the window does, and releases when that in-place view closes.
   const [dockedControlBotId, setDockedControlBotId] = useState<string | null>(null);
@@ -472,7 +487,7 @@ export function useComputerControls({
   }, []);
 
   /**
-   * Local change (David, 2026-11-21): one press brings the docked screen back in place. A computer
+   * Local change (BondBot, 2026-11-21): one press brings the docked screen back in place. A computer
    * that is not running boots; a running one reconnects its screen. Never opens the full window.
    */
   async function refreshDockedComputer() {
@@ -650,6 +665,8 @@ export function useComputerControls({
     "pageshow",
     resumeAutoReconnect,
   );
+  const busyBotName =
+    !running && refusedBootBotId === ownedComputer?.botId ? ownedComputer?.busyBotName : null;
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (
@@ -703,6 +720,10 @@ export function useComputerControls({
         />
       ) : null}
     </div>
+  ) : busyBotName ? (
+    <p role="status" className="px-6 text-center text-body text-muted-foreground">
+      {t`${busyBotName} is using it`}
+    </p>
   ) : null;
   // Booting shows inline with the screen's own Close; leaving it lets the boot finish.
   const computerBooting =

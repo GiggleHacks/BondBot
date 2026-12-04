@@ -16,8 +16,6 @@ import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConnectionBars } from "../../../components/ConnectionBars";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { ModelBrandIcon, modelBrandKey } from "../../../components/ModelBrandIcon";
-import { ModelSwitcher } from "../../../components/ModelSwitcher";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
@@ -25,6 +23,7 @@ import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
 
@@ -47,7 +46,6 @@ export function ChatHeader({
   onToggleScreenDock,
   multiviewOpen = false,
   onToggleMultiview,
-  onSwitchModel,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -69,18 +67,12 @@ export function ChatHeader({
   onToggleScreenDock?: () => void;
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
-  /** Saves a model switch for the chat's bot; resolves only once it is saved. */
-  onSwitchModel?: (choice: {
-    provider: string;
-    modelId: string;
-  }) => Promise<{ provider: string; modelId: string } | undefined>;
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
   const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
-  const quickModelSwitcherEnabled = bondbotFeatures.quickModelSwitcher.use();
   const asleepId = useId();
   const asleep =
     !inGroup &&
@@ -94,7 +86,7 @@ export function ChatHeader({
       data-testid="chat-header"
       className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 pt-2 pb-3 md:grid-cols-[1fr_minmax(0,auto)_1fr] md:px-[22px] [&_button]:pointer-events-auto"
     >
-      <div className="flex items-center">
+      <div className="flex items-center gap-2">
         {macChrome ? <WindowChrome className="md:hidden" /> : null}
         <Button
           variant="floating"
@@ -106,6 +98,7 @@ export function ChatHeader({
         >
           <ChevronLeft strokeWidth={1.75} className="size-5" />
         </Button>
+        <MessagePinsMenu />
       </div>
       <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">
         {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (
@@ -130,31 +123,6 @@ export function ChatHeader({
               </Button>
             }
           />
-        ) : null}
-        {quickModelSwitcherEnabled &&
-        !inGroup &&
-        active &&
-        modelBrandKey(active.modelProvider, active.modelId) ? (
-          onSwitchModel ? (
-            <div className="contents max-md:hidden">
-              <ModelSwitcher bot={active} onSwitch={onSwitchModel} />
-            </div>
-          ) : (
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="header-model-chip"
-              aria-label={`Model: ${active.modelId ?? ""}`}
-              onClick={onTogglePanel}
-              className="app-no-drag shrink-0 rounded-full p-0 max-md:hidden"
-            >
-              <ModelBrandIcon
-                modelProvider={active.modelProvider}
-                modelId={active.modelId}
-                className="size-[18px]"
-              />
-            </Button>
-          )
         ) : null}
         {asleep ? (
           <span id={asleepId} aria-hidden="true" className="sr-only">

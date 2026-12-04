@@ -186,7 +186,11 @@ export function ComputerOverlay({
               >
                 {takingControl ? (
                   <>
-                    <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                    <Loader2
+                      size={14}
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden
+                    />
                     Taking control…
                   </>
                 ) : (
@@ -258,6 +262,7 @@ export function ComputerOverlay({
                   <div
                     aria-hidden="true"
                     data-testid="computer-overlay-control-badge"
+                    // off-scale: badge over the live screen.
                     className="pointer-events-none absolute bottom-3 start-3 z-10 inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-emerald-400/50"
                   >
                     <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" />
@@ -270,8 +275,13 @@ export function ComputerOverlay({
                   data-testid="computer-overlay-taking-control"
                   className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
                 >
+                  {/* off-scale: badge over the live screen. */}
                   <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-white/20">
-                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                    <Loader2
+                      size={12}
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden
+                    />
                     Taking control…
                   </span>
                 </div>

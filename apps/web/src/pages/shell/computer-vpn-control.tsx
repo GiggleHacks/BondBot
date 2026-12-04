@@ -28,6 +28,7 @@ import { useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
 import { Notice } from "../../components/Notice";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
+import { duplicateProfileIps } from "../../components/vpn/vpn-opsec";
 import type { ComputerVpnController } from "./use-computer-vpn";
 import { isBotVpnBroken, vpnOutageLabel } from "./use-computer-vpn";
 
@@ -352,6 +353,10 @@ export function ComputerVpnPopover({
   if (!overview?.supported || !botVpn || !display) return null;
 
   const busy = vpn.pendingBotId === botId;
+  const duplicateIps = duplicateProfileIps(overview);
+  const botWarnings = (vpn.opsec ?? []).filter(
+    (warning) => warning.kind !== "leak" && warning.botIds.includes(botId),
+  );
   const isTeam = botVpn.computerMode === "team";
   const selectedProfile = botVpn.vpnProfile;
   const locked = botVpn.vpnLocked;
@@ -505,6 +510,11 @@ export function ComputerVpnPopover({
           </div>
         ) : (
           <>
+            {botWarnings.map((warning) => (
+              <Notice key={warning.id} tone={warning.tone}>
+                {warning.message}
+              </Notice>
+            ))}
             {isBotVpnBroken(botVpn) ? (
               <Notice tone={display.state === "blocked" ? "error" : "warning"}>
                 {display.state === "blocked"
@@ -532,8 +542,12 @@ export function ComputerVpnPopover({
                       ? `Direct (${countryLabelFor(overview.hostCountry)})`
                       : "Direct"}
                   </div>
-                  <div className="text-label text-muted-foreground">
-                    {locked ? "Unlock Kill Switch to switch to Direct" : "Your host IP"}
+                  <div className="text-label text-muted-foreground tabular-nums">
+                    {locked
+                      ? "Unlock Kill Switch to switch to Direct"
+                      : overview.hostIp
+                        ? `Server IP ${overview.hostIp}`
+                        : "Your host IP"}
                   </div>
                 </div>
                 {selectedProfile === null ? <Check className="size-4 shrink-0" /> : null}
@@ -541,6 +555,8 @@ export function ComputerVpnPopover({
 
               {overview.profiles.map((prof: VpnProfileInfo) => {
                 const active = selectedProfile === prof.id;
+                const ip = prof.exitIp ?? prof.serverIp ?? null;
+                const sharedIp = Boolean(prof.exitIp && duplicateIps.has(prof.exitIp));
                 const health = getProfileHealth(prof.id, overview);
                 const effectiveHealth =
                   active && isBotVpnBroken(botVpn)
@@ -591,6 +607,23 @@ export function ComputerVpnPopover({
                                 ? "Tunnel dropped"
                                 : "Tunnel down"}
                         </span>
+                        {ip ? (
+                          <span
+                            className={cn(
+                              "ms-1 truncate tabular-nums",
+                              sharedIp && "text-amber-400",
+                            )}
+                            title={
+                              sharedIp
+                                ? "Another VPN file comes out at this same IP address."
+                                : prof.exitIp
+                                  ? "Last seen exit IP"
+                                  : "VPN server IP"
+                            }
+                          >
+                            {ip}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     {active ? <Check className="size-4 shrink-0" /> : null}

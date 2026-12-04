@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): a voice note shows in the chat the moment you let go, thin like the
+// Local addition (BondBot, 2026-11-21): a voice note shows in the chat the moment you let go, thin like the
 // player, with its status underneath: waiting for connection, sending, then transcribing (animated).
 import { Mic, RotateCcw, Trash2, WifiOff } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -16,6 +16,7 @@ type Row = {
   durationMs: number;
   phase: Phase;
   status: string;
+  companionText?: string;
   onRetry?: () => void;
   onDelete?: () => void;
 };
@@ -53,6 +54,7 @@ export function PendingVoiceNotes({ target }: { target: ArtifactTarget }) {
       key: note.clientId,
       durationMs: note.durationMs,
       phase: failed ? "failed" : waiting ? "waiting" : "sending",
+      companionText: note.companionText,
       status: failed
         ? (note.error ?? "Could not send")
         : waiting
@@ -166,6 +168,11 @@ export function PendingVoiceNotes({ target }: { target: ArtifactTarget }) {
                   <img key={url} src={url} alt="" className="size-16 rounded-xl object-cover" />
                 ))}
               </div>
+            ) : null}
+            {row.companionText ? (
+              <p className="max-w-[260px] truncate rounded-xl bg-chat-user/85 px-2.5 py-1 text-body-sm text-chat-user-foreground">
+                {row.companionText}
+              </p>
             ) : null}
             {row.phase === "sending" || row.phase === "waiting" ? (
               <UploadMeter

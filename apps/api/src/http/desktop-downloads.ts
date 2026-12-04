@@ -29,12 +29,14 @@ async function readBuildSidecar(filePath: string): Promise<DesktopBuildSidecar> 
     const raw = await readFile(`${filePath}.json`, "utf8");
     const parsed = JSON.parse(raw) as { version?: unknown; sha256?: unknown };
     return {
-      version: typeof parsed.version === "string" && parsed.version.trim() !== ""
-        ? parsed.version.trim()
-        : null,
-      sha256: typeof parsed.sha256 === "string" && /^[a-fA-F0-9]{64}$/.test(parsed.sha256.trim())
-        ? parsed.sha256.trim().toLowerCase()
-        : null,
+      version:
+        typeof parsed.version === "string" && parsed.version.trim() !== ""
+          ? parsed.version.trim()
+          : null,
+      sha256:
+        typeof parsed.sha256 === "string" && /^[a-fA-F0-9]{64}$/.test(parsed.sha256.trim())
+          ? parsed.sha256.trim().toLowerCase()
+          : null,
     };
   } catch {
     return { version: null, sha256: null };

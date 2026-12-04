@@ -1,7 +1,16 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { createStoredPreference } from "./stored-preference";
 
-export const CHAT_PALETTES = ["off", "spectrum", "spectrum-pastel", "spectrum-neon"] as const;
+export const CHAT_PALETTES = [
+  "off",
+  "spectrum",
+  "spectrum-pastel",
+  "spectrum-neon",
+  "spectrum-tactical",
+  "spectrum-cobalt",
+  "spectrum-ember",
+  "spectrum-matrix",
+] as const;
 
 export type ChatPalette = (typeof CHAT_PALETTES)[number];
 
@@ -21,7 +30,7 @@ const RETIRED_PALETTES = [
 ];
 
 export function isSpectrumPalette(palette: ChatPalette): boolean {
-  return palette === "spectrum" || palette === "spectrum-pastel" || palette === "spectrum-neon";
+  return palette.startsWith("spectrum");
 }
 
 export function parseChatPalette(raw: string | null): ChatPalette {
@@ -48,10 +57,10 @@ export function applyChatPalette(): void {
 
 chatPalettePreference.subscribe(applyChatPalette);
 
-/** Off by default for fresh users: replies run out in a quick burst of typing when enabled. */
+/** On by default: replies run out in a quick burst of typing unless turned off. */
 export const typingEffectPreference = createStoredPreference<boolean>({
   key: "bondbot.typingEffect",
-  parse: (raw) => raw === "on",
+  parse: (raw) => raw !== "off",
   serialize: (enabled) => (enabled ? "on" : "off"),
 });
 

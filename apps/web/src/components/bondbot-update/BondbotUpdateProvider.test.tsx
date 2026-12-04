@@ -63,7 +63,8 @@ it("keeps asking while the server restarts, then reloads once the update has fin
   expect(phase).toBe("restarting");
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
   expect(phase).toBe("reconnecting");
-  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  // The next try waits longer after a failure.
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
   expect(reload).toHaveBeenCalledOnce();
   await act(async () => root.unmount());

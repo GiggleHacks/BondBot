@@ -61,21 +61,31 @@ describe("index.html theme bootstrap", () => {
     expect(root.dataset.os).toBe(os);
   });
 
-  it.each(["on", "monokai", "steel", "mint", "spectrum", "spectrum-pastel", "spectrum-neon", null])(
-    "paints a saved chat palette (%s) the way the preference reads it",
-    (saved) => {
-      const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
-      const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
-      run(
-        { documentElement: root, querySelector: () => null },
-        { platform: "Linux x86_64", maxTouchPoints: 0 },
-        { getItem: (key: string) => (key === "bondbot.chatColors" ? saved : null) },
-        () => ({ matches: false }),
-      );
-      const palette = parseChatPalette(saved);
-      expect(root.dataset.chatColors).toBe(palette === "off" ? undefined : palette);
-    },
-  );
+  it.each([
+    "on",
+    "monokai",
+    "steel",
+    "mint",
+    "spectrum",
+    "spectrum-pastel",
+    "spectrum-neon",
+    "spectrum-tactical",
+    "spectrum-cobalt",
+    "spectrum-ember",
+    "spectrum-matrix",
+    null,
+  ])("paints a saved chat palette (%s) the way the preference reads it", (saved) => {
+    const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+    const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
+    run(
+      { documentElement: root, querySelector: () => null },
+      { platform: "Linux x86_64", maxTouchPoints: 0 },
+      { getItem: (key: string) => (key === "bondbot.chatColors" ? saved : null) },
+      () => ({ matches: false }),
+    );
+    const palette = parseChatPalette(saved);
+    expect(root.dataset.chatColors).toBe(palette === "off" ? undefined : palette);
+  });
 
   it("raises regular text to 420 only on macOS", () => {
     const css = read("../../../../../packages/ui-web/src/styles.css");

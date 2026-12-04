@@ -109,7 +109,7 @@ LOCK = threading.RLock()
 STATE: dict[str, dict] = {"bridges": {}}
 PROFILES: dict[str, dict] = {}
 PROBE_CACHE: dict[str, dict] = {}
-# Local change 2026-11-21 (David): one failed internet check no longer flips a computer to "blocked".
+# Local change 2026-11-21: one failed internet check no longer flips a computer to "blocked".
 # The last good result is kept until FAIL_TOLERANCE checks in a row fail. Tunnel health is unaffected:
 # a down tunnel still shows blocked at once, and the kill switch (iptables) is untouched.
 PROBE_FAILS: dict[str, int] = {}

@@ -1,5 +1,4 @@
 import { Trans } from "@lingui/react/macro";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps } from "react";
@@ -186,7 +185,6 @@ export function ShellChatArea({
   const { activeSnapshot, composerRunning } = view;
   const multiviewEnabled = bondbotFeatures.multiview.use();
   const dockedScreenEnabled = bondbotFeatures.dockedScreen.use();
-  const quickModelSwitcherEnabled = bondbotFeatures.quickModelSwitcher.use();
   const multiviewOpen = multiviewEnabled && multiviewOpenPreference.use();
   const screenDockOn = screenDockPreference.use();
   const showToolActivity = toolActivityPreference.use();
@@ -234,6 +232,8 @@ export function ShellChatArea({
         </Suspense>
       ) : (
         <ChatColumn
+          pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+          onJumpToMessage={jumpToReplyMessage}
           drawerOpen={mobileSidebarOpen}
           covered={panelCoversChat}
           findOpen={findOpen}
@@ -264,27 +264,6 @@ export function ShellChatArea({
                 }
                 multiviewOpen={multiviewOpen}
                 onToggleMultiview={multiviewEnabled ? toggleMultiview : undefined}
-                onSwitchModel={
-                  quickModelSwitcherEnabled
-                    ? async (choice) => {
-                        if (!active) return undefined;
-                        // Resolves only once the server has saved the switch; a failure throws.
-                        const updated = await rpc.bots.update({
-                          botId: active.id,
-                          modelProvider: choice.provider,
-                          modelId: choice.modelId,
-                        });
-                        setBots((current) =>
-                          current.map((bot) => (bot.id === updated.id ? updated : bot)),
-                        );
-                        void bestEffort("refresh bots after a model switch", refreshBots());
-                        return {
-                          provider: updated.modelProvider ?? choice.provider,
-                          modelId: updated.modelId ?? choice.modelId,
-                        };
-                      }
-                    : undefined
-                }
               />
               {screenDockActive && active && !computerOpen ? (
                 <DockedScreen

@@ -63,6 +63,7 @@ describe("the images compose file", () => {
       "postgres",
       "stt",
       "supervisor",
+      "tailscale",
       "tailscale-ingress",
       "updater",
       "vpn",

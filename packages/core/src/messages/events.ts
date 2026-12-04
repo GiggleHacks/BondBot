@@ -7,10 +7,10 @@ import type {
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
-import { sliceWellFormed } from "../primitives/utf8.js";
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
-import { isFeedbackReceiptMessage } from "./message-text.js";
+import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { createSecretMatcher } from "./secret-matcher.js";
 
@@ -78,7 +78,7 @@ export function projectMessages(
     if (event.type === "thread.message.created") {
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
-      if (!isFeedbackReceiptMessage(blocks)) clearLive(event);
+      if (!isMidTurnCardMessage(blocks)) clearLive(event);
       for (const block of blocks) {
         if (block.kind === "subagent") {
           durableSubagents.add(block.agentId);
@@ -332,7 +332,7 @@ export function reduceLiveMessageBlocks(
   current: readonly MessageBlock[],
   update: LiveMessageUpdate,
 ): MessageBlock[] {
-  // Local addition (David, 2026-11-20): the model's reasoning streams in ahead of everything else and keeps growing.
+  // Local addition (BondBot, 2026-11-20): the model's reasoning streams in ahead of everything else and keeps growing.
   if (update.type === "progress" && typeof update.payload?.reasoning === "string") {
     const known = current.find((block) => block.kind === "reasoning");
     const reasoning =

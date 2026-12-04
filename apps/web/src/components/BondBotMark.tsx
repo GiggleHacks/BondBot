@@ -10,7 +10,7 @@ const LazyBondBotUpdatePopover = lazy(() =>
   })),
 );
 
-// Local addition (David, 2026-11-20): the BondBot wordmark drawn with the Quake 1 console font.
+// Local addition (BondBot, 2026-11-20): the BondBot wordmark drawn with the Quake 1 console font.
 /** BONDBOT and its version at the top left of the sidebar; only the B when the sidebar is collapsed. */
 export function BondBotMark({ mini = false }: { mini?: boolean }) {
   const update = useBondbotUpdate();

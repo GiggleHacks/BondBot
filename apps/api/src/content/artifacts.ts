@@ -32,6 +32,7 @@ import {
   IsolationError,
   isRecordNotFound,
   Prisma,
+  VOICE_NOTE_ARTIFACT_NAME_PREFIX,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
@@ -459,6 +460,7 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
     typeof record.createdAt !== "string" ||
     typeof record.id !== "string" ||
     !record.id ||
+    record.id.includes("\u0000") ||
     typeof record.asOf !== "string"
   ) {
     throw new ArtifactListCursorError();
@@ -481,7 +483,7 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
 }
 
 function cursorBotId(value: unknown): string | null {
-  if (value === null || typeof value === "string") return value;
+  if (value === null || (typeof value === "string" && !value.includes("\u0000"))) return value;
   throw new ArtifactListCursorError();
 }
 
@@ -514,6 +516,7 @@ export async function listSpaceArtifacts(
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${actor.spaceId} ${botFilter}
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
+        AND NOT ("mimeType" LIKE 'audio/%' AND name LIKE ${`${VOICE_NOTE_ARTIFACT_NAME_PREFIX}%`})
     ),
     latest AS (
       SELECT DISTINCT ON (COALESCE("rootArtifactId", id))

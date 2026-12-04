@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { FIXED_USER_BUBBLE } from "../use-active-chat";
 import type {
   Bot,
   ComputerReleaseReason,
@@ -19,6 +18,7 @@ import {
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
+import { FIXED_USER_BUBBLE } from "../use-active-chat";
 import {
   MULTIVIEW_DEFAULT_CHAT_HEIGHT,
   MULTIVIEW_MAX_CHAT_HEIGHT,

@@ -43,15 +43,28 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 
+import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
+import { themeMotionPreference } from "../../components/theme-backdrop/theme-motion-pref";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import { mutedChatSoundsPreference } from "../../lib/preferences/chat-sound-mutes-pref";
+import { typingEffectPreference } from "../../lib/preferences/chat-style-prefs";
 import { QueryUserProvider } from "../../lib/query/query";
+import { reasoningPreference } from "../../lib/reasoning-preference";
 import { BondBotSettingsPanel } from "./BondBotSettingsPanel";
+
+function resetFeaturePreferences() {
+  localStorage.clear();
+  for (const pref of Object.values(bondbotFeatures)) pref.set(true);
+  reasoningPreference.set(true);
+  typingEffectPreference.set(true);
+  screenBackdropPreference.set(true);
+  themeMotionPreference.set("on");
+  localStorage.clear();
+}
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  localStorage.clear();
-  for (const pref of Object.values(bondbotFeatures)) pref.set(false);
+  resetFeaturePreferences();
   mutedChatSoundsPreference.set([]);
   vi.clearAllMocks();
 });
@@ -83,17 +96,72 @@ async function mountPanel() {
   };
 }
 
-it("defaults optional BondBot features to off and persists toggles", async () => {
+const FEATURE_SWITCH_TEST_IDS = [
+  "bondbot-feature-multiview",
+  "bondbot-feature-dockedScreen",
+  "bondbot-feature-connectionBars",
+  "bondbot-feature-hostStats",
+  "bondbot-feature-stopAllButton",
+  "bondbot-feature-voiceNotes",
+  "bondbot-feature-largeUploads",
+  "bondbot-feature-reasoning",
+  "bondbot-feature-typingEffect",
+  "bondbot-feature-foldLongMessages",
+  "bondbot-feature-modelSwitchFx",
+  "bondbot-feature-screenBackdrop",
+  "bondbot-feature-themeMotion",
+] as const;
+
+function switchStates(container: HTMLElement): (string | null | undefined)[] {
+  return FEATURE_SWITCH_TEST_IDS.map((testId) =>
+    container
+      .querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
+      ?.getAttribute("aria-checked"),
+  );
+}
+
+it("defaults every BondBot feature to on and persists a toggle", async () => {
+  expect(bondbotFeatures.multiview.get()).toBe(true);
+  expect(reasoningPreference.get()).toBe(true);
+  expect(themeMotionPreference.get()).toBe("on");
+
   const view = await mountPanel();
+  expect(switchStates(view.container)).toEqual(FEATURE_SWITCH_TEST_IDS.map(() => "true"));
+  const allButton = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="bondbot-features-toggle-all"]',
+  );
+  expect(allButton?.textContent).toBe("Turn all off");
+
   const multiviewSwitch = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="bondbot-feature-multiview"]',
   );
-  expect(multiviewSwitch).not.toBeNull();
-  expect(multiviewSwitch?.getAttribute("aria-checked")).toBe("false");
-
   await act(async () => multiviewSwitch?.click());
-  expect(bondbotFeatures.multiview.get()).toBe(true);
-  expect(localStorage.getItem("bondbot.feature.multiview")).toBe("on");
+  expect(bondbotFeatures.multiview.get()).toBe(false);
+  expect(localStorage.getItem("bondbot.feature.multiview")).toBe("off");
+  expect(allButton?.textContent).toBe("Turn all on");
+  await view.cleanup();
+});
+
+it("turns every BondBot feature on or off at once", async () => {
+  for (const pref of Object.values(bondbotFeatures)) pref.set(false);
+  reasoningPreference.set(false);
+  typingEffectPreference.set(false);
+  screenBackdropPreference.set(false);
+  themeMotionPreference.set("off");
+
+  const view = await mountPanel();
+  const allButton = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="bondbot-features-toggle-all"]',
+  );
+  await act(async () => allButton?.click());
+  expect(switchStates(view.container)).toEqual(FEATURE_SWITCH_TEST_IDS.map(() => "true"));
+  expect(screenBackdropPreference.get()).toBe(true);
+  expect(themeMotionPreference.get()).toBe("on");
+
+  await act(async () => allButton?.click());
+  expect(switchStates(view.container)).toEqual(FEATURE_SWITCH_TEST_IDS.map(() => "false"));
+  expect(bondbotFeatures.multiview.get()).toBe(false);
+  expect(themeMotionPreference.get()).toBe("off");
   await view.cleanup();
 });
 

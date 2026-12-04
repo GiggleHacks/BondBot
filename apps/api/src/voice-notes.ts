@@ -38,7 +38,13 @@ import {
   VoiceNoteRequestError,
   VoiceNoteUserError,
 } from "./voice/voice-note-errors.js";
-import { readCompanionIds, removeNoteWorkingCopies } from "./voice/voice-note-files.js";
+import { expireVoiceNoteAudio } from "./voice/voice-note-expiry.js";
+import {
+  readCompanionIds,
+  readCompanionText,
+  removeNoteWorkingCopies,
+  saveVoiceNoteCompanions,
+} from "./voice/voice-note-files.js";
 import { sweepOrphanDirs } from "./voice/voice-note-orphans.js";
 import {
   cutPiece,
@@ -73,6 +79,8 @@ const ABANDONED_MS = 7 * 24 * 60 * 60_000;
 const FAILED_KEEP_MS = 14 * 24 * 60 * 60_000;
 /** Folders no note owns are looked for this often, and only once they are this old. */
 const ORPHAN_SWEEP_MS = 10 * 60_000;
+/** How often the audio of old voice notes is checked for expiry. */
+const AUDIO_EXPIRY_SWEEP_MS = 60 * 60_000;
 const ORPHAN_GRACE_MS = 10 * 60_000;
 /** A provider that keeps failing stops the note here; the person can retry it. */
 const MAX_TRIES = 4;
@@ -176,52 +184,6 @@ function publicNote(row: {
  * the member's voice connections, and sends the audio plus its transcript as their message.
  */
 
-const CompanionBody = z.object({
-  companionArtifactIds: z.array(z.string().min(1).max(80)).max(8).optional(),
-});
-
-async function saveCompanionIds(
-  deps: VoiceNoteDeps,
-  actor: { userId: string; spaceId: string },
-  row: { id: string; botId: string | null; groupId: string | null },
-  request: Request,
-) {
-  const raw = await readBoundedBody(request, 8_000);
-  if (raw === null) throw new VoiceNoteRequestError(413, "Request body is too large.");
-  if (!raw.trim()) return;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new VoiceNoteRequestError(400, "Invalid companion attachment payload.");
-  }
-  const validated = CompanionBody.safeParse(parsed);
-  if (!validated.success) {
-    throw new VoiceNoteRequestError(400, "Invalid companion attachment payload.");
-  }
-  const ids = [...new Set(validated.data.companionArtifactIds ?? [])];
-  if (!ids.length) return;
-  if (
-    deps.env.maxAttachmentsPerMessage !== undefined &&
-    ids.length + 1 > deps.env.maxAttachmentsPerMessage
-  ) {
-    throw new VoiceNoteRequestError(400, "Too many files attached to this voice note.");
-  }
-  const found = await deps.prisma.artifact.findMany({
-    where: { id: { in: ids }, spaceId: actor.spaceId, userId: actor.userId },
-    select: { id: true, botId: true, groupId: true },
-  });
-  const ok = ids.every((id) => {
-    const artifact = found.find((item) => item.id === id);
-    if (!artifact) return false;
-    return row.groupId ? artifact.groupId === row.groupId : artifact.botId === row.botId;
-  });
-  if (!ok) throw new VoiceNoteRequestError(400, "Those files cannot be sent with this voice note.");
-  const dir = noteDir(deps, row.id);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, "companions.json"), JSON.stringify(ids));
-}
-
 export function createVoiceNotes(deps: VoiceNoteDeps) {
   const log = getLogger();
   const tries = new Map<string, number>();
@@ -231,6 +193,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
   // Aborts running conversions when the server stops.
   let shutdown = new AbortController();
   let lastOrphanSweep = 0;
+  let lastAudioExpiry = 0;
   const sttEnsurer = deps.env.sttFallback ? createSttModelEnsurer(deps.env.sttFallback) : null;
 
   const changed = (spaceId: string) => deps.events.publishSpaceChange?.(spaceId, "voiceNotes");
@@ -558,13 +521,15 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         }
         await update({ status: "sending", transcript });
       }
+      const companionText = await readCompanionText(dir);
+      const combinedText = [companionText, transcript].filter(Boolean).join("\n\n") || undefined;
       // The nonce makes a repeated send (after a crash) return the first one.
       await sendThreadMessage(
         { ...deps, maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage },
         actor,
         target,
         {
-          text: transcript || undefined,
+          text: combinedText,
           artifactIds: [artifactId, ...(await readCompanionIds(dir))],
           imageHandling: "file",
           clientNonce: `voice-note:${id}`,
@@ -677,6 +642,19 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     if (Date.now() - lastOrphanSweep >= ORPHAN_SWEEP_MS) {
       lastOrphanSweep = Date.now();
       await sweepOrphanDirs(deps.prisma, deps.env.dataDir, ORPHAN_GRACE_MS);
+    }
+    if (Date.now() - lastAudioExpiry >= AUDIO_EXPIRY_SWEEP_MS) {
+      lastAudioExpiry = Date.now();
+      const removed = await expireVoiceNoteAudio(
+        deps,
+        actorFor,
+        (actor, familyId) => deleteArtifactFamily(deps, actor, { familyId }),
+        (error) =>
+          log.warn("expired voice note audio was not removed", {
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+      );
+      if (removed > 0) log.info("voice note audio expired", { count: removed });
     }
   }
 
@@ -909,7 +887,7 @@ export function mountVoiceNoteRoutes(
           );
         }
         // Validate and persist companions before queuing so processing never races or ships without them.
-        await saveCompanionIds(deps, actor, row, c.req.raw);
+        await saveVoiceNoteCompanions(deps, actor, row, c.req.raw);
         await deps.prisma.voiceNote.update({
           where: { id: row.id },
           data: { status: "queued", error: null },

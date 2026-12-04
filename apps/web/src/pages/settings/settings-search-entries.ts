@@ -1,6 +1,6 @@
 import type { SettingsSection } from "../shell/shell-overlay-url";
 
-// Local addition (David, 2026-12-02): search across Settings. Names are listed by hand, so a new
+// Local addition (BondBot, 2026-12-02): search across Settings. Names are listed by hand, so a new
 // setting needs a line here to be found. Keep the text equal to what the page shows.
 export type SettingsSearchEntry = {
   section: SettingsSection;
@@ -27,9 +27,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // BondBot tab entries
   {
     section: "bondbot",
-    label: "Header quick model switcher",
+    label: "Turn all BondBot features on or off",
     group: "BondBot",
-    words: "model chip dropdown scan star",
+    words: "master toggle all features effects enable disable",
+  },
+  {
+    section: "bondbot",
+    label: "Model switch wave",
+    group: "BondBot",
+    words: "model change animation pixel effect",
   },
   {
     section: "bondbot",
@@ -105,15 +111,9 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   },
   {
     section: "bondbot",
-    label: "Animate avatars with reduced motion",
-    group: "BondBot",
-    words: "operator avatars motion",
-  },
-  {
-    section: "bondbot",
     label: "Chat colors",
     group: "BondBot",
-    words: "colours spectrum pastel neon bubbles",
+    words: "colours spectrum pastel neon tactical cobalt ember matrix bubbles",
   },
   { section: "bondbot", label: "Font", group: "BondBot", words: "typeface mono serif" },
   {

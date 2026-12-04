@@ -673,6 +673,16 @@ export function SidebarRoster({
                             }`}
                           >
                             <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />
+                            {vpn!.opsec?.some(
+                              (warning) =>
+                                warning.kind !== "leak" && warning.botIds.includes(item.chat.id),
+                            ) ? (
+                              <span
+                                data-testid="roster-opsec-warning"
+                                title="Privacy warning: open to see it"
+                                className="absolute -end-0.5 -top-0.5 size-2 rounded-[1px] bg-amber-400 ring-1 ring-sidebar"
+                              />
+                            ) : null}
                           </button>
                         }
                       />
@@ -701,13 +711,12 @@ function headerName(group: { title?: string | null; subtitle?: string }): string
   return group.subtitle ? `${group.title}, ${group.subtitle}` : (group.title ?? "");
 }
 
-function formatRosterTime(isoDate?: string | null): string {
+export function formatRosterTime(isoDate?: string | null, now = new Date()): string {
   if (!isoDate) return "";
   try {
     const d = new Date(isoDate);
     if (Number.isNaN(d.getTime())) return "";
     const locale = i18n.locale || "en";
-    const now = new Date();
     const isToday =
       d.getDate() === now.getDate() &&
       d.getMonth() === now.getMonth() &&
@@ -722,8 +731,10 @@ function formatRosterTime(isoDate?: string | null): string {
       d.getMonth() === yesterday.getMonth() &&
       d.getFullYear() === yesterday.getFullYear();
     if (isYesterday) return t`Yesterday`;
-    const diffDays = Math.floor((now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays < 7) {
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfThatDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfToday - startOfThatDay) / (1000 * 60 * 60 * 24));
+    if (dayDiff >= 2 && dayDiff < 7) {
       return d.toLocaleDateString(locale, { weekday: "short" });
     }
     return d.toLocaleDateString(locale, { month: "short", day: "numeric" });

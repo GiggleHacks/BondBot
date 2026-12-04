@@ -27,6 +27,7 @@ function OptionSelect<T extends string>({
   value,
   options,
   onValueChange,
+  placeholder,
   disabled = false,
   required = false,
   size = "default",
@@ -40,6 +41,7 @@ function OptionSelect<T extends string>({
   value: T | null;
   options: readonly SelectOption<T>[];
   onValueChange: (value: T) => void;
+  placeholder?: string;
   disabled?: boolean;
   required?: boolean;
   size?: FieldSize;
@@ -67,7 +69,7 @@ function OptionSelect<T extends string>({
         data-testid={testId}
         className={cn("w-full", className)}
       >
-        <SelectValue />
+        <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       {/* As wide as its longest option, never narrower than the button. */}
       <SelectContent className="w-max max-w-(--available-width) min-w-(--anchor-width)">

@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-22): signal bars in the header. Three green bars = live, two amber =
+// Local addition (BondBot, 2026-11-22): signal bars in the header. Three green bars = live, two amber =
 // slow or reconnecting, one red with a slash = offline. Tap for a small panel and an instant check.
 import { useNow } from "@rakazo/chat-ui/hooks";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";

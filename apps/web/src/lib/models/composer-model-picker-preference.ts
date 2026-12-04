@@ -2,9 +2,12 @@ import { createStoredPreference } from "../preferences/stored-preference";
 
 export const COMPOSER_MODEL_PICKER_STORAGE_KEY = "rakazo.composerModelPicker";
 
-/** Only a saved "on" shows the model in the message box; anything else keeps it off. */
+/**
+ * BondBot: the model sits beside Send unless turned off, since it is the one quick way to switch
+ * models (the chat header has no model button).
+ */
 export function normalizeComposerModelPicker(raw: string | null | undefined): boolean {
-  return raw?.trim().toLowerCase() === "on";
+  return raw?.trim().toLowerCase() !== "off";
 }
 
 export const composerModelPickerPreference = createStoredPreference({

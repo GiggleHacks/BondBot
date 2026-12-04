@@ -46,10 +46,8 @@ export function SidebarHeader({
   setCreateBotOpen: (open: boolean) => void;
 }) {
   const { t } = useLingui();
-  // A desktop window with the system's own frame draws no controls in the page, so it must not
-  // reserve room for them: the logo sits at the far left as in a browser.
-  const hasWindowChrome =
-    Boolean(desktopBridge()) && windowChromeKind(desktopBridge()) !== "spacer";
+  const chromeKind = windowChromeKind(desktopBridge());
+  const hasWindowChrome = chromeKind !== "none";
   // The rail holds the window controls from md up; the phone drawer still needs them.
   const rail = useAppRail();
   // In the icon rail the actions stack, so a label above or below covers its neighbour.

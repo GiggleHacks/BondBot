@@ -22,6 +22,8 @@ const { speak, activeCall } = vi.hoisted(() => ({
   speak: vi.fn(async () => undefined),
   activeCall: { current: null as { phase: string } | null },
 }));
+// The microphone picker reads devices; these tests cover the voice provider.
+vi.mock("./MicrophoneSetting", () => ({ MicrophoneSetting: () => null }));
 vi.mock("../../lib/calls/tts.js", () => ({ speaker: { speak, state: {} } }));
 vi.mock("../../lib/calls/call-session", () => ({ useCallSession: () => activeCall.current }));
 vi.mock("../../lib/query/rpc", () => ({
@@ -34,10 +36,13 @@ vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray) => parts.join("");
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, OptionSelect, Switch, useCopyText } = await importOriginal<typeof UiWeb>();
+  const { Disclosure, Label, OptionSelect, Switch, useCopyText } =
+    await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: ({
       variant: _variant,
@@ -55,6 +60,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     OptionSelect,
     Switch,
+    Label,
     Disclosure,
     useCopyText,
   };
@@ -172,10 +178,8 @@ describe("a save that succeeded stays a success when the read after it fails", (
         reconnect.click();
       });
       await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
-      // The test catalog leaves the provider name out of "Connected {name}.".
-      await vi.waitFor(() =>
-        expect(container.querySelector('div[role="status"]')?.textContent).toBe("Connected ."),
-      );
+      // The test catalog leaves the provider name out of "Connected {name}".
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connected "));
       expect(errorShown(container)).not.toBe("Could not connect this voice provider");
     } finally {
       await close();

@@ -102,12 +102,17 @@ export function ChatPalettePicker({
     spectrum: "Spectrum",
     "spectrum-pastel": "Spectrum Pastel",
     "spectrum-neon": "Spectrum Neon",
+    "spectrum-tactical": "Tactical",
+    "spectrum-cobalt": "Cobalt",
+    "spectrum-ember": "Ember",
+    "spectrum-matrix": "Matrix",
   };
   return (
     <ToggleGroup
       variant="segmented"
       size="sm"
       spacing={1}
+      className="max-w-full flex-wrap"
       data-testid="chat-palette-select"
       aria-label={t`Chat colors`}
       value={[value]}

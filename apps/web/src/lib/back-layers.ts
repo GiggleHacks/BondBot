@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): the phone's Back gesture closes the top open layer (menu,
+// Local addition (BondBot, 2026-11-21): the phone's Back gesture closes the top open layer (menu,
 // side panel, settings window, computer window, full screen) instead of leaving the app.
 // Each open layer owns one browser history entry; closing a layer in the app removes its entry.
 type Layer = { id: string; close: () => void };

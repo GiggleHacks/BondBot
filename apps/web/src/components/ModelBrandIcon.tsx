@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-20): shows which model vendor a bot is using in the sidebar roster.
+// Local addition (BondBot, 2026-11-20): shows which model vendor a bot is using in the sidebar roster.
 // Icons are the MIT-licensed @lobehub/icons-static-svg marks, served from /model-icons/.
 
 import { MODEL_BRAND_COLORS } from "../lib/model-label";

@@ -3,10 +3,31 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
-## v0.19.4 / 1.21.4 (2026-12-04)  Desktop build config for self-hosted servers
+## Unreleased  Desktop build config for self-hosted servers
 
 - Desktop builds take their default server from the build-time `RAKAZO_CLOUD_URL` setting instead of an address hardcoded in source. Unset means the local stack.
 - Passkeys use `localhost` as the relying party when the default server is an IP address rather than a domain.
+
+## v0.20.0 / 1.22.0 (2026-12-05)  Rakazo update, privacy checks, network card, pixel model-switch wave
+
+- Base: merged 512 upstream Rakazo commits (math in replies, multi-quote replies, avatar files, new checks), keeping every BondBot change.
+- Model switching: the model chip at the top of the chat is gone; the picker by Send stays. Saving a new model plays a short wave of chunky pixels from the picker in the maker's colour (Settings › BondBot › Model switch wave).
+- Server stats: chunky 12-block pixel meters for CPU and RAM and stepped signal bars for ping. The stats route now checks the session with the API.
+- Side panel: a slightly different surface from the chat, for depth.
+- Voice notes: recordings are deleted after two weeks (the transcript stays), are no longer listed in Files, and an expired one says "Audio expired". Fixed the waveform decoder locking up after a few notes.
+- Bot panel: a Network card with the bot's public IP, country, route, Kill Switch and computer; Routines moved below Pages and Scratchpad.
+- VPN: every VPN in the picker and in Settings › VPN shows its exit or server IP; Settings › VPN counts the files. Test plays a dark sonar blip on success and a dead-line buzz on failure; Test all runs one file at a time and plays one sound at the end. A Space may keep up to 60 VPN files.
+- Privacy checks: warnings when bots share one IP ("Warning: These two bots are sharing the same IP address"), when a VPN drops to the server's own IP, when a bot has no VPN while others do, and when a VPN comes out in another country than its label. Each shows once as a toast, in the bot's panel and VPN picker, in Settings › VPN, and as an amber dot on the sidebar flag.
+- BondBot settings: regrouped into Look, Workspace and Chat & motion, with one Turn all on/off button; avatar motion always runs.
+- Fixes from the code audit: one tab sends the shared outbox at a time; a cancelled send no longer stalls the queue; large uploads keep at most a tenth of the disk free; the update screen backs off while the API restarts; named admins alone may update a server that has them; source updates start pnpm on Windows; VPN state is not polled on servers without VPN support.
+- README: a Multiview section with an illustration.
+
+## v0.19.4 / 1.21.4 (2026-12-04)  Default-on BondBot features, companion text for voice notes, new Spectrum palettes, and refreshed app icon
+
+- BondBot Settings (`BondBotSettingsPanel.tsx`): added a top **Enable all BondBot features** master switch and **Turn all on** button; changed BondBot optional features, Show reasoning, Typing effect, Screen backdrop, and Theme animation to default **On** for unset preferences while preserving existing saved `"off"` choices.
+- Voice notes & composer: keep the text composer active while recording a voice note so typed/pasted draft text and attachments are staged as companion text (`companion-text.txt`) and sent together in the same message; extracted `saveVoiceNoteCompanions` into `apps/api/src/voice/voice-note-files.ts`.
+- Chat colors: added four new Spectrum palettes — **Tactical**, **Cobalt**, **Ember**, and **Matrix** (`chat-spectrum.css`, `theme.js`, `appearance-pickers.tsx`).
+- Branding & icons: updated desktop `icon.ico` / `icon.png`, `app-icons/default.png`, `apps/web/public/app-icons/default.webp`, and `DesktopDownloadSettings.tsx` icon source (`/icon-512.png`).
 
 ## v0.19.3 / 1.21.3 (2026-12-04)  Silent background auto-updates & server binary pre-sync
 
@@ -58,7 +79,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## Server-side (2026-11-21, no UI version bump)
 
-- Auto-pay: with a spending limit set, a pay click that the limit allows no longer asks 'Pay on <site>?' (run-tool-gate.ts, autoPaid). Saved-card and saved-login approvals still ask. The limit still refuses anything over it, in another currency (limit currencies are only usd/eur/gbp/ils) or whose price cannot be read, and counts the click just before the press. With NO limit set, paying still asks every time. Limit set by David: 1.00 USD in total (period none; Settings can change it). DB row in spending_limits; patch in ui-autopay-20261121/. Rollback tag: pre-autopay-20261121 (and delete the spending_limits row to restore the old behaviour fully).
+- Auto-pay: with a spending limit set, a pay click that the limit allows no longer asks 'Pay on <site>?' (run-tool-gate.ts, autoPaid). Saved-card and saved-login approvals still ask. The limit still refuses anything over it, in another currency (limit currencies are only usd/eur/gbp/ils) or whose price cannot be read, and counts the click just before the press. With NO limit set, paying still asks every time. Limit set by the owner: 1.00 USD in total (period none; Settings can change it). DB row in spending_limits; patch in ui-autopay-20261121/. Rollback tag: pre-autopay-20261121 (and delete the spending_limits row to restore the old behaviour fully).
 
 ## v0.1.12 (2026-11-21)
 

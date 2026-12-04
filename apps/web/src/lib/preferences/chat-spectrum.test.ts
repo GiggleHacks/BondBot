@@ -45,9 +45,17 @@ describe("the Spectrum chat colours", () => {
     expect(drawn("spectrum", null)).toBe(true);
     expect(drawn("spectrum-pastel", null)).toBe(true);
     expect(drawn("spectrum-neon", null)).toBe(true);
+    expect(drawn("spectrum-tactical", null)).toBe(true);
+    expect(drawn("spectrum-cobalt", null)).toBe(true);
+    expect(drawn("spectrum-ember", null)).toBe(true);
+    expect(drawn("spectrum-matrix", null)).toBe(true);
     expect(drawn("off", "spectrum")).toBe(true);
     expect(drawn("off", "spectrum-pastel")).toBe(true);
     expect(drawn("off", "spectrum-neon")).toBe(true);
+    expect(drawn("off", "spectrum-tactical")).toBe(true);
+    expect(drawn("off", "spectrum-cobalt")).toBe(true);
+    expect(drawn("off", "spectrum-ember")).toBe(true);
+    expect(drawn("off", "spectrum-matrix")).toBe(true);
     expect(drawn("spectrum", "off")).toBe(false);
   });
 
@@ -61,26 +69,35 @@ describe("the Spectrum chat colours", () => {
     expect(hover.some((selector) => button.matches(selector))).toBe(true);
   });
 
-  it("reads back all three Spectrum variations and migrates retired palettes", () => {
+  it("reads back all Spectrum variations and migrates retired palettes", () => {
     expect(parseChatPalette("spectrum")).toBe("spectrum");
     expect(parseChatPalette("spectrum-pastel")).toBe("spectrum-pastel");
     expect(parseChatPalette("spectrum-neon")).toBe("spectrum-neon");
+    expect(parseChatPalette("spectrum-tactical")).toBe("spectrum-tactical");
+    expect(parseChatPalette("spectrum-cobalt")).toBe("spectrum-cobalt");
+    expect(parseChatPalette("spectrum-ember")).toBe("spectrum-ember");
+    expect(parseChatPalette("spectrum-matrix")).toBe("spectrum-matrix");
     expect(parseChatPalette("steel")).toBe("spectrum");
   });
 
-  it.each(["spectrum", "spectrum-pastel", "spectrum-neon"])(
-    "paints %s from the first frame after a reload",
-    (palette) => {
-      const script = read("../../../public/theme.js");
-      const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
-      const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
-      run(
-        { documentElement: root, querySelector: () => null },
-        { platform: "Linux x86_64", maxTouchPoints: 0 },
-        { getItem: (key: string) => (key === "bondbot.chatColors" ? palette : null) },
-        () => ({ matches: false }),
-      );
-      expect(root.dataset.chatColors).toBe(palette);
-    },
-  );
+  it.each([
+    "spectrum",
+    "spectrum-pastel",
+    "spectrum-neon",
+    "spectrum-tactical",
+    "spectrum-cobalt",
+    "spectrum-ember",
+    "spectrum-matrix",
+  ])("paints %s from the first frame after a reload", (palette) => {
+    const script = read("../../../public/theme.js");
+    const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+    const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
+    run(
+      { documentElement: root, querySelector: () => null },
+      { platform: "Linux x86_64", maxTouchPoints: 0 },
+      { getItem: (key: string) => (key === "bondbot.chatColors" ? palette : null) },
+      () => ({ matches: false }),
+    );
+    expect(root.dataset.chatColors).toBe(palette);
+  });
 });

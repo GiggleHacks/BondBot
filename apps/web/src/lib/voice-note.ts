@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-20): helpers for the Telegram-style voice note player.
+// Local addition (BondBot, 2026-11-20): helpers for the Telegram-style voice note player.
 export const VOICE_NOTE_BARS = 40;
 export const VOICE_SPEEDS = [1, 1.5, 2] as const;
 

@@ -224,7 +224,7 @@ export function ComposerActions({
   expanded: boolean;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  /** Hold-to-talk shows beside Send while the draft is empty. */
+  /** Hold-to-talk shows beside Send whenever voice notes are enabled. */
   showTalk: boolean;
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;

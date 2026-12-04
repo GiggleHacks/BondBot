@@ -41,7 +41,7 @@ stylesheet draws the blocks only under `[data-chat-colors="spectrum"]`.
 **Interfaces:** Produces palette id `"spectrum"`, second in `CHAT_PALETTES` (after `off`), label `Spectrum`.
 
 - [ ] Test: `parseChatPalette("spectrum") === "spectrum"`; running `public/theme.js` with
-      `bondbot.chatColors=spectrum` sets `data-chat-colors="spectrum"`.
+  `bondbot.chatColors=spectrum` sets `data-chat-colors="spectrum"`.
 - [ ] Run it, see it fail.
 - [ ] Add the id in the three places. Run it, see it pass.
 
@@ -54,6 +54,7 @@ stylesheet draws the blocks only under `[data-chat-colors="spectrum"]`.
 `src/pages/shell/chat/message-cards.tsx`, `routine-event-row.tsx`, `message-view.tsx`.
 
 **Interfaces:**
+
 - Produces `data-chat-block="needs|helper|computer|files|routine|failed"` on card roots.
   `needs` is present only while the card still waits on the person.
 - Produces `ToolKindDots({ steps })`, rendering `<span data-tool-dots>` with one
@@ -62,8 +63,8 @@ stylesheet draws the blocks only under `[data-chat-colors="spectrum"]`.
 - `ToolActivityDisclosure` gains optional `steps`, and draws the dots when not live.
 
 - [ ] Tests: three shell steps and one web step give dots `["shell","web"]`; a failed step adds
-      `failed`; palette `steel` gives no dots; a running helper card has `data-chat-block="helper"`
-      and a failed one `"failed"`; a pending tool question has `"needs"` and a settled one has none.
+  `failed`; palette `steel` gives no dots; a running helper card has `data-chat-block="helper"`
+  and a failed one `"failed"`; a pending tool question has `"needs"` and a settled one has none.
 - [ ] Run, see them fail.
 - [ ] Implement. Run these and the existing message and card tests, see them pass.
 
@@ -75,6 +76,6 @@ stylesheet draws the blocks only under `[data-chat-colors="spectrum"]`.
 **Interfaces:** Consumes Task 1's id and Task 2's attributes.
 
 - [ ] Palette variables, light-theme darkening for the three new hues, block rules for thinking,
-      tool rows (rail hidden), `data-chat-block`, dots, and a striped settings swatch.
+  tool rows (rail hidden), `data-chat-block`, dots, and a striped settings swatch.
 - [ ] `pnpm check` passes; Biome passes on changed files.
 - [ ] Look at it in a browser, dark and light, then remove any temporary harness.

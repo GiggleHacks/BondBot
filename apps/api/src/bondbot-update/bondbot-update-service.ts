@@ -50,7 +50,7 @@ export class BondbotUpdateForbiddenError extends ClientError {
   }
 }
 
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 
@@ -89,6 +89,8 @@ const defaultRunner: BondbotCommandRunner = (command, args, options) =>
         cwd: options.cwd,
         timeout: options.timeoutMs,
         maxBuffer: 4 * 1024 * 1024,
+        // pnpm is a .cmd script on Windows, which only a shell can start. The arguments are fixed.
+        shell: process.platform === "win32",
       },
       (error, stdout, stderr) => {
         const combined = `${stdout}${stderr}`.trim();
@@ -151,6 +153,8 @@ export async function canManageBondbotUpdate(deps: RouterDeps, actor: Actor): Pr
   if (deps.env?.bondbotAnyMemberUpdate === true) return true;
   if (actor.isDeploymentOwner === true) return true;
   if (await isAdmin(deps, actor.userId)) return true;
+  // Named admins decide alone; the first account stands in only on a server that names none.
+  if ((deps.env?.adminEmails ?? []).length > 0) return false;
   const first = await deps.prisma.user.findFirst({
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },

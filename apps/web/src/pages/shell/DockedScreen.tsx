@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): the live screen docked above the chat, with a draggable
+// Local addition (BondBot, 2026-11-21): the live screen docked above the chat, with a draggable
 // divider, a full screen view and a way to close it. Phone only until 2026-11-28, now every width.
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
@@ -122,7 +122,7 @@ export function DockedScreen({
     !computerScreenError &&
     (!owned.computer || owned.computer.state === "stopped" || owned.computer.state === "suspended");
 
-  // Local change (David, 2026-11-23): no Take control button. A tap on the screen, or opening it full
+  // Local change (BondBot, 2026-11-23): no Take control button. A tap on the screen, or opening it full
   // screen, takes control; a bot that is working on it is asked about first.
   const controlling = Boolean(hasControl && showing);
   const [taking, setTaking] = useState(false);
@@ -173,7 +173,7 @@ export function DockedScreen({
   );
   const saveHeight = () => screenDockHeightPreference.set(latest.current);
 
-  // Local addition (David, 2026-11-21): pinch to zoom the screen like a photo, drag to pan, double-tap
+  // Local addition (BondBot, 2026-11-21): pinch to zoom the screen like a photo, drag to pan, double-tap
   // to zoom in and out. The layer is moved with a CSS transform, so nothing reloads or reconnects.
   const viewRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<HTMLDivElement | null>(null);

@@ -94,6 +94,7 @@ export class VoiceNotes {
   private started = false;
   private starting: { clientId: string; stop: boolean | null } | null = null;
   private stagedWrite: Promise<void> = Promise.resolve();
+  private readonly pendingText = new Map<string, string>();
   private readonly speeds = new Map<string, SpeedTracker>();
   private readonly uploadAborts = new Map<string, AbortController>();
   private readonly uploadProgress = new Map<
@@ -192,6 +193,7 @@ export class VoiceNotes {
       const note = await this.recorder.start({ clientId, ...input });
       this.set({ recording: { clientId, startedAt: note.startedAt, target: note.target } });
     } catch (error) {
+      this.pendingText.delete(clientId);
       await bestEffort("clear voice note companions", sendQueue.clearVoiceCompanions(clientId));
       throw error;
     } finally {
@@ -210,6 +212,8 @@ export class VoiceNotes {
     if (!this.recorder.active) return;
     const clientId = this.snapshot.recording?.clientId ?? null;
     const recording = this.snapshot.recording;
+    const companionText = clientId ? this.pendingText.get(clientId) : undefined;
+    if (clientId) this.pendingText.delete(clientId);
     const dropFinishing = () =>
       this.set({ finishing: this.snapshot.finishing.filter((note) => note.clientId !== clientId) });
     this.set({
@@ -227,7 +231,10 @@ export class VoiceNotes {
           : this.snapshot.finishing,
     });
     try {
-      await this.recorder.finish(send);
+      const finished = await this.recorder.finish(send);
+      if (send && finished && companionText) {
+        await this.store.putNote({ ...finished, companionText });
+      }
       await this.stagedWrite;
       this.stagedWrite = Promise.resolve();
       if (!send && clientId) {
@@ -249,6 +256,15 @@ export class VoiceNotes {
     const clientId = this.recordingClientId();
     if (!clientId) return;
     this.stagedWrite = sendQueue.previewCompanions(clientId, files);
+  }
+
+  /** Typed or pasted draft text staged to go in the same message as this voice note. */
+  stageCompanionText(text: string) {
+    const clientId = this.recordingClientId();
+    if (!clientId) return;
+    const trimmed = text.trim();
+    if (trimmed) this.pendingText.set(clientId, trimmed);
+    else this.pendingText.delete(clientId);
   }
 
   private noteMeter(clientId: string, loaded: number, total: number) {
@@ -459,7 +475,12 @@ export class VoiceNotes {
             },
             completeBody: async (note) => {
               const ids = sendQueue.companionArtifactIds(note.clientId);
-              return ids.length ? JSON.stringify({ companionArtifactIds: ids }) : undefined;
+              const text = note.companionText?.trim();
+              if (!ids.length && !text) return undefined;
+              return JSON.stringify({
+                ...(ids.length ? { companionArtifactIds: ids } : {}),
+                ...(text ? { text } : {}),
+              });
             },
             onDone: (clientId) => {
               this.uploadAborts.delete(clientId);
