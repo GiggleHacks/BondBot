@@ -276,6 +276,7 @@ export function ShellSidebar({
                 aria-label="Search"
                 autoComplete="off"
                 name="sidebar-search-phone"
+                // off-scale: phone search field sized to the sidebar row.
                 className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
               />
             </label>

@@ -85,6 +85,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   signup_surveys: byUser,
   email_sends: byUser,
   trusted_link_sites: byUser,
+  // BondBot: a member's starred models.
+  starred_models: byUser,
   user_model_credentials: byUser,
   user_voice_credentials: byUser,
   user_model_role_choices: byUser,
@@ -293,6 +295,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   space_invites: { skip: "invite links are sent again", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  // BondBot: a voice note being uploaded and transcribed; the sent message carries the result.
+  voice_notes: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
     skip: TRANSIENT,

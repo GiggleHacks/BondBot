@@ -38,13 +38,13 @@ import {
   VoiceNoteRequestError,
   VoiceNoteUserError,
 } from "./voice/voice-note-errors.js";
+import { expireVoiceNoteAudio } from "./voice/voice-note-expiry.js";
 import {
   readCompanionIds,
   readCompanionText,
   removeNoteWorkingCopies,
   saveVoiceNoteCompanions,
 } from "./voice/voice-note-files.js";
-import { expireVoiceNoteAudio } from "./voice/voice-note-expiry.js";
 import { sweepOrphanDirs } from "./voice/voice-note-orphans.js";
 import {
   cutPiece,

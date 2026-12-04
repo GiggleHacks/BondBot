@@ -139,7 +139,7 @@ describe("ComposerModelPicker", () => {
     });
     act(() => smart.click());
 
-    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "acme::smart"));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated));
     expect(rpc.bots.update).toHaveBeenCalledWith({
       botId: "bot-1",
       modelProvider: "acme",

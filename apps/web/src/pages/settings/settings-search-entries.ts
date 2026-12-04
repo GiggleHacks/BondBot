@@ -27,15 +27,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // BondBot tab entries
   {
     section: "bondbot",
-    label: "Enable all BondBot features",
+    label: "Turn all BondBot features on or off",
     group: "BondBot",
-    words: "master toggle all features effects on off",
+    words: "master toggle all features effects enable disable",
   },
   {
     section: "bondbot",
-    label: "Header quick model switcher",
+    label: "Model switch wave",
     group: "BondBot",
-    words: "model chip dropdown scan star",
+    words: "model change animation pixel effect",
   },
   {
     section: "bondbot",
@@ -108,12 +108,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     label: "Theme animation",
     group: "BondBot",
     words: "motion pixel backdrop corrupted void abyss",
-  },
-  {
-    section: "bondbot",
-    label: "Animate avatars with reduced motion",
-    group: "BondBot",
-    words: "operator avatars motion",
   },
   {
     section: "bondbot",

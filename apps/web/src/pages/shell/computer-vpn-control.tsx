@@ -609,7 +609,10 @@ export function ComputerVpnPopover({
                         </span>
                         {ip ? (
                           <span
-                            className={cn("truncate tabular-nums", sharedIp && "text-amber-400")}
+                            className={cn(
+                              "ms-1 truncate tabular-nums",
+                              sharedIp && "text-amber-400",
+                            )}
                             title={
                               sharedIp
                                 ? "Another VPN file comes out at this same IP address."
@@ -618,7 +621,7 @@ export function ComputerVpnPopover({
                                   : "VPN server IP"
                             }
                           >
-                            {`· ${ip}`}
+                            {ip}
                           </span>
                         ) : null}
                       </div>

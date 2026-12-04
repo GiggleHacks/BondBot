@@ -42,18 +42,16 @@ export function BotNetworkCard({
     status.exitCountry ??
     (status.state === "vpn" ? profile?.countryCode : null) ??
     (status.state === "direct" || status.state === "fallback" ? overview.hostCountry : null);
-  const route =
+  const [route, routeDetail] =
     status.state === "vpn"
-      ? `VPN · ${profile ? vpnProfileLabel(profile) : "connected"}`
+      ? ["VPN", profile ? vpnProfileLabel(profile) : null]
       : status.state === "fallback"
-        ? "VPN down · server's own IP"
+        ? ["VPN down", "server's own IP"]
         : status.state === "blocked"
-          ? "Offline · Kill Switch"
+          ? ["Offline", "Kill Switch"]
           : status.state === "stopped"
-            ? profile
-              ? `Asleep · wakes on ${vpnProfileLabel(profile)}`
-              : "Asleep · wakes on Direct"
-            : "Direct · server's own IP";
+            ? ["Asleep", `wakes on ${profile ? vpnProfileLabel(profile) : "Direct"}`]
+            : ["Direct", "server's own IP"];
   const warnings = (vpn.opsec ?? []).filter(
     // A dropped VPN already has its own alert at the top of the panel.
     (warning) => warning.kind !== "leak" && warning.botIds.includes(botId),
@@ -92,14 +90,16 @@ export function BotNetworkCard({
         <Row label="Route">
           <span
             className={cn(
-              "truncate",
+              "shrink-0",
               status.state === "vpn" && "text-success",
               (status.state === "fallback" || status.state === "direct") && "text-warning",
-              status.state === "blocked" && "text-destructive",
             )}
           >
             {route}
           </span>
+          {routeDetail ? (
+            <span className="truncate text-muted-foreground">{routeDetail}</span>
+          ) : null}
         </Row>
         <Row label="Kill Switch">
           <span className="text-muted-foreground">

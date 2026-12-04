@@ -3,6 +3,20 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.20.0 / 1.22.0 (2026-12-05)  Rakazo update, privacy checks, network card, pixel model-switch wave
+
+- Base: merged 512 upstream Rakazo commits (math in replies, multi-quote replies, avatar files, new checks), keeping every BondBot change.
+- Model switching: the model chip at the top of the chat is gone; the picker by Send stays. Saving a new model plays a short wave of chunky pixels from the picker in the maker's colour (Settings › BondBot › Model switch wave).
+- Server stats: chunky 12-block pixel meters for CPU and RAM and stepped signal bars for ping. The stats route now checks the session with the API.
+- Side panel: a slightly different surface from the chat, for depth.
+- Voice notes: recordings are deleted after two weeks (the transcript stays), are no longer listed in Files, and an expired one says "Audio expired". Fixed the waveform decoder locking up after a few notes.
+- Bot panel: a Network card with the bot's public IP, country, route, Kill Switch and computer; Routines moved below Pages and Scratchpad.
+- VPN: every VPN in the picker and in Settings › VPN shows its exit or server IP; Settings › VPN counts the files. Test plays a dark sonar blip on success and a dead-line buzz on failure; Test all runs one file at a time and plays one sound at the end. A Space may keep up to 60 VPN files.
+- Privacy checks: warnings when bots share one IP ("Warning: These two bots are sharing the same IP address"), when a VPN drops to the server's own IP, when a bot has no VPN while others do, and when a VPN comes out in another country than its label. Each shows once as a toast, in the bot's panel and VPN picker, in Settings › VPN, and as an amber dot on the sidebar flag.
+- BondBot settings: regrouped into Look, Workspace and Chat & motion, with one Turn all on/off button; avatar motion always runs.
+- Fixes from the code audit: one tab sends the shared outbox at a time; a cancelled send no longer stalls the queue; large uploads keep at most a tenth of the disk free; the update screen backs off while the API restarts; named admins alone may update a server that has them; source updates start pnpm on Windows; VPN state is not polled on servers without VPN support.
+- README: a Multiview section with an illustration.
+
 ## v0.19.4 / 1.21.4 (2026-12-04)  Default-on BondBot features, companion text for voice notes, new Spectrum palettes, and refreshed app icon
 
 - BondBot Settings (`BondBotSettingsPanel.tsx`): added a top **Enable all BondBot features** master switch and **Turn all on** button; changed BondBot optional features, Show reasoning, Typing effect, Screen backdrop, and Theme animation to default **On** for unset preferences while preserving existing saved `"off"` choices.

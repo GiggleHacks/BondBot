@@ -1,8 +1,8 @@
 (() => {
   // Chunky pixel meters: CPU and RAM as segmented block bars, the server's ping as stepped signal
   // bars. Square corners and whole-pixel sizes keep every block crisp.
-  var SEGMENTS = 12;
-  var style = document.createElement("style");
+  const SEGMENTS = 12;
+  const style = document.createElement("style");
   style.id = "bb-host-stats-style";
   style.textContent =
     "#bb-host-stats{margin:0 12px 2px;padding:6px 8px 7px;border-radius:4px;background:color-mix(in srgb,currentColor 5%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 9%,transparent);color:color-mix(in srgb,currentColor 55%,transparent);font:700 10px/1 'JetBrains Mono Variable','JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:tabular-nums;user-select:none}" +
@@ -20,9 +20,9 @@
     "#bb-host-stats .host{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:none;letter-spacing:0;font-weight:600}" +
     "#bb-host-stats .ok{--bb-tone:#3dba6a}#bb-host-stats .warn{--bb-tone:#e0a100}#bb-host-stats .hot{--bb-tone:#e5484d}" +
     "#bb-host-stats .v.ok,#bb-host-stats .ping.ok{color:#3dba6a}#bb-host-stats .v.warn,#bb-host-stats .ping.warn{color:#e0a100}#bb-host-stats .v.hot,#bb-host-stats .ping.hot{color:#e5484d}";
-  var blocks = "";
-  for (var i = 0; i < SEGMENTS; i++) blocks += '<span class="blk"></span>';
-  var el = document.createElement("div");
+  let blocks = "";
+  for (let i = 0; i < SEGMENTS; i++) blocks += '<span class="blk"></span>';
+  const el = document.createElement("div");
   el.id = "bb-host-stats";
   el.setAttribute("role", "group");
   el.setAttribute("aria-label", "Server stats");
@@ -51,26 +51,26 @@
     node.classList.add(level);
   }
   function paint(value, bar, pct) {
-    var level = tone(pct);
+    const level = tone(pct);
     setTone(value, level);
     setTone(bar, level);
-    var lit = pct <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, pct) / 100) * SEGMENTS));
-    var cells = bar.children;
-    for (var i = 0; i < cells.length; i++) {
+    const lit = pct <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, pct) / 100) * SEGMENTS));
+    const cells = bar.children;
+    for (let i = 0; i < cells.length; i++) {
       cells[i].classList.toggle("on", i < lit);
       cells[i].classList.toggle("peak", i === lit - 1);
     }
   }
   // A null time means the server did not answer.
   function connection(ms) {
-    var level = ms === null || ms >= 400 ? "hot" : ms >= 150 ? "warn" : "ok";
-    var strength = ms === null ? 0 : ms < 60 ? 4 : ms < 150 ? 3 : ms < 400 ? 2 : 1;
-    var sig = el.querySelector('[data-k="sig"]');
-    var ping = el.querySelector('[data-k="ping"]');
+    const level = ms === null || ms >= 400 ? "hot" : ms >= 150 ? "warn" : "ok";
+    const strength = ms === null ? 0 : ms < 60 ? 4 : ms < 150 ? 3 : ms < 400 ? 2 : 1;
+    const sig = el.querySelector('[data-k="sig"]');
+    const ping = el.querySelector('[data-k="ping"]');
     setTone(sig, level);
     setTone(ping, level);
-    var bars = sig.children;
-    for (var i = 0; i < bars.length; i++) bars[i].classList.toggle("on", i < strength);
+    const bars = sig.children;
+    for (let i = 0; i < bars.length; i++) bars[i].classList.toggle("on", i < strength);
     ping.textContent = ms === null ? "offline" : ms + "ms";
   }
   function enabled() {
@@ -85,7 +85,7 @@
       el.remove();
       return;
     }
-    var footer = document.querySelector('[data-testid="sidebar-footer"]');
+    const footer = document.querySelector('[data-testid="sidebar-footer"]');
     if (!footer || footer.className.indexOf("flex-col") !== -1) {
       el.remove();
       return;
@@ -101,9 +101,10 @@
     if (document.visibilityState === "hidden") return;
     place();
     if (!el.isConnected) return;
-    var sent = performance.now();
+    const sent = performance.now();
     // Older iOS has no AbortSignal.timeout; the request then simply has no time limit.
-    var signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(5000) : undefined;
+    const signal =
+      typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(5000) : undefined;
     fetch("/host-stats", { cache: "no-store", signal: signal })
       .then((r) => {
         connection(r.ok ? Math.round(performance.now() - sent) : null);
@@ -112,14 +113,14 @@
       .then((s) => {
         if (!s) return;
         if (typeof s.cpu === "number") {
-          var pct = Math.round(s.cpu * 100);
-          var cpu = el.querySelector('[data-k="cpu"]');
+          const pct = Math.round(s.cpu * 100);
+          const cpu = el.querySelector('[data-k="cpu"]');
           cpu.textContent = pct + "%";
           paint(cpu, el.querySelector('[data-k="cpu-bar"]'), pct);
         }
         if (s.ramTotal) {
-          var used = Math.round((s.ramUsed / s.ramTotal) * 100);
-          var ram = el.querySelector('[data-k="ram"]');
+          const used = Math.round((s.ramUsed / s.ramTotal) * 100);
+          const ram = el.querySelector('[data-k="ram"]');
           ram.textContent = gb(s.ramUsed) + "/" + gb(s.ramTotal) + "G";
           paint(ram, el.querySelector('[data-k="ram-bar"]'), used);
           el.title = "RAM available: " + gb(s.ramAvailable) + " GB";
@@ -128,7 +129,7 @@
       .catch(() => connection(null));
   }
   function boot() {
-    var old = document.getElementById("bb-host-stats-style");
+    const old = document.getElementById("bb-host-stats-style");
     if (old) old.remove();
     document.head.appendChild(style);
     tick();

@@ -106,6 +106,7 @@ function OwnAvatar() {
   return (
     <span
       aria-hidden="true"
+      // off-scale: the small initial inside a 22px avatar.
       className="grid size-[22px] shrink-0 place-items-center rounded-full bg-chat-user text-[11px] font-bold text-chat-user-foreground"
     >
       {(name?.trim()?.[0] ?? "Y").toUpperCase()}
