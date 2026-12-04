@@ -6,6 +6,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 ## v0.18.0 (2026-12-04)  Large files in chat
 
 - Large files in chat: web and desktop can drag in files up to 10 GiB (videos included; .webm, .mkv and .avi are now accepted) and the bot gets them on its computer. They upload in pieces and resume after a dropped connection; an upload that would leave under 500 GiB free is refused up front. Large files show as a download card with no preview. Android keeps the old limit. Needs the whole server updated (API, worker, supervisor, web) and one database migration (artifact size past 2 GiB). Settings: MAX_LARGE_UPLOAD_SIZE_MB, UPLOAD_MIN_FREE_GB. Tested before release with unit tests and one local client-to-server run with a stand-in database.
+- Avatars now move on web and desktop even when the system asks for reduced motion (on Windows: Animation effects off). Covers every animated avatar: Operators, pixel sets, the Rakazo and organic bodies, studio shapes and the working ring on photos. Other effects still follow the system setting, and mobile avatars still follow the phone's.
 
 ## v0.17.0 (2026-12-03)  Operator avatars, Spectrum chat colours, voice-note setup
 
