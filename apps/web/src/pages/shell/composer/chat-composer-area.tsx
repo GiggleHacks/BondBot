@@ -3,8 +3,10 @@ import type { AgentSkillCatalogEntry, Bot, Group, ThreadSnapshot } from "@rakazo
 import { channelMessageSender, otherAuthor } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { BotVpnAlertBar } from "../computer-vpn-control";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
+import type { ComputerVpnController } from "../use-computer-vpn";
 import { Composer } from "./composer";
 import { ComposerModelPicker } from "./composer-model-picker";
 import type { useComposerActions } from "./use-composer-actions";
@@ -37,6 +39,7 @@ export function ChatComposerArea({
   openChatSettings,
   setPanel,
   setModelFocusRequest,
+  vpn,
 }: {
   composer: ReturnType<typeof useComposerActions>;
   inGroup: boolean;
@@ -66,6 +69,7 @@ export function ChatComposerArea({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   setPanel: (panel: Panel) => void;
   setModelFocusRequest: (request: number) => void;
+  vpn?: ComputerVpnController;
 }) {
   const { t } = useLingui();
   if (!active && !activeGroup) return null;
@@ -84,6 +88,11 @@ export function ChatComposerArea({
       {recordingSkill ? (
         <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-destructive">
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
+        </div>
+      ) : null}
+      {!inGroup && active && vpn ? (
+        <div className="pointer-events-auto mb-3 px-3 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))]">
+          <BotVpnAlertBar botId={active.id} botName={active.name} vpn={vpn} />
         </div>
       ) : null}
       <Composer

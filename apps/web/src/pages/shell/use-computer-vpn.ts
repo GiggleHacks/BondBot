@@ -3,6 +3,7 @@ import type { BotVpnStatus, ComputerVpnOverview, SetComputerVpnInput } from "@ra
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { countryNameFor, UNKNOWN_COUNTRY } from "../../components/vpn/vpn-labels";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { playVpnSound, primeVpnAudio } from "../../lib/vpn-sounds";
@@ -23,17 +24,40 @@ function pollingAllowed(): boolean {
   return document.visibilityState !== "hidden" && navigator.onLine !== false;
 }
 
+function vpnToastId(botId: string): string {
+  return `vpn-down-${botId}`;
+}
+
+export function vpnOutageLabel(status: BotVpnStatus, overview: ComputerVpnOverview): string | null {
+  if (!status.vpnProfile) return null;
+  const profile = overview.profiles.find((entry) => entry.id === status.vpnProfile);
+  if (!profile) return status.vpnProfile;
+  const country =
+    profile.countryCode === UNKNOWN_COUNTRY ? profile.name : countryNameFor(profile.countryCode);
+  return profile.serverLabel && profile.serverLabel !== country
+    ? `${country} (${profile.serverLabel})`
+    : country;
+}
+
+export function isBotVpnBroken(status: BotVpnStatus | undefined): boolean {
+  return status?.state === "blocked" || status?.state === "fallback";
+}
+
 /** Polls live per-computer VPN state and exit IPs, and exposes mutations. */
 export function useComputerVpn({
   rpc,
   spaceId,
   refreshBots,
   openVpnSettings,
+  botNames,
+  onOpenBotVpn,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   spaceId: string | undefined;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   openVpnSettings?: () => void;
+  botNames?: ReadonlyMap<string, string>;
+  onOpenBotVpn?: (botId: string) => void;
 }): ComputerVpnController {
   const [overview, setOverview] = useState<ComputerVpnOverview | null>(null);
   const overviewRef = useRef<ComputerVpnOverview | null>(null);
@@ -42,11 +66,83 @@ export function useComputerVpn({
   const [polling, setPolling] = useState(pollingAllowed);
   // Counts requests, so an answer arriving after a newer request (or a space change) is dropped.
   const latestRequest = useRef(0);
+  const previousStates = useRef(new Map<string, BotVpnStatus["state"]>());
+  const alertedOutages = useRef(new Map<string, string>());
+  const hasPolled = useRef(false);
+
+  const botNamesRef = useRef(botNames);
+  botNamesRef.current = botNames;
+  const onOpenBotVpnRef = useRef(onOpenBotVpn);
+  onOpenBotVpnRef.current = onOpenBotVpn;
+  const openSettings = useRef(openVpnSettings);
+  openSettings.current = openVpnSettings;
+
+  const dismissTrackedToasts = useCallback(() => {
+    for (const botId of alertedOutages.current.keys()) {
+      toast.dismiss(vpnToastId(botId));
+    }
+    alertedOutages.current.clear();
+    previousStates.current.clear();
+    hasPolled.current = false;
+  }, []);
 
   const updatePolling = () => setPolling(pollingAllowed());
   useEventListener(document, "visibilitychange", updatePolling);
   useEventListener(window, "online", updatePolling);
   useEventListener(window, "offline", updatePolling);
+
+  const notifyOutages = useCallback((next: ComputerVpnOverview) => {
+    if (!next.supported) return;
+    const seen = new Set<string>();
+    let playedSound = false;
+    for (const [botId, status] of Object.entries(next.bots)) {
+      seen.add(botId);
+      const prevState = previousStates.current.get(botId);
+      previousStates.current.set(botId, status.state);
+      if (!isBotVpnBroken(status)) {
+        if (alertedOutages.current.delete(botId)) {
+          toast.dismiss(vpnToastId(botId));
+        }
+        continue;
+      }
+      const outageKey = `${status.state}:${status.vpnProfile ?? ""}`;
+      if (alertedOutages.current.get(botId) === outageKey) continue;
+      alertedOutages.current.set(botId, outageKey);
+
+      if (hasPolled.current && prevState && prevState !== "blocked" && prevState !== "fallback") {
+        if (!playedSound) {
+          playVpnSound("error");
+          playedSound = true;
+        }
+      }
+      const botName = botNamesRef.current?.get(botId) ?? "Bot";
+      const label = vpnOutageLabel(status, next);
+      const where = label ? ` (${label})` : "";
+      const message =
+        status.state === "blocked"
+          ? `${botName}'s VPN${where} stopped working. Internet is blocked by Kill Switch.`
+          : `${botName}'s VPN${where} dropped. Traffic fell back to direct connection.`;
+      const action = onOpenBotVpnRef.current
+        ? { label: "Fix VPN", onClick: () => onOpenBotVpnRef.current?.(botId) }
+        : openSettings.current
+          ? { label: "VPN settings", onClick: () => openSettings.current?.() }
+          : undefined;
+      const notify = status.state === "blocked" ? toast.error : toast.warning;
+      notify(message, {
+        id: vpnToastId(botId),
+        duration: 10_000,
+        action,
+      });
+    }
+    for (const botId of [...alertedOutages.current.keys()]) {
+      if (!seen.has(botId)) {
+        alertedOutages.current.delete(botId);
+        previousStates.current.delete(botId);
+        toast.dismiss(vpnToastId(botId));
+      }
+    }
+    hasPolled.current = true;
+  }, []);
 
   const refreshVpn = useCallback(async () => {
     if (!spaceId) return;
@@ -54,6 +150,7 @@ export function useComputerVpn({
     try {
       const next = await rpc.computer.vpnState();
       if (request !== latestRequest.current) return;
+      notifyOutages(next);
       // Same answer as the last one: keep the object so nothing downstream re-renders.
       setOverview((current) =>
         current && JSON.stringify(current) === JSON.stringify(next) ? current : next,
@@ -61,14 +158,16 @@ export function useComputerVpn({
     } catch {
       // Transient status poll failure should not break the shell.
     }
-  }, [rpc, spaceId]);
+  }, [notifyOutages, rpc, spaceId]);
 
   // Another space's computers must not show while this one loads (or if it never answers).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the space changes
   useEffect(() => {
     latestRequest.current += 1;
+    dismissTrackedToasts();
     setOverview(null);
-  }, [spaceId]);
+  }, [spaceId, dismissTrackedToasts]);
+
+  useEffect(() => dismissTrackedToasts, [dismissTrackedToasts]);
 
   // Refreshes at once, then every 15 s; stops while the tab is hidden or offline and
   // refreshes once more when it comes back.
@@ -120,9 +219,6 @@ export function useComputerVpn({
     [refreshBots, refreshVpn, rpc],
   );
 
-  // The caller passes a new function each render; the controller keeps its identity.
-  const openSettings = useRef(openVpnSettings);
-  openSettings.current = openVpnSettings;
   const openVpnSettingsStable = useCallback(() => openSettings.current?.(), []);
   return useMemo(
     () => ({

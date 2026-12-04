@@ -17,18 +17,19 @@ import {
 import {
   AlertTriangle,
   Check,
-  Globe,
   Lock,
-  Monitor,
   ShieldAlert,
   ShieldCheck,
   Unlock,
   Upload,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
+import { Notice } from "../../components/Notice";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import type { ComputerVpnController } from "./use-computer-vpn";
+import { isBotVpnBroken, vpnOutageLabel } from "./use-computer-vpn";
 
 export type PendingVpnChoice = {
   botId: string;
@@ -128,7 +129,7 @@ export function ComputerVpnFlagChip({
   botVpn: BotVpnStatus | undefined;
   overview: ComputerVpnOverview | null;
   compact?: boolean;
-  /** Dot, shield and flag with no words; the status is still the label and tooltip. */
+  /** Unified Halo Medallion with no text label; the status is still the label and tooltip. */
   iconsOnly?: boolean;
 }) {
   const display = resolveBotVpnDisplay(botVpn, overview);
@@ -141,33 +142,15 @@ export function ComputerVpnFlagChip({
   const isArmedStopped = isStopped && Boolean(botVpn?.vpnProfile);
   const isDirect = display.state === "direct" || (isStopped && !botVpn?.vpnProfile);
 
-  const ledClass = isBlocked
-    ? "bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.95)]"
+  const haloClass = isBlocked
+    ? "ring-[1.75px] ring-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
     : isWarning
-      ? "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.95)] animate-pulse"
+      ? "ring-[1.75px] ring-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.55)] animate-pulse"
       : isVpn
-        ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
+        ? "ring-[1.75px] ring-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.55)]"
         : isArmedStopped
-          ? "bg-emerald-400/70 shadow-[0_0_4px_rgba(52,211,153,0.6)]"
-          : isStopped
-            ? "border border-zinc-500 bg-transparent"
-            : "bg-zinc-500/75";
-
-  const NetworkIcon = isBlocked
-    ? ShieldAlert
-    : isWarning
-      ? AlertTriangle
-      : display.locked && (isVpn || isArmedStopped)
-        ? ShieldCheck
-        : Globe;
-
-  const iconTone = isBlocked
-    ? "text-red-400"
-    : isWarning
-      ? "text-amber-400"
-      : isVpn || isArmedStopped
-        ? "text-emerald-400"
-        : "text-muted-foreground";
+          ? "ring-[1.5px] ring-emerald-400/70 shadow-[0_0_5px_rgba(52,211,153,0.35)]"
+          : "ring-1 ring-zinc-500/50 opacity-65";
 
   const shortStatus = isBlocked
     ? "VPN BLOCKED"
@@ -196,18 +179,58 @@ export function ComputerVpnFlagChip({
           ? `VPN ${display.locked ? "Locked" : "Ready"}: ${display.countryName}. The computer is asleep and boots on VPN when woken.`
           : `VPN OFF: direct from ${display.countryName}${exit}`;
 
+  const iconOnly = compact || iconsOnly;
+  const medallion = (
+    <span
+      aria-hidden={!iconOnly}
+      className={cn(
+        "relative inline-flex shrink-0 items-center justify-center rounded-full transition-all",
+        compact ? "size-[22px]" : "size-6",
+        haloClass,
+      )}
+    >
+      <span
+        className={cn(
+          "relative inline-flex items-center justify-center overflow-hidden rounded-full",
+          compact ? "size-[15px]" : "size-4",
+        )}
+      >
+        <CountryFlag
+          code={display.countryCode}
+          className={cn(
+            "size-full rounded-none ring-0 [&>svg:not(.lucide)]:scale-[1.35]",
+            (isBlocked || isDirect) && !isVpn && !isArmedStopped && "opacity-90",
+            isBlocked && "grayscale opacity-55",
+          )}
+        />
+      </span>
+      {isBlocked ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute h-[1.75px] w-[72%] -rotate-45 rounded-full bg-red-500"
+        />
+      ) : null}
+    </span>
+  );
+
+  if (iconOnly) {
+    return (
+      <span
+        title={tooltip}
+        role="img"
+        aria-label={shortCountry ? `${shortStatus}, ${shortCountry}` : shortStatus}
+        className="relative inline-flex items-center justify-center"
+      >
+        {medallion}
+      </span>
+    );
+  }
+
   return (
     <span
       title={tooltip}
-      {...(iconsOnly
-        ? {
-            role: "img",
-            "aria-label": shortCountry ? `${shortStatus}, ${shortCountry}` : shortStatus,
-          }
-        : {})}
       className={cn(
-        "relative inline-flex items-center rounded-md border transition-colors",
-        compact ? "gap-0.5 px-1 py-px" : "gap-1.5 rounded-full px-2 py-0.5",
+        "relative inline-flex items-center gap-2 rounded-full border py-0.5 ps-1 pe-2.5 transition-colors",
         isBlocked
           ? "border-red-500/60 bg-red-500/15"
           : isWarning
@@ -218,76 +241,23 @@ export function ComputerVpnFlagChip({
         isStopped && !isArmedStopped && "opacity-75",
       )}
     >
+      {medallion}
       <span
-        aria-hidden="true"
         className={cn(
-          compact ? "size-1" : "size-1.5",
-          "inline-block shrink-0 rounded-full",
-          ledClass,
+          // off-scale: status text inside the VPN chip.
+          "text-[11px] font-medium tracking-tight tabular-nums",
+          isBlocked
+            ? "text-red-300"
+            : isWarning
+              ? "text-amber-300"
+              : isVpn || isArmedStopped
+                ? "text-emerald-300"
+                : "text-muted-foreground",
         )}
-      />
-      <NetworkIcon
-        className={cn(compact ? "size-2.5" : "size-3", "shrink-0", iconTone)}
-        aria-hidden="true"
-      />
-      <CountryFlag
-        code={display.countryCode}
-        className={cn(
-          compact ? "h-2 w-3 rounded-[2px]" : "h-3 w-4 rounded-[2px]",
-          "shrink-0 ring-1 ring-white/20",
-          (isBlocked || isDirect) && !isVpn && !isArmedStopped && "opacity-90",
-          isBlocked && "grayscale opacity-60",
-        )}
-      />
-      {!compact && !iconsOnly ? (
-        <span
-          className={cn(
-            // off-scale: status text inside the VPN chip.
-            "text-[11px] font-medium tracking-tight tabular-nums",
-            isBlocked
-              ? "text-red-300"
-              : isWarning
-                ? "text-amber-300"
-                : isVpn || isArmedStopped
-                  ? "text-emerald-300"
-                  : "text-muted-foreground",
-          )}
-        >
-          {shortStatus}
-          {shortCountry ? <span className="ms-1.5 opacity-70">{shortCountry}</span> : null}
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-/** Bare monitor icon indicating a bot has its own dedicated computer (lit when running, muted when asleep). */
-export function DedicatedComputerBadge({
-  botVpn,
-  asleep,
-  className,
-}: {
-  botVpn: BotVpnStatus | undefined;
-  /** The roster's own sleep state, so the badge never disagrees with the dimmed avatar. */
-  asleep?: boolean;
-  className?: string;
-}) {
-  if (botVpn?.computerMode !== "dedicated") return null;
-  const running = asleep === undefined ? botVpn.state !== "stopped" : !asleep;
-  const label = running ? "Dedicated computer: running" : "Dedicated computer: asleep";
-  return (
-    <span
-      role="img"
-      title={label}
-      aria-label={label}
-      data-roster-dedicated-computer={running ? "running" : "stopped"}
-      className={cn(
-        "inline-flex items-center justify-center",
-        running ? "text-sky-400" : "text-muted-foreground/45",
-        className,
-      )}
-    >
-      <Monitor className="size-3 shrink-0" aria-hidden="true" />
+      >
+        {shortStatus}
+        {shortCountry ? <span className="ms-1.5 opacity-70">{shortCountry}</span> : null}
+      </span>
     </span>
   );
 }
@@ -464,6 +434,13 @@ export function ComputerVpnPopover({
           </div>
         ) : (
           <>
+            {isBotVpnBroken(botVpn) ? (
+              <Notice tone={display.state === "blocked" ? "error" : "warning"}>
+                {display.state === "blocked"
+                  ? "This VPN has no internet. Pick another VPN below or fix it in VPN settings."
+                  : "This VPN dropped. Pick another VPN below or fix it in VPN settings."}
+              </Notice>
+            ) : null}
             <div className="flex flex-col gap-1">
               <button
                 type="button"
@@ -493,6 +470,7 @@ export function ComputerVpnPopover({
 
               {overview.profiles.map((prof: VpnProfileInfo) => {
                 const active = selectedProfile === prof.id;
+                const activeBroken = active && isBotVpnBroken(botVpn);
                 return (
                   <button
                     key={prof.id}
@@ -520,10 +498,24 @@ export function ComputerVpnPopover({
                         <span
                           className={cn(
                             "inline-block size-1.5 rounded-full",
-                            prof.up ? "bg-emerald-500" : "bg-destructive",
+                            activeBroken
+                              ? display.state === "blocked"
+                                ? "bg-destructive"
+                                : "bg-amber-400"
+                              : prof.up
+                                ? "bg-emerald-500"
+                                : "bg-destructive",
                           )}
                         />
-                        <span>{prof.up ? "Tunnel ready" : "Tunnel down"}</span>
+                        <span>
+                          {activeBroken
+                            ? display.state === "blocked"
+                              ? "No internet"
+                              : "Tunnel dropped"
+                            : prof.up
+                              ? "Tunnel ready"
+                              : "Tunnel down"}
+                        </span>
                       </div>
                     </div>
                     {active ? <Check className="size-4 shrink-0" /> : null}
@@ -575,6 +567,82 @@ export function ComputerVpnPopover({
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function BotVpnAlertBar({
+  botId,
+  botName,
+  vpn,
+  className,
+}: {
+  botId: string;
+  botName: string;
+  vpn: ComputerVpnController;
+  className?: string;
+}) {
+  const [dismissedOutage, setDismissedOutage] = useState<string | null>(null);
+  const overview = vpn.overview;
+  const botVpn = overview?.supported ? overview.bots[botId] : undefined;
+  if (!overview?.supported || !botVpn || !isBotVpnBroken(botVpn)) return null;
+
+  const outageKey = `${botId}:${botVpn.state}:${botVpn.vpnProfile ?? ""}`;
+  if (dismissedOutage === outageKey) return null;
+
+  const label = vpnOutageLabel(botVpn, overview);
+  const where = label ? ` (${label})` : "";
+  const isBlocked = botVpn.state === "blocked";
+
+  return (
+    <div
+      role="alert"
+      data-testid="bot-vpn-alert"
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-body-sm",
+        isBlocked ? "border-destructive/40 bg-destructive/10" : "border-warning/40 bg-warning/10",
+        className,
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        {isBlocked ? (
+          <ShieldAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+        ) : (
+          <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+        )}
+        <p className="min-w-0 break-words text-foreground">
+          {isBlocked
+            ? `VPN stopped working${where}. Kill Switch blocked internet.`
+            : `VPN dropped${where}. Traffic fell back to direct connection.`}
+        </p>
+      </div>
+      <div className="ms-auto flex shrink-0 items-center gap-1.5">
+        <ComputerVpnPopover
+          botId={botId}
+          botName={botName}
+          vpn={vpn}
+          side="top"
+          align="end"
+          trigger={
+            <Button variant="outline" size="xs">
+              Change VPN
+            </Button>
+          }
+        />
+        {vpn.openVpnSettings ? (
+          <Button variant="ghost" size="xs" onClick={vpn.openVpnSettings}>
+            VPN settings
+          </Button>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Dismiss VPN alert"
+          onClick={() => setDismissedOutage(outageKey)}
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
   );
 }
 
