@@ -673,6 +673,16 @@ export function SidebarRoster({
                             }`}
                           >
                             <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />
+                            {vpn!.opsec?.some(
+                              (warning) =>
+                                warning.kind !== "leak" && warning.botIds.includes(item.chat.id),
+                            ) ? (
+                              <span
+                                data-testid="roster-opsec-warning"
+                                title="Privacy warning: open to see it"
+                                className="absolute -end-0.5 -top-0.5 size-2 rounded-[1px] bg-amber-400 ring-1 ring-sidebar"
+                              />
+                            ) : null}
                           </button>
                         }
                       />

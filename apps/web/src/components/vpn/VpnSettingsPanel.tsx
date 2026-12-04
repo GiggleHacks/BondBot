@@ -1,9 +1,10 @@
 import type { AddVpnProfilesResult, VpnProfileInfo } from "@rakazo/contracts";
 import { Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@rakazo/ui-web";
 import { Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { playVpnSound, primeVpnAudio } from "../../lib/vpn-sounds";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CountryFlag } from "../CountryFlag";
@@ -12,6 +13,7 @@ import { SettingsGroup } from "../settings/SettingsRows";
 import { useVpnTest } from "./use-vpn-test";
 import { VpnTestReadout } from "./VpnTestReadout";
 import { vpnProfileLabel } from "./vpn-labels";
+import { duplicateProfileIps } from "./vpn-opsec";
 import { botsByVpnProfile, sortVpnProfiles } from "./vpn-upload";
 import { VpnFileHelp, VpnUploadButton, VpnUploadSummary } from "./vpn-upload-controls";
 
@@ -24,8 +26,9 @@ export function VpnSettingsPanel({
   botNames: ReadonlyMap<string, string>;
 }) {
   const [lastUpload, setLastUpload] = useState<AddVpnProfilesResult | null>(null);
-  // Each press of Test all; every row tests itself when it goes up.
-  const [testRound, setTestRound] = useState(0);
+  // Test all goes one file at a time: `turn` names the row testing, `step` restarts it each time.
+  const [testAll, setTestAll] = useState<{ index: number; step: number } | null>(null);
+  const failures = useRef(0);
   const overview = vpn.overview;
   const profiles = useMemo(() => sortVpnProfiles(overview?.profiles ?? []), [overview?.profiles]);
   const users = useMemo(
@@ -37,12 +40,13 @@ export function VpnSettingsPanel({
     [lastUpload],
   );
 
+  const duplicateIps = useMemo(() => duplicateProfileIps(overview), [overview]);
+
   if (!overview) return null;
   if (!overview.supported) {
     return (
       <Notice tone="warning">
-        VPNs need this server's VPN manager. Its setup guide is docs/bondbot/VPN.md in the BondBot
-        repository.
+        VPNs need this server's VPN manager. Ask the person who runs this server to set it up.
       </Notice>
     );
   }
@@ -50,8 +54,17 @@ export function VpnSettingsPanel({
   const actions = (
     <div className="flex flex-wrap justify-end gap-2">
       {profiles.length > 1 ? (
-        <Button variant="secondary" size="sm" onClick={() => setTestRound((round) => round + 1)}>
-          Test all
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={testAll !== null}
+          onClick={() => {
+            primeVpnAudio();
+            failures.current = 0;
+            setTestAll((now) => ({ index: 0, step: (now?.step ?? 0) + 1 }));
+          }}
+        >
+          {testAll ? `Testing ${testAll.index + 1} of ${profiles.length}` : "Test all"}
         </Button>
       ) : null}
       <VpnUploadButton
@@ -66,7 +79,19 @@ export function VpnSettingsPanel({
 
   return (
     <div className="space-y-4" data-testid="vpn-settings">
-      <SettingsGroup title="WireGuard files" action={actions}>
+      {vpn.opsec?.length ? (
+        <div className="space-y-2" data-testid="vpn-opsec-warnings">
+          {vpn.opsec.map((warning) => (
+            <Notice key={warning.id} tone={warning.tone}>
+              {warning.message}
+            </Notice>
+          ))}
+        </div>
+      ) : null}
+      <SettingsGroup
+        title={profiles.length ? `WireGuard files (${profiles.length})` : "WireGuard files"}
+        action={actions}
+      >
         {profiles.length === 0 ? (
           <Empty className="py-8">
             <EmptyHeader>
@@ -78,14 +103,28 @@ export function VpnSettingsPanel({
             </EmptyHeader>
           </Empty>
         ) : (
-          profiles.map((profile) => (
+          profiles.map((profile, index) => (
             <VpnProfileRow
               key={profile.id}
               profile={profile}
               usedBy={users.get(profile.id) ?? []}
+              sharedIp={Boolean(profile.exitIp && duplicateIps.has(profile.exitIp))}
               testNow={justAdded.has(profile.id)}
-              testRound={testRound}
-              onChanged={() => void vpn.refreshVpn()}
+              turn={testAll?.index === index ? testAll.step : 0}
+              onChanged={() => {
+                if (!testAll) void vpn.refreshVpn();
+              }}
+              onSettled={(connected) => {
+                if (testAll?.index !== index) return;
+                if (!connected) failures.current += 1;
+                if (index + 1 < profiles.length) {
+                  setTestAll({ index: index + 1, step: testAll.step });
+                  return;
+                }
+                setTestAll(null);
+                playVpnSound(failures.current ? "test-fail" : "test-ok");
+                void vpn.refreshVpn();
+              }}
             />
           ))
         )}
@@ -101,17 +140,22 @@ export function VpnSettingsPanel({
 function VpnProfileRow({
   profile,
   usedBy,
+  sharedIp,
   testNow,
-  testRound,
+  turn,
   onChanged,
+  onSettled,
 }: {
   profile: VpnProfileInfo;
   usedBy: string[];
+  sharedIp: boolean;
   testNow: boolean;
-  testRound: number;
+  turn: number;
   onChanged: () => void;
+  onSettled: (connected: boolean) => void;
 }) {
-  const test = useVpnTest(profile.id, onChanged, { testNow, round: testRound });
+  const test = useVpnTest(profile.id, onChanged, { testNow, turn, onSettled });
+  const ip = test.result?.exitIp ?? profile.exitIp ?? profile.serverIp ?? null;
   const [confirming, setConfirming] = useState(false);
   const remove = useSave({
     save: (id: string, rpc) => rpc.computer.removeVpnProfile({ id }),
@@ -135,6 +179,20 @@ function VpnProfileRow({
                 {usedBy.length ? `Used by ${usedBy.join(", ")}` : "Not used by any bot"}
               </span>
               {profile.shared ? <span>Added on the server</span> : null}
+              {ip ? (
+                <span
+                  className={sharedIp ? "text-warning tabular-nums" : "tabular-nums"}
+                  title={
+                    sharedIp
+                      ? "Another VPN file comes out at this same IP address."
+                      : test.result?.exitIp || profile.exitIp
+                        ? "Exit IP"
+                        : "VPN server IP"
+                  }
+                >
+                  {sharedIp ? `${ip} (shared)` : ip}
+                </span>
+              ) : null}
             </p>
           </div>
         </div>

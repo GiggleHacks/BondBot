@@ -29,10 +29,10 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   HIDDEN_ARTIFACT_MIME_TYPES,
-  VOICE_NOTE_ARTIFACT_NAME_PREFIX,
   IsolationError,
   isRecordNotFound,
   Prisma,
+  VOICE_NOTE_ARTIFACT_NAME_PREFIX,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";

@@ -29,6 +29,7 @@ import { LoginBotSettings } from "../../../components/credential-providers/Login
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
+import { BotNetworkCard } from "../../../components/vpn/BotNetworkCard";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -36,11 +37,7 @@ import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
-import {
-  ComputerVpnFlagChip,
-  ComputerVpnPopover,
-  resolveBotVpnDisplay,
-} from "../computer-vpn-control";
+import { ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
@@ -674,7 +671,38 @@ export function BotSettings({
           {computer ? (
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}
-          {routines ? (
+          {vpn && botVpn ? (
+            <PanelSection label="Network">
+              <BotNetworkCard
+                botId={bot.id}
+                vpn={vpn}
+                changeVpn={
+                  vpnOutage
+                    ? undefined
+                    : (trigger) => (
+                        <ComputerVpnPopover
+                          botId={bot.id}
+                          botName={bot.name}
+                          vpn={vpn}
+                          side="left"
+                          align="start"
+                          trigger={trigger}
+                        />
+                      )
+                }
+              />
+            </PanelSection>
+          ) : null}
+          <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
+        </div>
+        <ErrorBoundary fallback={<SectionLoadFailed />}>
+          <Suspense fallback={null}>
+            <ScratchpadSection botId={bot.id} />
+          </Suspense>
+        </ErrorBoundary>
+        {/* BondBot: routines sit below the bot's live state and work, not at the top. */}
+        {routines ? (
+          <div className="mt-6">
             <PanelSection
               label={
                 routineCount > ROUTINE_PREVIEW_COUNT ? (
@@ -706,14 +734,8 @@ export function BotSettings({
             >
               <RoutineList {...routines} preview />
             </PanelSection>
-          ) : null}
-          <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
-        </div>
-        <ErrorBoundary fallback={<SectionLoadFailed />}>
-          <Suspense fallback={null}>
-            <ScratchpadSection botId={bot.id} />
-          </Suspense>
-        </ErrorBoundary>
+          </div>
+        ) : null}
         <div className="mt-6" data-testid="bot-settings-advanced">
           <SectionHeading variant="label" className="flex min-h-6 items-center">
             <button
@@ -766,32 +788,6 @@ export function BotSettings({
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
-              {vpn?.overview?.supported && vpn.overview.bots[bot.id] ? (
-                <div className="flex items-center justify-between gap-3 py-1">
-                  <span className="text-body-sm text-foreground">Computer VPN</span>
-                  <ComputerVpnPopover
-                    botId={bot.id}
-                    botName={bot.name}
-                    vpn={vpn}
-                    side="left"
-                    align="end"
-                    trigger={
-                      <Button variant="outline" size="sm" className="gap-2 px-2.5">
-                        <ComputerVpnFlagChip
-                          botVpn={vpn.overview.bots[bot.id]}
-                          overview={vpn.overview}
-                        />
-                        <span className="text-label">
-                          {
-                            resolveBotVpnDisplay(vpn.overview.bots[bot.id], vpn.overview)
-                              ?.countryName
-                          }
-                        </span>
-                      </Button>
-                    }
-                  />
-                </div>
-              ) : null}
               {changed.dailyCheckIns ? (
                 <SwitchRow
                   id={`${ids}-daily-check-ins`}

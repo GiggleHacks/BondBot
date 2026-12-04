@@ -11,6 +11,7 @@ import type {
   VpnTestOutcome,
   VpnTestResult,
 } from "@rakazo/contracts";
+import { VPN_PROFILES_PER_SPACE } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
@@ -42,6 +43,7 @@ interface HostVpnProfile {
   serverLabel: string;
   up: boolean;
   handshakeAgeSec: number | null;
+  endpoint?: string | null;
 }
 
 interface SupervisorVpnStatusResponse {
@@ -56,8 +58,25 @@ interface SupervisorVpnStatusResponse {
 /** A VPN request the person can fix: a bad file, a VPN still in use, one that is not theirs. */
 export class VpnProfileError extends ClientError {}
 
+/**
+ * BondBot: where each VPN last came out, from tests and from bots using it. Kept per process; a
+ * bot on the VPN or a new test fills it again after a restart.
+ */
+const lastProfileExit = new Map<string, string>();
+
+/** The host part of a WireGuard endpoint: `1.2.3.4:51820` or `[2001:db8::1]:51820`. */
+export function endpointHost(endpoint: string | null | undefined): string | null {
+  if (!endpoint) return null;
+  const bracketed = /^\[([^\]]+)\]:\d+$/.exec(endpoint);
+  if (bracketed) return bracketed[1] ?? null;
+  const at = endpoint.lastIndexOf(":");
+  return at > 0 && endpoint.indexOf(":") === at ? endpoint.slice(0, at) : endpoint;
+}
+
 function toProfileInfo(profile: HostVpnProfile): VpnProfileInfo {
   return {
+    exitIp: lastProfileExit.get(profile.id) ?? null,
+    serverIp: endpointHost(profile.endpoint),
     id: profile.id,
     name: profile.name || profile.serverLabel || profile.id,
     countryCode: profile.countryCode,
@@ -281,6 +300,11 @@ export function assembleVpnOverview(
   supervisorStatus: SupervisorVpnStatusResponse,
   spaceId: string,
 ): ComputerVpnOverview {
+  for (const bridge of Object.values(supervisorStatus.bridges)) {
+    if (bridge.profile && bridge.state === "vpn" && bridge.exitIp) {
+      lastProfileExit.set(bridge.profile, bridge.exitIp);
+    }
+  }
   const byBot: Record<string, BotVpnStatus> = {};
   for (const bot of bots) {
     if (!bot.computer) continue;
@@ -361,8 +385,17 @@ export async function addVpnProfiles(
     throw new VpnProfileError("BAD_REQUEST", "VPNs need bot computers on this server.");
   }
   const result: AddVpnProfilesResult = { added: [], failed: [] };
+  const status = await fetchSupervisorVpnStatus(env);
+  let owned = status.profiles.filter((profile) => profile.owner === spaceId).length;
   // One at a time: each brings a tunnel up on the host.
   for (const file of input.files) {
+    if (owned >= VPN_PROFILES_PER_SPACE) {
+      result.failed.push({
+        name: file.name,
+        message: `This space already has ${VPN_PROFILES_PER_SPACE} VPNs. Remove one first.`,
+      });
+      continue;
+    }
     try {
       const added = await supervisorVpnCall<HostVpnProfile>(env, "POST", "/vpn/profiles", {
         name: file.name,
@@ -370,6 +403,7 @@ export async function addVpnProfiles(
         owner: spaceId,
       });
       result.added.push(toProfileInfo({ ...added, up: false, handshakeAgeSec: null }));
+      owned += 1;
     } catch (error) {
       if (!(error instanceof VpnProfileError)) {
         getLogger().warn("vpn profile upload failed", { error: String(error) });
@@ -428,6 +462,7 @@ export async function testVpnProfile(
     exitCountry: string | null;
     latencyMs?: number | null;
   }>(env, "POST", `/vpn/profiles/${encodeURIComponent(id)}/test`, {});
+  if (tested.result === "connected" && tested.exitIp) lastProfileExit.set(id, tested.exitIp);
   return {
     profile: toProfileInfo(tested.profile),
     outcome: tested.result,

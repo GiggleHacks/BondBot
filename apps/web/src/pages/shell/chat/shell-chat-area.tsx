@@ -1,5 +1,4 @@
 import { Trans } from "@lingui/react/macro";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps } from "react";

@@ -98,9 +98,7 @@ export function VoiceNotePlayer({
   const controller = useRef({ pause: () => audio.current?.pause() });
   const life = useRef({ gone: false, loading: false, url: undefined as string | undefined });
   const playWhenReady = useRef(false);
-  const [status, setStatus] = useState<
-    "idle" | "loading" | "ready" | "error" | "expired"
-  >("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error" | "expired">("idle");
   const [src, setSrc] = useState<string>();
   const [peaks, setPeaks] = useState<number[]>(() => placeholderPeaks(artifactId, VOICE_NOTE_BARS));
   const [analysed, setAnalysed] = useState<number | null>(null);

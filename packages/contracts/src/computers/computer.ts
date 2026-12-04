@@ -230,6 +230,10 @@ export const VpnProfileInfoSchema = z.object({
   handshakeAgeSec: z.number().int().nonnegative().nullable(),
   /** Put on the server by its operator for every Space; it cannot be removed from the app. */
   shared: z.boolean(),
+  /** The address traffic last came out from through this VPN, when a test or a bot has seen it. */
+  exitIp: z.string().nullable().optional(),
+  /** The VPN server's own address, from the file's endpoint. */
+  serverIp: z.string().nullable().optional(),
 });
 export type VpnProfileInfo = z.infer<typeof VpnProfileInfoSchema>;
 
@@ -267,6 +271,8 @@ export type SetComputerVpnInput = z.infer<typeof SetComputerVpnInputSchema>;
 /** One WireGuard file is about one connection; a bulk upload is a handful of them. */
 export const VPN_PROFILE_UPLOAD_LIMIT = 25;
 export const VPN_PROFILE_MAX_BYTES = 8192;
+/** Each VPN is a live tunnel on the host, so one Space may keep this many of its own. */
+export const VPN_PROFILES_PER_SPACE = 60;
 
 export const AddVpnProfilesInputSchema = z.object({
   files: z

@@ -2,6 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assembleVpnOverview,
+  endpointHost,
   reconcileAllComputerVpns,
   visibleVpnProfiles,
 } from "./computer-vpn.js";
@@ -77,4 +78,10 @@ describe("VPN profiles per Space", () => {
     expect(overview.profiles).toEqual([]);
     expect(overview.killSwitchAvailable).toBe(true);
   });
+});
+
+it("reads the VPN server's address from a WireGuard endpoint", () => {
+  expect(endpointHost("203.0.113.4:51820")).toBe("203.0.113.4");
+  expect(endpointHost("[2001:db8::1]:51820")).toBe("2001:db8::1");
+  expect(endpointHost(null)).toBeNull();
 });

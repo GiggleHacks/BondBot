@@ -1,5 +1,12 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-export type VpnSoundKind = "vpn-on" | "vpn-off" | "lock-on" | "lock-off" | "error";
+export type VpnSoundKind =
+  | "vpn-on"
+  | "vpn-off"
+  | "lock-on"
+  | "lock-off"
+  | "error"
+  | "test-ok"
+  | "test-fail";
 
 let sharedAudioCtx: AudioContext | null = null;
 
@@ -114,6 +121,32 @@ export function playVpnSound(kind: VpnSoundKind): void {
           { freq: 329.63, delay: 0.065, duration: 0.2, gain: 0.085, type: "triangle" },
         ],
         1600,
+      );
+      break;
+    case "test-ok":
+      // A low sonar lock: two muffled pulses, then a faint ping under a dark filter.
+      scheduleChime(
+        ctx,
+        [
+          { freq: 110.0, delay: 0, duration: 0.09, gain: 0.11, type: "square" },
+          { freq: 164.81, delay: 0.1, duration: 0.09, gain: 0.1, type: "square" },
+          { freq: 659.25, delay: 0.2, duration: 0.42, gain: 0.05, type: "sine" },
+          { freq: 82.41, delay: 0.2, duration: 0.36, gain: 0.07, type: "triangle" },
+        ],
+        1300,
+      );
+      break;
+    case "test-fail":
+      // A dead line: a detuned low buzz that sags and cuts out.
+      scheduleChime(
+        ctx,
+        [
+          { freq: 98.0, delay: 0, duration: 0.16, gain: 0.1, type: "sawtooth" },
+          { freq: 103.83, delay: 0, duration: 0.16, gain: 0.07, type: "sawtooth" },
+          { freq: 73.42, delay: 0.19, duration: 0.34, gain: 0.11, type: "sawtooth" },
+          { freq: 77.78, delay: 0.19, duration: 0.34, gain: 0.07, type: "square" },
+        ],
+        700,
       );
       break;
     case "error":
