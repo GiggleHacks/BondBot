@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.19.4 / 1.21.4 (2026-12-04)  Desktop build config for self-hosted servers
+
+- Desktop builds take their default server from the build-time `RAKAZO_CLOUD_URL` setting instead of an address hardcoded in source. Unset means the local stack.
+- Passkeys use `localhost` as the relying party when the default server is an IP address rather than a domain.
+
 ## v0.19.3 / 1.21.3 (2026-12-04)  Silent background auto-updates & server binary pre-sync
 
 - Windows desktop app: removed the interrupting **Update Now / Later** launch prompt so updates now check every 15 minutes and silently download & verify in the background, only showing a non-blocking **Restart to update** toast once already ready on disk — and automatically installing silently when you quit the app (`installOnQuit` -> `--updated /S`).
