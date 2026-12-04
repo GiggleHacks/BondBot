@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.20.1 / 1.22.1 (2026-12-05)  Hide the sidebar
+
+- Sidebar: a new button in the sidebar header hides the whole sidebar on desktop, leaving the chat the full window (the Chats/Board rail stays). A show button at the top left of the chat and Multiview headers brings it back at its previous width, icon strip included. The choice is remembered per account, and the sidebar toggle and New shortcuts also bring it back.
+
 ## v0.20.0 / 1.22.0 (2026-12-05)  Rakazo update, privacy checks, network card, pixel model-switch wave
 
 - Base: merged 512 upstream Rakazo commits (math in replies, multi-quote replies, avatar files, new checks), keeping every BondBot change.
