@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
+import type { WriteStream } from "node:fs";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -99,20 +100,44 @@ async function sha256OfFile(filePath: string): Promise<string | null> {
   return hash.digest("hex");
 }
 
+/** Active `.part` files currently being written so stale cleanup never unlinks them mid-download. */
+const activePartPaths = new Set<string>();
+
 /** Removes installers this version no longer needs, and downloads a closed app left unfinished. */
 export function removeStaleWindowsInstallers(tempDir: string, currentVersion: string) {
-  void bestEffort(
+  return bestEffort(
     "remove old update downloads",
     (async () => {
       for (const name of await readdir(tempDir)) {
         const match = INSTALLER_FILE.exec(name);
         if (!match?.[1]) continue;
+        const fullPath = path.join(tempDir, name);
+        if (activePartPaths.has(fullPath)) continue;
         if (match[2] || compareSemver(match[1], currentVersion) <= 0) {
-          await rm(path.join(tempDir, name), { force: true });
+          await rm(fullPath, { force: true });
         }
       }
     })(),
   );
+}
+
+function closeWriteStream(writer: WriteStream): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const settle = (error?: Error | null) => {
+      if (settled) return;
+      settled = true;
+      writer.off("error", onError);
+      writer.off("close", onClose);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onError = (error: Error) => settle(error);
+    const onClose = () => settle();
+    writer.once("error", onError);
+    writer.once("close", onClose);
+    writer.end();
+  });
 }
 
 interface InstallerDownloadOptions {
@@ -174,6 +199,7 @@ async function fetchInstaller(
 
   await mkdir(options.tempDir, { recursive: true });
   const partPath = `${finalPath}.${Date.now()}.part`;
+  activePartPaths.add(partPath);
   const totalBytes = Number(response.headers.get("content-length") ?? 0);
   const hash = createHash("sha256");
   const writer = createWriteStream(partPath);
@@ -207,9 +233,7 @@ async function fetchInstaller(
         }
       }
     }
-    await new Promise<void>((resolve, reject) => {
-      writer.end((error?: Error | null) => (error ? reject(error) : resolve()));
-    });
+    await closeWriteStream(writer);
 
     if (lastPercent !== 100) onProgress(100, receivedBytes, totalBytes);
 
@@ -226,6 +250,8 @@ async function fetchInstaller(
     writer.destroy();
     await bestEffort("remove a partial update download", rm(partPath, { force: true }));
     throw error;
+  } finally {
+    activePartPaths.delete(partPath);
   }
 }
 

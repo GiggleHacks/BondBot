@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   compareSemver,
@@ -9,6 +10,7 @@ import {
   downloadServerWindowsInstaller,
   fetchServerWindowsManifest,
   isNewerWindowsVersion,
+  removeStaleWindowsInstallers,
   ServerUpdateAuthError,
 } from "./server-windows-update.js";
 
@@ -154,6 +156,57 @@ describe("server Windows update download & adapter", () => {
     expect(events).toEqual(["checking", "available", "downloaded"]);
     expect(launchInstaller).toHaveBeenCalledTimes(1);
     expect(quitApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not delete an in-flight .part file when stale cleanup runs mid-download", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    const stalePart = path.join(tempRoot, "BondBot-Setup-0.19.0.exe.12345.part");
+    await writeFile(stalePart, "abandoned-part");
+
+    const firstHalf = Buffer.from("first-chunk-");
+    const secondHalf = Buffer.from("second-chunk");
+    const fullPayload = Buffer.concat([firstHalf, secondHalf]);
+    const expectedHash = createHash("sha256").update(fullPayload).digest("hex");
+
+    let sendSecondChunk!: () => void;
+    let closeStream!: () => void;
+    const firstChunkReady = deferred<void>();
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(firstHalf);
+        firstChunkReady.resolve();
+        sendSecondChunk = () => controller.enqueue(secondHalf);
+        closeStream = () => controller.close();
+      },
+    });
+
+    const downloadPromise = downloadServerWindowsInstaller({
+      origin: "https://example.ts.net:5173",
+      version: "0.19.2",
+      expectedSha256: expectedHash,
+      tempDir: tempRoot,
+      fetchWithSession: async () => new Response(stream, { status: 200 }),
+    });
+
+    await firstChunkReady.promise;
+    const activeDir = tempRoot;
+    await vi.waitFor(async () => {
+      const entries = await readdir(activeDir);
+      expect(
+        entries.some(
+          (name) => name.startsWith("BondBot-Setup-0.19.2.exe.") && name.endsWith(".part"),
+        ),
+      ).toBe(true);
+    });
+    await removeStaleWindowsInstallers(tempRoot, "0.19.0");
+
+    sendSecondChunk();
+    closeStream();
+
+    const file = await downloadPromise;
+    expect(await readFile(file)).toEqual(fullPayload);
+    await expect(readFile(stalePart)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("parses manifest responses from /api/desktop/windows/version", async () => {
