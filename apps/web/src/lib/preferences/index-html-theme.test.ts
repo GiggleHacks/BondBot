@@ -1,11 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import {
-  NAMED_THEMES,
-  webDarkTokens,
-  webLightTokens,
-  webTokensForAppearance,
-} from "@rakazo/ui-tokens";
+import { NAMED_THEMES, webDarkTokens, webTokensForAppearance } from "@rakazo/ui-tokens";
 import { describe, expect, it } from "vitest";
 import { parseChatPalette } from "./chat-style-prefs";
 
@@ -17,13 +12,11 @@ describe("index.html theme bootstrap", () => {
   const html = read("../../../index.html");
   const script = read("../../../public/theme.js");
 
-  it("uses the web background tokens for theme-color", () => {
+  it("uses the web dark background token for theme-color", () => {
     expect(html).toContain(
       `<meta name="theme-color" content="${webDarkTokens.background.toLowerCase()}" />`,
     );
-    expect(script).toContain(
-      `theme === "light" ? "${webLightTokens.background.toLowerCase()}" : "${webDarkTokens.background.toLowerCase()}"`,
-    );
+    expect(script).toContain(`const plain = "${webDarkTokens.background.toLowerCase()}";`);
   });
 
   it.each(Object.entries(NAMED_THEMES))(
@@ -68,7 +61,7 @@ describe("index.html theme bootstrap", () => {
     expect(root.dataset.os).toBe(os);
   });
 
-  it.each(["on", "monokai", "steel", "mint", "neon", null])(
+  it.each(["on", "monokai", "steel", "mint", "spectrum", "spectrum-pastel", "spectrum-neon", null])(
     "paints a saved chat palette (%s) the way the preference reads it",
     (saved) => {
       const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };

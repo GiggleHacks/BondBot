@@ -12,7 +12,7 @@ import "./theme-backdrop.css";
 const PIXEL = 5;
 const FPS = 20;
 /** How strongly each animation shows through, kept low enough for messages to read over it. */
-const STRENGTH: Record<Kind, number> = { glitch: 1, stars: 0.8, sea: 0.75, snow: 0.85 };
+const STRENGTH: Record<Kind, number> = { glitch: 1, stars: 0.8, sea: 0.75 };
 
 function subscribePalette(onChange: () => void): () => void {
   const observer = new MutationObserver(onChange);

@@ -25,7 +25,7 @@ afterEach(() => {
 const backdrop = () => container.querySelector('[data-testid="theme-backdrop"]');
 
 it("draws only for an animated theme, and stops when its palette changes", async () => {
-  document.documentElement.dataset.palette = "forest";
+  document.documentElement.dataset.palette = "neon";
   act(() => root.render(<ThemeBackdrop />));
   expect(backdrop()).toBeNull();
 

@@ -260,14 +260,7 @@ export default function General() {
             label={t`Appearance`}
             choices={APPEARANCE_PREFERENCES.map((key) => ({
               key,
-              label:
-                key === "system"
-                  ? t`System`
-                  : key === "light"
-                    ? t`Light`
-                    : key === "dark"
-                      ? t`Dark`
-                      : (namedTheme(key)?.name ?? key),
+              label: key === "dark" ? t`Dark` : (namedTheme(key)?.name ?? key),
             }))}
             onChange={(value) => void setAppearancePreference(normalizeAppearancePreference(value))}
             value={appearance}

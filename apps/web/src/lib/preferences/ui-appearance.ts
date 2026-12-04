@@ -56,17 +56,9 @@ export function getUiAppearancePreference(): AppearancePreference {
   return resolveAppearancePreference();
 }
 
-/** Keep `data-theme` in sync when the OS scheme changes and preference is System. */
+/** All appearances are dark-based, so OS scheme changes are a no-op. */
 export function watchSystemAppearance(
-  onChange: (system: ResolvedAppearance) => void = () => {
-    if (resolveAppearancePreference() === "system") applyUiAppearance("system");
-  },
+  _onChange?: (system: ResolvedAppearance) => void,
 ): () => void {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return () => undefined;
-  }
-  const media = window.matchMedia("(prefers-color-scheme: light)");
-  const handler = () => onChange(media.matches ? "light" : "dark");
-  media.addEventListener("change", handler);
-  return () => media.removeEventListener("change", handler);
+  return () => undefined;
 }

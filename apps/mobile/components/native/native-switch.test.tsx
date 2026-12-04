@@ -53,38 +53,26 @@ const props = { value: true, accessibilityLabel: "Notifications", onValueChange:
 beforeEach(async () => {
   vi.clearAllMocks();
   system.scheme = "light";
-  await setAppearancePreference("system");
+  await setAppearancePreference("dark");
 });
 
 describe("iOS switch tint", () => {
-  it.each(["light", "dark"] as const)("leaves the system tint unset in %s", (scheme) => {
-    system.scheme = scheme;
-    renderToStaticMarkup(<IosSwitch {...props} />);
-    expect(swiftHost.mock.lastCall?.[0].colorScheme).toBe(scheme);
-    expect(
-      swiftToggle.mock.lastCall?.[0].modifiers.filter(
-        (modifier: { name: string }) => modifier.name === "tint",
-      ),
-    ).toEqual([]);
-  });
+  it.each(["dark", "corrupted", "void", "abyss", "neon"] as const)(
+    "resolves %s to dark colorScheme and leaves the system tint unset",
+    async (preference) => {
+      system.scheme = "light";
+      await setAppearancePreference(preference);
+      renderToStaticMarkup(<IosSwitch {...props} />);
+      expect(swiftHost.mock.lastCall?.[0].colorScheme).toBe("dark");
+      expect(
+        swiftToggle.mock.lastCall?.[0].modifiers.filter(
+          (modifier: { name: string }) => modifier.name === "tint",
+        ),
+      ).toEqual([]);
+    },
+  );
 
-  it.each([
-    ["light", "dark"],
-    ["dark", "light"],
-  ] as const)("respects explicit app %s over system %s", async (preference, scheme) => {
-    system.scheme = scheme;
-    await setAppearancePreference(preference);
-    renderToStaticMarkup(<IosSwitch {...props} />);
-    expect(swiftHost.mock.lastCall?.[0].colorScheme).toBe(preference);
-    expect(
-      swiftToggle.mock.lastCall?.[0].modifiers.filter(
-        (modifier: { name: string }) => modifier.name === "tint",
-      ),
-    ).toEqual([]);
-  });
-
-  it.each(["light", "dark"] as const)("respects an explicit tint in %s", (scheme) => {
-    system.scheme = scheme;
+  it("respects an explicit tint", () => {
     renderToStaticMarkup(<IosSwitch {...props} tintColor="red" />);
     const tints = swiftToggle.mock.lastCall?.[0].modifiers.filter(
       (modifier: { name: string }) => modifier.name === "tint",
@@ -94,16 +82,13 @@ describe("iOS switch tint", () => {
 });
 
 describe("Android switch colors", () => {
-  it.each([
-    ["light", "#34C759"],
-    ["dark", "#30D158"],
-  ] as const)(
-    "defaults to green on and platform off/thumb in app %s",
-    async (preference, green) => {
-      system.scheme = preference === "light" ? "dark" : "light";
+  it.each(["dark", "abyss", "neon"] as const)(
+    "defaults to dark green on and platform off/thumb in app %s",
+    async (preference) => {
+      system.scheme = "light";
       await setAppearancePreference(preference);
       renderToStaticMarkup(<AndroidSwitch {...props} />);
-      expect(androidSwitch.mock.lastCall?.[0].trackColor).toEqual({ true: green });
+      expect(androidSwitch.mock.lastCall?.[0].trackColor).toEqual({ true: "#30D158" });
       expect(androidSwitch.mock.lastCall?.[0].thumbColor).toBeUndefined();
     },
   );

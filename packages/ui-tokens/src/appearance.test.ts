@@ -24,33 +24,28 @@ import {
 } from "./index.js";
 
 describe("appearance preference", () => {
-  it("defaults unknown values to system", () => {
-    expect(normalizeAppearancePreference(null)).toBe("system");
-    expect(normalizeAppearancePreference("nope")).toBe("system");
-    expect(normalizeAppearancePreference("light")).toBe("light");
-  });
-
-  it("resolves system from the platform scheme", () => {
-    expect(resolveAppearance("system", "light")).toBe("light");
-    expect(resolveAppearance("system", "dark")).toBe("dark");
-    expect(resolveAppearance("dark", "light")).toBe("dark");
+  it("defaults unknown or retired values to dark", () => {
+    expect(normalizeAppearancePreference(null)).toBe("dark");
+    expect(normalizeAppearancePreference("nope")).toBe("dark");
+    expect(normalizeAppearancePreference("system")).toBe("dark");
+    expect(normalizeAppearancePreference("light")).toBe("dark");
+    expect(normalizeAppearancePreference("dark")).toBe("dark");
   });
 
   it("resolves a named theme to its base with its palette", () => {
-    expect(normalizeAppearancePreference("dark-purple")).toBe("dark-purple");
-    expect(resolveAppearance("dark-blue", "light")).toBe("dark");
-    expect(resolveAppearance("paper", "dark")).toBe("light");
-    expect(paletteForPreference("dark-blue")).toBe("blue");
-    expect(paletteForPreference("paper")).toBe("paper");
+    expect(normalizeAppearancePreference("corrupted")).toBe("corrupted");
+    expect(normalizeAppearancePreference("void")).toBe("void");
+    expect(normalizeAppearancePreference("abyss")).toBe("abyss");
+    expect(normalizeAppearancePreference("neon")).toBe("neon");
+    expect(resolveAppearance("dark")).toBe("dark");
+    expect(resolveAppearance("abyss", "light")).toBe("dark");
+    expect(paletteForPreference("abyss")).toBe("abyss");
+    expect(paletteForPreference("neon")).toBe("neon");
     expect(paletteForPreference("dark")).toBe("default");
-    expect(tokensForAppearance("dark", "purple").background).not.toBe(darkTokens.background);
-    expect(tokensForAppearance("light", "paper").background).not.toBe(lightTokens.background);
-    expect(webTokensForAppearance("light", "blue")).toBe(webLightTokens);
-    expect(webTokensForAppearance("dark", "paper")).toBe(webDarkTokens);
-    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="purple"]');
-    expect(renderTokensCss()).toContain(
-      '[data-theme="light"][data-palette="paper"] {\n  color-scheme: light;',
-    );
+    expect(tokensForAppearance("dark", "abyss").background).not.toBe(darkTokens.background);
+    expect(webTokensForAppearance("light", "abyss")).toBe(webLightTokens);
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="abyss"]');
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="neon"]');
   });
 
   it("gives every theme its own page colour", () => {
@@ -72,10 +67,10 @@ describe("appearance preference", () => {
         store.set(key, value);
       },
     };
-    expect(resolveAppearancePreference({ storage })).toBe("system");
-    persistAppearancePreference("light", storage);
-    expect(store.get(UI_APPEARANCE_STORAGE_KEY)).toBe("light");
-    expect(resolveAppearancePreference({ storage })).toBe("light");
+    expect(resolveAppearancePreference({ storage })).toBe("dark");
+    persistAppearancePreference("neon", storage);
+    expect(store.get(UI_APPEARANCE_STORAGE_KEY)).toBe("neon");
+    expect(resolveAppearancePreference({ storage })).toBe("neon");
   });
 
   it("returns distinct light and dark token sets", () => {
@@ -135,9 +130,9 @@ describe("appearance preference", () => {
       },
     });
     try {
-      expect(resolveAppearancePreference()).toBe("system");
-      persistAppearancePreference("light");
-      expect(resolveAppearancePreference()).toBe("system");
+      expect(resolveAppearancePreference()).toBe("dark");
+      persistAppearancePreference("neon");
+      expect(resolveAppearancePreference()).toBe("dark");
     } finally {
       if (desc) Object.defineProperty(globalThis, "localStorage", desc);
       else delete (globalThis as { localStorage?: Storage }).localStorage;

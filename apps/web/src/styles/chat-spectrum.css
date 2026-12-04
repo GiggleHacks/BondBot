@@ -17,18 +17,61 @@
   --ccs-code: #4ade80;
   --ccs-number: #22d3ee;
   --ccs-link: #60a5fa;
+}
+
+/* Spectrum Pastel: soft, airy hues across every activity kind. */
+[data-chat-colors="spectrum-pastel"] {
+  --ccs-think: #c4b5fd;
+  --ccs-shell: #86efac;
+  --ccs-web: #67e8f9;
+  --ccs-computer: #93c5fd;
+  --ccs-files: #fde047;
+  --ccs-memory: #f0abfc;
+  --ccs-other: #cbd5e1;
+  --ccs-needs: #fda4af;
+  --ccs-helper: #fdba74;
+  --ccs-routine: #5eead4;
+  --ccs-heading: #c4b5fd;
+  --ccs-strong: #fda4af;
+  --ccs-em: #fde047;
+  --ccs-code: #86efac;
+  --ccs-number: #67e8f9;
+  --ccs-link: #93c5fd;
+}
+
+/* Spectrum Neon: electric, high-saturation cyber hues. */
+[data-chat-colors="spectrum-neon"] {
+  --ccs-think: #b366ff;
+  --ccs-shell: #00ff9d;
+  --ccs-web: #00f0ff;
+  --ccs-computer: #388bff;
+  --ccs-files: #ffe600;
+  --ccs-memory: #ff2ef5;
+  --ccs-other: #8ea4c8;
+  --ccs-needs: #ff3e7f;
+  --ccs-helper: #ff7a00;
+  --ccs-routine: #00ffd5;
+  --ccs-heading: #00f0ff;
+  --ccs-strong: #ff3e7f;
+  --ccs-em: #ffe600;
+  --ccs-code: #00ff9d;
+  --ccs-number: #ff2ef5;
+  --ccs-link: #388bff;
+}
+
+[data-chat-colors^="spectrum"] {
   --cc-needs: var(--ccs-needs);
   --cc-helper: var(--ccs-helper);
   --cc-routine: var(--ccs-routine);
 }
 
-:is([data-theme="light"], [data-theme="light"] *)[data-chat-colors="spectrum"] {
+:is([data-theme="light"], [data-theme="light"] *)[data-chat-colors^="spectrum"] {
   --cc-needs: oklch(from var(--ccs-needs) min(l, 0.5) c h);
   --cc-helper: oklch(from var(--ccs-helper) min(l, 0.5) c h);
   --cc-routine: oklch(from var(--ccs-routine) min(l, 0.5) c h);
 }
 
-[data-chat-colors="spectrum"] {
+[data-chat-colors^="spectrum"] {
   [data-chat-block="needs"] {
     --cc-block: var(--cc-needs);
   }
@@ -87,7 +130,7 @@
 
   /* Not inside a Settings preview showing another palette: the page's blocks stop there. */
   [data-tool-kind]:where(
-      :not([data-testid="chat-style-preview"]:not([data-chat-colors="spectrum"]) *)
+      :not([data-testid="chat-style-preview"]:not([data-chat-colors^="spectrum"]) *)
     ) {
     margin-block: 2px;
     border-inline-start: 3px solid var(--cc-kind);
@@ -96,7 +139,7 @@
   }
 
   [data-tool-kind][data-tool-failed]:where(
-      :not([data-testid="chat-style-preview"]:not([data-chat-colors="spectrum"]) *)
+      :not([data-testid="chat-style-preview"]:not([data-chat-colors^="spectrum"]) *)
     ) {
     --cc-kind: var(--destructive);
   }
@@ -137,7 +180,7 @@
 }
 
 /* Its chip in Settings shows several hues, not two. */
-.chat-swatch[data-chat-colors="spectrum"] {
+.chat-swatch[data-chat-colors^="spectrum"] {
   background: linear-gradient(
     90deg,
     var(--cc-think) 0 20%,
@@ -148,6 +191,6 @@
   );
 }
 
-.chat-swatch[data-chat-colors="spectrum"] > span {
+.chat-swatch[data-chat-colors^="spectrum"] > span {
   display: none;
 }

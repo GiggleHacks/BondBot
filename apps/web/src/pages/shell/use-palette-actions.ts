@@ -1,17 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Me } from "@rakazo/contracts";
-import { APPEARANCE_PREFERENCES, resolveAppearance } from "@rakazo/ui-tokens";
+import { APPEARANCE_PREFERENCES } from "@rakazo/ui-tokens";
 import {
   Import,
   Keyboard,
   LayoutTemplate,
   Lock,
-  Monitor,
   Moon,
   Plug,
   Plus,
   ScrollText,
-  Sun,
   Users,
 } from "lucide-react";
 import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
@@ -111,7 +109,7 @@ export function usePaletteActions({
     ...APPEARANCE_PREFERENCES.map((value) => ({
       value,
       label: appearanceLabel(value),
-      icon: value === "system" ? Monitor : resolveAppearance(value) === "light" ? Sun : Moon,
+      icon: Moon,
     })).map(({ value, label, icon }) => ({
       id: `appearance-${value}`,
       label: t`Appearance: ${label}`,

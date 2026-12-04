@@ -1,4 +1,4 @@
-// Local addition (BondBot): the pixel animations the Corrupted, Void, Abyss and Whiteout themes
+// Local addition (BondBot): the pixel animations the Corrupted, Void and Abyss themes
 // draw behind the chat. Loaded only when one of those themes is chosen.
 import type { ThemeBackdrop } from "@rakazo/ui-tokens";
 
@@ -128,64 +128,6 @@ function sea(w: number, h: number): BackdropEffect {
   };
 }
 
-/** Whiteout: pixel snow drifting past pine silhouettes on a cold morning. */
-function snow(w: number, h: number): BackdropEffect {
-  const flakes = Array.from({ length: Math.round((w * h) / 145) }, () => ({
-    x: rnd(0, w),
-    y: rnd(0, h),
-    near: Math.random() < 0.3,
-    p: rnd(0, 9),
-  }));
-  const ground = Math.round(h * 0.88);
-  let scene: HTMLCanvasElement | null = null;
-  function paintScene(): HTMLCanvasElement {
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return canvas;
-    ctx.fillStyle = gradient(ctx, h, ["#c9dcec", "#e3edf5", "#f3f7fa"]);
-    ctx.fillRect(0, 0, w, h);
-    for (const [color, base, tallest] of [
-      ["#b4c8d8", ground - 14, 16],
-      ["#93abc0", ground - 3, 24],
-    ] as const) {
-      ctx.fillStyle = color;
-      for (let tx = -4; tx < w; tx += 9 + ((tx * 7) % 5)) {
-        const tall = 8 + ((tx * 13) % tallest);
-        for (let row = 0; row < tall; row++) {
-          const half = Math.max(1, (row / tall) * 6) | 0;
-          ctx.fillRect(tx - half, base - tall + row, half * 2 + 1, 1);
-        }
-        ctx.fillRect(tx, base, 1, 3);
-      }
-    }
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, ground, w, h - ground);
-    return canvas;
-  }
-  return (ctx, now) => {
-    const s = now / 1000;
-    scene ??= paintScene();
-    ctx.drawImage(scene, 0, 0);
-    for (const f of flakes) {
-      f.y += f.near ? 0.7 : 0.35;
-      f.x += Math.sin(s + f.p) * 0.25 + 0.15;
-      if (f.y > h) Object.assign(f, { y: -2, x: rnd(-10, w) });
-      if (f.x > w) f.x = 0;
-      if (f.near) {
-        ctx.fillStyle = "#9fb6ca";
-        ctx.fillRect(f.x | 0, (f.y | 0) + 1, 2, 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(f.x | 0, f.y | 0, 2, 2);
-      } else {
-        ctx.fillStyle = "#a9bfd2";
-        ctx.fillRect(f.x | 0, f.y | 0, 1, 1);
-      }
-    }
-  };
-}
-
 /** A fresh effect for a canvas of `width` × `height` art pixels. */
 export function createEffect(
   kind: ThemeBackdrop,
@@ -195,6 +137,5 @@ export function createEffect(
 ): BackdropEffect {
   if (kind === "glitch") return glitch(width, height, onGlitch);
   if (kind === "stars") return stars(width, height);
-  if (kind === "sea") return sea(width, height);
-  return snow(width, height);
+  return sea(width, height);
 }

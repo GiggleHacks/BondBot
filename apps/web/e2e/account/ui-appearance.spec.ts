@@ -21,7 +21,7 @@ test("sidebar list fades above the transparent footer and keeps the last row rea
   const list = sidebar.locator(".rk-scroll").first();
   const lastRow = list.getByRole("button", { name: /^Demo chat 19/ }).first();
   await expect(lastRow).toHaveCount(1);
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["dark", "abyss"]) {
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
     await expect(lastRow).toHaveCount(1);

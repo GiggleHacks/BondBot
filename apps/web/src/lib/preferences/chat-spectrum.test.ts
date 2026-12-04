@@ -43,8 +43,11 @@ describe("the Spectrum chat colours", () => {
       return rules.some((selector) => row.matches(selector));
     };
     expect(drawn("spectrum", null)).toBe(true);
-    expect(drawn("steel", "spectrum")).toBe(true);
-    expect(drawn("spectrum", "steel")).toBe(false);
+    expect(drawn("spectrum-pastel", null)).toBe(true);
+    expect(drawn("spectrum-neon", null)).toBe(true);
+    expect(drawn("off", "spectrum")).toBe(true);
+    expect(drawn("off", "spectrum-pastel")).toBe(true);
+    expect(drawn("off", "spectrum-neon")).toBe(true);
     expect(drawn("spectrum", "off")).toBe(false);
   });
 
@@ -58,20 +61,26 @@ describe("the Spectrum chat colours", () => {
     expect(hover.some((selector) => button.matches(selector))).toBe(true);
   });
 
-  it("is a saved choice that reads back", () => {
+  it("reads back all three Spectrum variations and migrates retired palettes", () => {
     expect(parseChatPalette("spectrum")).toBe("spectrum");
+    expect(parseChatPalette("spectrum-pastel")).toBe("spectrum-pastel");
+    expect(parseChatPalette("spectrum-neon")).toBe("spectrum-neon");
+    expect(parseChatPalette("steel")).toBe("spectrum");
   });
 
-  it("paints from the first frame after a reload", () => {
-    const script = read("../../../public/theme.js");
-    const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
-    const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
-    run(
-      { documentElement: root, querySelector: () => null },
-      { platform: "Linux x86_64", maxTouchPoints: 0 },
-      { getItem: (key: string) => (key === "bondbot.chatColors" ? "spectrum" : null) },
-      () => ({ matches: false }),
-    );
-    expect(root.dataset.chatColors).toBe("spectrum");
-  });
+  it.each(["spectrum", "spectrum-pastel", "spectrum-neon"])(
+    "paints %s from the first frame after a reload",
+    (palette) => {
+      const script = read("../../../public/theme.js");
+      const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };
+      const run = new Function("document", "navigator", "localStorage", "matchMedia", script);
+      run(
+        { documentElement: root, querySelector: () => null },
+        { platform: "Linux x86_64", maxTouchPoints: 0 },
+        { getItem: (key: string) => (key === "bondbot.chatColors" ? palette : null) },
+        () => ({ matches: false }),
+      );
+      expect(root.dataset.chatColors).toBe(palette);
+    },
+  );
 });

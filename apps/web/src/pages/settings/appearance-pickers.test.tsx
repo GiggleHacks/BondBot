@@ -36,23 +36,23 @@ it("previews a hovered swatch and then reports that the preview has ended", () =
   const onChange = vi.fn();
   const onPreview = vi.fn();
   act(() =>
-    root.render(<ChatPalettePicker value="steel" onChange={onChange} onPreview={onPreview} />),
+    root.render(<ChatPalettePicker value="off" onChange={onChange} onPreview={onPreview} />),
   );
 
-  act(() => swatch("Cobalt").dispatchEvent(new Event("pointerover", { bubbles: true })));
-  act(() => swatch("Cobalt").dispatchEvent(new Event("pointerout", { bubbles: true })));
+  act(() => swatch("Spectrum Pastel").dispatchEvent(new Event("pointerover", { bubbles: true })));
+  act(() => swatch("Spectrum Pastel").dispatchEvent(new Event("pointerout", { bubbles: true })));
 
-  expect(onPreview.mock.calls).toEqual([["cobalt"], [null]]);
+  expect(onPreview.mock.calls).toEqual([["spectrum-pastel"], [null]]);
   expect(onChange).not.toHaveBeenCalled();
 });
 
 it("saves the swatch that is clicked", () => {
   const onChange = vi.fn();
   act(() =>
-    root.render(<ChatPalettePicker value="steel" onChange={onChange} onPreview={() => {}} />),
+    root.render(<ChatPalettePicker value="off" onChange={onChange} onPreview={() => {}} />),
   );
 
-  act(() => swatch("Glacier").click());
+  act(() => swatch("Spectrum Neon").click());
 
-  expect(onChange).toHaveBeenCalledWith("glacier");
+  expect(onChange).toHaveBeenCalledWith("spectrum-neon");
 });

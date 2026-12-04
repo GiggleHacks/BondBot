@@ -91,8 +91,13 @@ describe("a folded tool run in Spectrum", () => {
     expect(dots(true, steps)).toEqual([]);
   });
 
-  it("shows no dots in other palettes", () => {
-    chatPalettePreference.set("steel");
+  it("shows dots for other Spectrum variations", () => {
+    chatPalettePreference.set("spectrum-neon");
+    expect(dots(false, steps)).toEqual(["shell", "web"]);
+  });
+
+  it("shows no dots when chat colors are off", () => {
+    chatPalettePreference.set("off");
     expect(dots(false, steps)).toEqual([]);
   });
 });

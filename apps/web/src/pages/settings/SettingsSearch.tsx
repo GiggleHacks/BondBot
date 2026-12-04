@@ -9,7 +9,7 @@ type Entry = { section: SettingsSection; label: string; group?: string; words?: 
 
 const ENTRIES: Entry[] = [
   { section: "general", label: "Photo", group: "Account", words: "avatar picture profile" },
-  { section: "general", label: "Appearance", group: "Preferences", words: "theme dark light mode" },
+  { section: "general", label: "Appearance", group: "Preferences", words: "theme dark mode" },
   {
     section: "general",
     label: "Theme animation",

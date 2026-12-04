@@ -29,7 +29,7 @@ test("user bubbles are a dark tint of the avatar color with white text in both t
   const bubble = page.getByTestId("message-user-bubble").filter({ hasText: message });
   await expect(bubble).toBeVisible();
 
-  for (const theme of ["dark", "light"]) {
+  for (const theme of ["dark"]) {
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);

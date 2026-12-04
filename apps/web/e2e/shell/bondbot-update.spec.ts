@@ -121,16 +121,16 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
   await expect(html).not.toHaveAttribute("data-font");
 
   const settings = await openUserSettings(page);
-  await settings.getByRole("button", { name: "Cobalt", exact: true }).click();
+  await settings.getByRole("button", { name: "Spectrum Neon", exact: true }).click();
   await settings.getByTestId("app-font-select").click();
   await page.getByRole("option", { name: "Mono", exact: true }).click();
   await page.evaluate(() => {
-    localStorage.setItem("rakazo.uiAppearance", "dark-blue");
+    localStorage.setItem("rakazo.uiAppearance", "abyss");
     // Tool steps are listed only with this on.
     localStorage.setItem("rakazo.showToolActivity", "on");
   });
   await page.reload();
-  await expect(html).toHaveAttribute("data-chat-colors", "cobalt");
+  await expect(html).toHaveAttribute("data-chat-colors", "spectrum-neon");
   await expect(html).toHaveAttribute("data-font", "mono");
   const reopened = page.getByTestId("user-settings");
   await reopened.getByRole("button", { name: /close/i }).click();

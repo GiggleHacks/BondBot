@@ -9,8 +9,6 @@ import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 export function useAppearanceLabel(): (preference: AppearancePreference) => string {
   const { t } = useLingui();
   const plain: Partial<Record<AppearancePreference, string>> = {
-    system: t`System`,
-    light: t`Light`,
     dark: t`Dark`,
   };
   return (preference) => plain[preference] ?? namedTheme(preference)?.name ?? preference;
@@ -18,14 +16,6 @@ export function useAppearanceLabel(): (preference: AppearancePreference) => stri
 
 /** A theme's page with a message bubble and its accent, drawn in that theme's own colours. */
 function ThemeSwatch({ preference }: { preference: AppearancePreference }) {
-  if (preference === "system") {
-    return (
-      <span className="theme-swatch theme-swatch-split" aria-hidden="true">
-        <span className="theme-swatch-half" data-theme="light" />
-        <span className="theme-swatch-half" data-theme="dark" />
-      </span>
-    );
-  }
   const theme = namedTheme(preference);
   return (
     <span
@@ -110,11 +100,8 @@ export function ChatPalettePicker({
   const labels: Record<ChatPalette, string> = {
     off: t`Off`,
     spectrum: "Spectrum",
-    steel: "Steel",
-    cobalt: "Cobalt",
-    glacier: "Glacier",
-    carbon: "Carbon",
-    mint: "Mint",
+    "spectrum-pastel": "Spectrum Pastel",
+    "spectrum-neon": "Spectrum Neon",
   };
   return (
     <ToggleGroup

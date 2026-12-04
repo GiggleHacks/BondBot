@@ -1,23 +1,31 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { createStoredPreference } from "./stored-preference";
 
-export const CHAT_PALETTES = [
-  "off",
-  "spectrum",
+export const CHAT_PALETTES = ["off", "spectrum", "spectrum-pastel", "spectrum-neon"] as const;
+
+export type ChatPalette = (typeof CHAT_PALETTES)[number];
+
+/** Palettes that were retired, and the earlier on/off switch's "on": all now read as Spectrum. */
+const RETIRED_PALETTES = [
+  "on",
+  "quiet",
+  "sleek",
+  "midnight",
+  "belge",
+  "monokai",
   "steel",
   "cobalt",
   "glacier",
   "carbon",
   "mint",
-] as const;
+];
 
-export type ChatPalette = (typeof CHAT_PALETTES)[number];
-
-/** Palettes that were retired, and the earlier on/off switch's "on": all now read as Steel. */
-const RETIRED_PALETTES = ["on", "quiet", "sleek", "midnight", "belge", "monokai"];
+export function isSpectrumPalette(palette: ChatPalette): boolean {
+  return palette === "spectrum" || palette === "spectrum-pastel" || palette === "spectrum-neon";
+}
 
 export function parseChatPalette(raw: string | null): ChatPalette {
-  if (raw !== null && RETIRED_PALETTES.includes(raw)) return "steel";
+  if (raw !== null && RETIRED_PALETTES.includes(raw)) return "spectrum";
   return CHAT_PALETTES.includes(raw as ChatPalette) ? (raw as ChatPalette) : "off";
 }
 
