@@ -4,7 +4,12 @@ import { CircleAlert, CircleCheck, Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 
-type AndroidApp = { appVersion?: () => string; checkUpdate?: () => void };
+type AndroidApp = {
+  appVersion?: () => string;
+  checkUpdate?: () => void;
+  /** False when the app was built without an update server. Older apps lack it and always have one. */
+  updatesEnabled?: () => boolean;
+};
 type Outcome = { status: "current" | "available" | "offline" | "silent"; text: string };
 
 /** The spinner stays at least this long, so a fast answer is still seen. */
@@ -56,7 +61,7 @@ export function AppUpdateSetting() {
     started.current,
   );
 
-  if (!app?.checkUpdate) return null;
+  if (!app?.checkUpdate || app.updatesEnabled?.() === false) return null;
   const version = app.appVersion?.() ?? "";
 
   function check() {

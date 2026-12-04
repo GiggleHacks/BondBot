@@ -58,6 +58,9 @@ echo "sdk.dir=/w/sdk" > android/local.properties
 npx cap sync android >/dev/null
 NSC=android/app/src/main/res/xml/network_security_config.xml
 UPDATE_HOST=""
+case "$BONDBOT_UPDATE_URL" in
+  http://\[*) echo "BONDBOT_UPDATE_URL: use a hostname or IPv4 address for an http update server" >&2; exit 1 ;;
+esac
 case "$BONDBOT_UPDATE_URL" in http://*) UPDATE_HOST=$(printf '%s' "$BONDBOT_UPDATE_URL" | sed -E 's#^http://([^/:]+).*#\1#') ;; esac
 {
   echo '<?xml version="1.0" encoding="utf-8"?>'

@@ -486,6 +486,12 @@ public class MainActivity extends BridgeActivity {
             return currentVersionName();
         }
 
+        /** Settings hides "Check for updates" when the build has no update server. */
+        @JavascriptInterface
+        public boolean updatesEnabled() {
+            return !UPDATE_BASE.isEmpty();
+        }
+
         /** Settings: "Check for updates". Shows the update box, or says the app is up to date. */
         @JavascriptInterface
         public void checkUpdate() {
