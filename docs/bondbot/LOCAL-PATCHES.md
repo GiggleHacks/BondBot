@@ -73,8 +73,9 @@ that step, so on GitHub only the repository variable is needed:
     Repository → Settings → Secrets and variables → Actions → Variables → New variable
     RAKAZO_CLOUD_URL =
 
-Also set `RAKAZO_PASSKEY_RP_ID=` there, otherwise passkeys bind to `localhost`
-(the RP id is now derived from the cloud URL and needs a domain, not the loopback fallback).
+`RAKAZO_PASSKEY_RP_ID` is optional. When unset, passkeys use the domain in `RAKAZO_CLOUD_URL`. Set it
+only when the passkey domain differs from that host, or when the cloud URL is an IP address
+(passkeys then fall back to `localhost`).
 
 Packaging and notarization are unaffected: only `scripts/build.mjs` reads the value.
 
