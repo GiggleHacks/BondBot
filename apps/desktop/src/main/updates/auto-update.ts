@@ -341,6 +341,7 @@ export class DesktopUpdateController {
     private readonly clock: UpdateClock = systemClock,
     private readonly onInstallFailure?: () => void,
     private readonly verifyDownload?: DownloadVerifier,
+    private readonly customQuitInstall = false,
   ) {
     this.current = initialUpdateState(environment);
   }
@@ -391,9 +392,12 @@ export class DesktopUpdateController {
       .then((updater) => {
         updater.autoDownload = false;
         // The updater would install on quit before an async verifier could finish, and
-        // without first checking whether the app on disk was replaced.
+        // without first checking whether the app on disk was replaced. Custom updaters handle
+        // quit install via installOnQuit().
         updater.autoInstallOnAppQuit =
-          this.verifyDownload === undefined && this.environment.installedVersion === undefined;
+          this.verifyDownload === undefined &&
+          this.environment.installedVersion === undefined &&
+          !this.customQuitInstall;
         updater.allowPrerelease = false;
         updater.allowDowngrade = false;
         updater.disableWebInstaller = true;
@@ -617,10 +621,12 @@ export class DesktopUpdateController {
     });
   }
 
-  /** Stands in for the updater's own install-on-quit once a verifier has passed the download. */
+  /** Stands in for the updater's own install-on-quit once a verifier or custom updater is ready. */
   installOnQuit() {
     const updater = this.loadedUpdater;
-    if (this.verifyDownload === undefined || updater === null) return;
+    if ((this.verifyDownload === undefined && !this.customQuitInstall) || updater === null) {
+      return;
+    }
     if (this.installStarted || this.current.phase !== "ready") return;
     this.installStarted = true;
     try {

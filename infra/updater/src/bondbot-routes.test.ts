@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BondbotUpdateJob } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveBondbotAutoUpdateIntervalMs } from "./bondbot-routes.js";
 import { createUpdaterApp } from "./index.js";
 import { resolveUpdaterConfig } from "./updater-logic.js";
 
@@ -147,6 +148,71 @@ describe("updater BondBot routes", () => {
         headers: { authorization: `Bearer ${token}` },
       });
       expect(((await statusRes.json()) as BondbotUpdateJob).running).toBe(false);
+    });
+    expect(run.mock.calls.filter(([, args]) => args[0] === "build")).toHaveLength(1);
+  });
+
+  it("parses BondBot auto-update interval env settings cleanly", () => {
+    expect(resolveBondbotAutoUpdateIntervalMs({})).toBe(15 * 60_000);
+    expect(resolveBondbotAutoUpdateIntervalMs({ BONDBOT_AUTO_UPDATE_INTERVAL_MINUTES: "0" })).toBe(
+      0,
+    );
+    expect(resolveBondbotAutoUpdateIntervalMs({ BONDBOT_AUTO_UPDATE_INTERVAL_MINUTES: "30" })).toBe(
+      30 * 60_000,
+    );
+  });
+
+  it("automatically applies background updates only when GitHub has a newer version", async () => {
+    const deployDir = makeDeployDir();
+    const token = "secret-updater-token-00000000000000";
+    const run = vi.fn(async (command: string, args: string[]) => {
+      if (command === "git" && args[0] === "rev-parse") {
+        return { ok: true, exitCode: 0, stdout: "fedcba9876\n", output: "" };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "ok" };
+    });
+    const app = createUpdaterApp(
+      resolveUpdaterConfig({ RAKAZO_DEPLOY_DIR: deployDir, RAKAZO_UPDATER_TOKEN: token }),
+      { run },
+    );
+
+    const sameVersionFetch: typeof fetch = async (input) => {
+      if (String(input).includes("bondbot-version.ts")) {
+        return new Response(
+          String(input).includes("contracts")
+            ? 'export const BONDBOT_API_VERSION = "1.9.0";\n'
+            : 'export const BONDBOT_VERSION = "0.4.0";\n',
+          { status: 200 },
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const upToDate = await app.checkAndApplyBondbotUpdate({ fetchImpl: sameVersionFetch });
+    expect(upToDate).toEqual({ started: false, targetVersion: null, reason: "up-to-date" });
+    expect(run).not.toHaveBeenCalled();
+
+    const newerVersionFetch: typeof fetch = async (input) => {
+      if (String(input).includes("contracts")) {
+        return new Response('export const BONDBOT_API_VERSION = "1.10.0";\n', { status: 200 });
+      }
+      return new Response('export const BONDBOT_VERSION = "0.5.0";\n', { status: 200 });
+    };
+
+    const started = await app.checkAndApplyBondbotUpdate({ fetchImpl: newerVersionFetch });
+    expect(started).toEqual({
+      started: true,
+      targetVersion: "0.5.0",
+      reason: "update-available",
+    });
+
+    await vi.waitFor(async () => {
+      const statusRes = await app.request("/bondbot/status", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const job = (await statusRes.json()) as BondbotUpdateJob;
+      expect(job.running).toBe(false);
+      expect(job.phase).toBe("succeeded");
     });
     expect(run.mock.calls.filter(([, args]) => args[0] === "build")).toHaveLength(1);
   });

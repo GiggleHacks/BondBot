@@ -490,7 +490,7 @@ export function createWindow(url: string, partition: string | null) {
   if (!desktop.launchUpdateCheckScheduled) {
     desktop.launchUpdateCheckScheduled = true;
     setTimeout(() => void desktop.desktopUpdater.check(false), LAUNCH_CHECK_DELAY_MS).unref();
-    setInterval(() => void desktop.desktopUpdater.check(false), 60 * 60 * 1_000).unref();
+    setInterval(() => void desktop.desktopUpdater.check(false), 15 * 60 * 1_000).unref();
   }
   return { loaded, win };
 }

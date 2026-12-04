@@ -121,12 +121,9 @@ import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
 } from "./this-computer/stop-local-stack.js";
-import type { ElectronAutoUpdater } from "./updates/auto-update.js";
-import { DesktopUpdateController } from "./updates/auto-update.js";
-import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js";
 import {
+  createDesktopUpdateController,
   promptServerWindowsUpdateOnLaunch,
-  serverWindowsAutoUpdater,
 } from "./updates/server-windows-launch.js";
 import { updaterEnvironment, usesServerWindowsUpdater } from "./updates/updater-environment.js";
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
@@ -571,21 +568,9 @@ app.whenReady().then(async () => {
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
-  desktop.desktopUpdater = new DesktopUpdateController(
+  desktop.desktopUpdater = createDesktopUpdateController(
     updaterEnvironment,
-    // Loaded only when a packaged build actually checks for updates.
-    async () => {
-      if (usesServerWindowsUpdater) return serverWindowsAutoUpdater();
-      const module = await import("electron-updater");
-      return (module.default ?? module).autoUpdater as unknown as ElectronAutoUpdater;
-    },
-    undefined,
-    () => {
-      desktop.quitting = false;
-    },
-    process.platform === "linux"
-      ? (update) => verifyDownloadedLinuxUpdate(update, (url, signal) => net.fetch(url, { signal }))
-      : undefined,
+    usesServerWindowsUpdater,
   );
   followUpdateState(() => installApplicationMenu());
   desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));

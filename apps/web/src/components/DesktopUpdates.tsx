@@ -89,9 +89,7 @@ export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
   }, [error]);
   const prompt = Boolean(
     state &&
-      (state.phase === "downloading" ||
-        state.phase === "ready" ||
-        (error && state.availableVersion)) &&
+      (state.phase === "ready" || (error && state.availableVersion)) &&
       dismissed !== state.availableVersion,
   );
   // Keep the toast up while a retry runs, so a quick failure reuses it instead of racing

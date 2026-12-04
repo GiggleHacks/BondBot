@@ -6,7 +6,10 @@ import type { ComposeTarget } from "@rakazo/core";
 import {
   BONDBOT_GIT_URL,
   BONDBOT_GITHUB_BRANCH,
+  BONDBOT_GITHUB_OWNER,
+  BONDBOT_GITHUB_REPO,
   composeUpArgv,
+  isBondbotVersionNewer,
   parseBondbotVersionFile,
   RECREATED_SERVICES,
 } from "@rakazo/core";
@@ -16,6 +19,7 @@ import type { Hono } from "hono";
 import type { StepProgress } from "./bondbot-progress.js";
 import { buildProgressReader, gitProgressReader } from "./bondbot-progress.js";
 import type { UpdaterCommandRunner } from "./index.js";
+import { startUpdateSchedule } from "./schedule.js";
 import type { UpdaterConfig } from "./updater-logic.js";
 import { readEnvAssignment, readTagState } from "./updater-logic.js";
 
@@ -26,6 +30,44 @@ const CLONE_TIMEOUT_MS = 300_000;
 const BUILD_TIMEOUT_MS = 1_800_000;
 const MIGRATE_TIMEOUT_MS = 300_000;
 const RECREATE_TIMEOUT_MS = 900_000;
+const GITHUB_CHECK_TIMEOUT_MS = 10_000;
+const DEFAULT_BONDBOT_AUTO_UPDATE_MINUTES = 15;
+
+/** Parses `BONDBOT_AUTO_UPDATE_INTERVAL_MINUTES` (`0` disables background self-updates). */
+export function resolveBondbotAutoUpdateIntervalMs(env: NodeJS.ProcessEnv): number {
+  const raw = env.BONDBOT_AUTO_UPDATE_INTERVAL_MINUTES?.trim();
+  if (!raw) return DEFAULT_BONDBOT_AUTO_UPDATE_MINUTES * 60_000;
+  const minutes = Number(raw);
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) {
+    return DEFAULT_BONDBOT_AUTO_UPDATE_MINUTES * 60_000;
+  }
+  return minutes * 60_000;
+}
+
+export interface BondbotAutoCheckResult {
+  started: boolean;
+  targetVersion: string | null;
+  reason: string;
+}
+
+/** Periodically checks GitHub for newer BondBot releases and starts background builds cleanly. */
+export function startBondbotAutoUpdate(
+  checkAndApply: () => Promise<BondbotAutoCheckResult>,
+  logger?: Logger,
+): () => Promise<void> {
+  return startUpdateSchedule(
+    resolveBondbotAutoUpdateIntervalMs(process.env),
+    async () => {
+      const check = await checkAndApply();
+      if (check.started) {
+        logger?.info("scheduled BondBot background update started", {
+          "bondbot.target_version": check.targetVersion,
+        });
+      }
+    },
+    (error) => logger?.warn("scheduled BondBot update check failed", { error }),
+  );
+}
 
 export function initialBondbotJob(): BondbotUpdateJob {
   return {
@@ -118,6 +160,11 @@ export function mountBondbotRoutes(
       return c.json({ error: "Another update is already in progress." }, 409);
     }
 
+    await startBondbotJob(expectedVersion);
+    return c.json(withEta(job), 202);
+  });
+
+  async function startBondbotJob(expectedVersion: string | null) {
     job = {
       jobId: randomUUID(),
       running: true,
@@ -136,8 +183,97 @@ export function mountBondbotRoutes(
 
     lastDurationSeconds = await readLastDuration();
     void runBondbotApply();
-    return c.json(withEta(job), 202);
-  });
+  }
+
+  /**
+   * Checks GitHub for a newer BondBot release and automatically starts a background build + rollout
+   * when one is found, so updates happen even if the user never clicks "Update now".
+   */
+  async function checkAndApplyBondbotUpdate(options?: {
+    fetchImpl?: typeof fetch;
+    apiHealthUrl?: string;
+  }): Promise<BondbotAutoCheckResult> {
+    if (job.running || deps.isUpdateLocked()) {
+      return { started: false, targetVersion: null, reason: "busy" };
+    }
+    const fetchImpl = options?.fetchImpl ?? fetch;
+    const sourceDir = path.join(deps.config.deployDir, SOURCE_DIR_NAME);
+    const localVersions = await readCheckoutVersions(sourceDir);
+    const currentUiVersion = localVersions.uiVersion;
+    let currentApiVersion = localVersions.apiVersion;
+
+    if (currentUiVersion === null && currentApiVersion === null) {
+      const healthUrl =
+        options?.apiHealthUrl ??
+        process.env.BONDBOT_API_HEALTH_URL?.trim() ??
+        "http://api:3100/health";
+      const healthRes = await bestEffort(
+        "probe running api version",
+        fetchImpl(healthUrl, { cache: "no-store", signal: AbortSignal.timeout(5_000) }),
+      );
+      if (healthRes?.ok) {
+        const healthBody =
+          (await bestEffort(
+            "parse api health json",
+            healthRes.json() as Promise<{ version?: unknown }>,
+          )) ?? null;
+        if (typeof healthBody?.version === "string") {
+          currentApiVersion =
+            parseBondbotVersionFile(`BONDBOT_API_VERSION = "${healthBody.version}"`) ?? null;
+        }
+      }
+    }
+
+    if (currentUiVersion === null && currentApiVersion === null) {
+      return { started: false, targetVersion: null, reason: "unknown-current-version" };
+    }
+
+    const rawBase = `https://raw.githubusercontent.com/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/${BONDBOT_GITHUB_BRANCH}`;
+    const [webRes, contractsRes] = await Promise.all([
+      fetchImpl(`${rawBase}/apps/web/src/lib/bondbot-version.ts`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(GITHUB_CHECK_TIMEOUT_MS),
+      }),
+      fetchImpl(`${rawBase}/packages/contracts/src/bondbot-version.ts`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(GITHUB_CHECK_TIMEOUT_MS),
+      }),
+    ]);
+
+    if (!webRes.ok && !contractsRes.ok) {
+      return { started: false, targetVersion: null, reason: "github-unreachable" };
+    }
+
+    const [webText, contractsText] = await Promise.all([
+      webRes.ok ? webRes.text() : Promise.resolve(""),
+      contractsRes.ok ? contractsRes.text() : Promise.resolve(""),
+    ]);
+
+    const latestUiVersion = webText ? parseBondbotVersionFile(webText) : null;
+    const latestApiVersion = contractsText ? parseBondbotVersionFile(contractsText) : null;
+
+    const newer = isBondbotVersionNewer({
+      currentUiVersion: currentUiVersion ?? latestUiVersion ?? "0.0.0",
+      currentApiVersion: currentApiVersion ?? latestApiVersion ?? "0.0.0",
+      latestUiVersion: currentUiVersion !== null ? latestUiVersion : null,
+      latestApiVersion: currentApiVersion !== null ? latestApiVersion : null,
+    });
+
+    if (!newer) {
+      return { started: false, targetVersion: null, reason: "up-to-date" };
+    }
+
+    if (job.running || deps.isUpdateLocked()) {
+      return { started: false, targetVersion: null, reason: "busy" };
+    }
+
+    const targetVersion = latestUiVersion ?? latestApiVersion;
+    deps.logger?.info("detected newer BondBot release on GitHub; starting background update", {
+      "bondbot.target_version": targetVersion,
+    });
+    await startBondbotJob(targetVersion);
+    return { started: true, targetVersion, reason: "update-available" };
+  }
 
   async function runBondbotApply() {
     try {
@@ -391,6 +527,8 @@ export function mountBondbotRoutes(
       apiVersion: apiSrc ? parseBondbotVersionFile(apiSrc) : null,
     };
   }
+
+  return { checkAndApplyBondbotUpdate };
 }
 
 class UpdateFailure extends Error {

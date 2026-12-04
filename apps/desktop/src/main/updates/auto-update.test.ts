@@ -913,6 +913,23 @@ describe("DesktopUpdateController", () => {
       controller.installOnQuit();
       expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
     });
+
+    it("installs silently on quit when customQuitInstall is enabled", async () => {
+      const fake = verifiedUpdater();
+      const controller = new DesktopUpdateController(
+        packaged,
+        async () => fake.updater,
+        clock,
+        undefined,
+        undefined,
+        true,
+      );
+      await controller.check(false);
+      await vi.waitFor(() => expect(controller.state().phase).toBe("ready"));
+      expect(fake.updater.autoInstallOnAppQuit).toBe(false);
+      controller.installOnQuit();
+      expect(fake.updater.quitAndInstall).toHaveBeenCalledWith(true, false);
+    });
   });
 
   describe("when the app reads its installed version", () => {

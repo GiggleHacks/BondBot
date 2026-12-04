@@ -58,7 +58,7 @@ import { applyStableUpdate, startUpdateSchedule } from "./schedule.js";
 
 export { applyStableUpdate } from "./schedule.js";
 
-import { mountBondbotRoutes } from "./bondbot-routes.js";
+import { mountBondbotRoutes, startBondbotAutoUpdate } from "./bondbot-routes.js";
 import type { UpdaterConfig } from "./updater-logic.js";
 import {
   missingSecretAssignments,
@@ -322,7 +322,7 @@ export function createUpdaterApp(
     }
   });
 
-  mountBondbotRoutes(app, {
+  const bondbot = mountBondbotRoutes(app, {
     config,
     run,
     composeTarget,
@@ -333,6 +333,7 @@ export function createUpdaterApp(
   });
 
   return Object.assign(app, {
+    checkAndApplyBondbotUpdate: bondbot.checkAndApplyBondbotUpdate,
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
@@ -950,11 +951,12 @@ async function startUpdater() {
     },
     (error) => logger.error("scheduled stable update failed", { error }),
   );
+  const stopBondbotSchedule = startBondbotAutoUpdate(app.checkAndApplyBondbotUpdate, logger);
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
-    await stopSchedule();
+    await Promise.all([stopSchedule(), stopBondbotSchedule()]);
     await closeListeningServer(server);
     await logger.flush({ timeoutMs: 2_000 });
     process.exit(0);

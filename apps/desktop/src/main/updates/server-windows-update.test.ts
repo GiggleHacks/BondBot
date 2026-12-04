@@ -148,13 +148,27 @@ describe("server Windows update download & adapter", () => {
 
     await updater.checkForUpdates();
     await updater.downloadUpdate();
-    // Silent quit-time install without relaunch skips launching an interactive installer.
+    // Silent quit-time install launches the installer silently without forcing quitApp again.
     updater.quitAndInstall(true, false);
-    expect(launchInstaller).not.toHaveBeenCalled();
+    expect(launchInstaller).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("BondBot-Setup-0.15.2.exe"),
+      {
+        silent: true,
+      },
+    );
+    expect(quitApp).not.toHaveBeenCalled();
 
     updater.quitAndInstall();
     expect(events).toEqual(["checking", "available", "downloaded"]);
-    expect(launchInstaller).toHaveBeenCalledTimes(1);
+    expect(launchInstaller).toHaveBeenCalledTimes(2);
+    expect(launchInstaller).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("BondBot-Setup-0.15.2.exe"),
+      {
+        silent: false,
+      },
+    );
     expect(quitApp).toHaveBeenCalledTimes(1);
   });
 

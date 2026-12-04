@@ -1,0 +1,75 @@
+name: BondBot Windows Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/desktop/package.json
+      - apps/web/src/lib/bondbot-version.ts
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bondbot-windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build & publish BondBot.exe
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate database client
+        run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+
+      - name: Build web renderer
+        run: pnpm --filter @rakazo/web build
+        env:
+          NODE_ENV: production
+
+      - name: Build & package Windows installer
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          node scripts/build.mjs
+          node scripts/copy-static.mjs
+          pnpm exec electron-builder --win nsis --x64 --publish never
+
+      - name: Prepare release metadata & upload GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = Get-Content "apps/desktop/package.json" -Raw | ConvertFrom-Json
+          $version = $pkg.version
+          $tag = "v$version"
+          $exe = "apps/desktop/out/BondBot.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $meta = @{ version = $version; sha256 = $hash } | ConvertTo-Json
+          $metaPath = "apps/desktop/out/BondBot.exe.json"
+          [System.IO.File]::WriteAllText($metaPath, "$meta`n")
+
+          $exists = gh release view $tag --repo "${{ github.repository }}" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe $metaPath --clobber --repo "${{ github.repository }}"
+          } else {
+            gh release create $tag $exe $metaPath --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "BondBot $tag" --notes "Automated BondBot Windows build for $tag."
+          }

@@ -1,21 +1,17 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { app, dialog, net } from "electron";
+import { app, net } from "electron";
 import { desktop } from "../desktop-state.js";
-import { t } from "../i18n.js";
 import { resolveStartupTarget, serverHeadersFor } from "../setup/setup-config.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { remoteServerOrigin, resolveSessionForTarget } from "../windows/app-window.js";
-import type { ElectronAutoUpdater } from "./auto-update.js";
+import type { ElectronAutoUpdater, UpdaterEnvironment } from "./auto-update.js";
+import { DesktopUpdateController } from "./auto-update.js";
+import { verifyDownloadedLinuxUpdate } from "./linux-update-signature.js";
 import {
   createServerWindowsAutoUpdater,
-  downloadServerWindowsInstaller,
-  fetchServerWindowsManifest,
-  isNewerWindowsVersion,
   removeStaleWindowsInstallers,
-  ServerUpdateAuthError,
 } from "./server-windows-update.js";
-import { openWindowsUpdateProgressWindow } from "./windows-update-progress-window.js";
 
 /** The server whose builds update this app: the one on screen, else the saved one. */
 function configuredRemoteOrigin(): string | null {
@@ -33,12 +29,13 @@ function configuredRemoteOrigin(): string | null {
   }
 }
 
-function launchWindowsInstaller(installerPath: string) {
+function launchWindowsInstaller(installerPath: string, options?: { silent?: boolean }) {
   // A temp cleaner or antivirus can take the file while a finished download waits to be installed.
   if (!existsSync(installerPath)) {
     throw new Error("The downloaded update is no longer on disk. Check for updates again.");
   }
-  const child = spawn(installerPath, [], { detached: true, stdio: "ignore" });
+  const args = options?.silent ? ["--updated", "/S"] : ["--updated", "--force-run"];
+  const child = spawn(installerPath, args, { detached: true, stdio: "ignore" });
   child.once("error", (error) => reportDesktopError(error, "desktop.update"));
   child.unref();
   desktop.quitting = true;
@@ -80,95 +77,39 @@ export function serverWindowsAutoUpdater(): ElectronAutoUpdater {
   });
 }
 
-/** Offers a newer build as soon as the server's window opens. */
+/** Creates the main process desktop update controller wired for Windows server-hosted updates or native feeds. */
+export function createDesktopUpdateController(
+  environment: UpdaterEnvironment,
+  useServerWindows: boolean,
+): DesktopUpdateController {
+  return new DesktopUpdateController(
+    environment,
+    async () => {
+      if (useServerWindows) return serverWindowsAutoUpdater();
+      const module = await import("electron-updater");
+      return (module.default ?? module).autoUpdater as unknown as ElectronAutoUpdater;
+    },
+    undefined,
+    () => {
+      desktop.quitting = false;
+    },
+    process.platform === "linux"
+      ? (update) => verifyDownloadedLinuxUpdate(update, (url, signal) => net.fetch(url, { signal }))
+      : undefined,
+    useServerWindows,
+  );
+}
+
+/**
+ * Kicks off a silent background update check & download on launch without interrupting the user;
+ * once verified locally, the UI offers an instant restart toast and quit installs automatically.
+ */
 export async function promptServerWindowsUpdateOnLaunch(targetUrl: string) {
-  let origin: string;
   try {
-    origin = new URL(targetUrl).origin;
+    new URL(targetUrl);
   } catch {
     return;
   }
   if (desktop.currentSetup?.mode === "new") return;
-  try {
-    const manifest = await fetchServerWindowsManifest(
-      origin,
-      fetchPublic,
-      AbortSignal.timeout(4_000),
-    );
-    if (!isNewerWindowsVersion(app.getVersion(), manifest)) return;
-    const dialogParent = () =>
-      desktop.mainWindow && !desktop.mainWindow.isDestroyed() ? desktop.mainWindow : null;
-    const showBox = (options: Electron.MessageBoxOptions) => {
-      const win = dialogParent();
-      return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
-    };
-    const { response } = await showBox({
-      type: "info",
-      title: t("BondBot Update Available"),
-      message: t("BondBot {version} is available.", { version: manifest.version }),
-      detail: t("You are running version {current}. Update now to install the latest version.", {
-        current: app.getVersion(),
-      }),
-      buttons: [t("Update Now"), t("Later")],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (response !== 0) return;
-
-    const win = dialogParent();
-    const controller = new AbortController();
-    const progressWin = openWindowsUpdateProgressWindow({
-      parent: win,
-      currentVersion: app.getVersion(),
-      nextVersion: manifest.version,
-      onCancel: () => controller.abort(),
-    });
-    if (win && !win.isDestroyed()) win.setProgressBar(2);
-    try {
-      const installerPath = await downloadServerWindowsInstaller({
-        origin,
-        version: manifest.version,
-        expectedSha256: manifest.sha256,
-        tempDir: app.getPath("temp"),
-        signal: controller.signal,
-        fetchWithSession: (input, init) => fetchWithSession(origin, input, init),
-        onProgress: (percent, receivedBytes, totalBytes) => {
-          if (win && !win.isDestroyed()) {
-            win.setProgressBar(percent >= 0 ? percent / 100 : 2);
-          }
-          progressWin.update({
-            percent: percent >= 0 ? percent : null,
-            receivedBytes,
-            totalBytes,
-            status: percent >= 100 ? t("Starting installer…") : t("Downloading update…"),
-          });
-        },
-      });
-      progressWin.close();
-      if (win && !win.isDestroyed()) win.setProgressBar(-1);
-      launchWindowsInstaller(installerPath);
-      app.quit();
-    } catch (error) {
-      progressWin.close();
-      if (win && !win.isDestroyed()) win.setProgressBar(-1);
-      if (controller.signal.aborted) return;
-      await showBox({
-        type: "warning",
-        title: t("Update Failed"),
-        message:
-          error instanceof ServerUpdateAuthError
-            ? t("Please sign in to BondBot first to download the update.")
-            : t("Could not download the BondBot update."),
-        detail:
-          error instanceof ServerUpdateAuthError
-            ? t("After signing in, open File → Check for Updates… or Settings → Desktop app.")
-            : error instanceof Error
-              ? error.message
-              : String(error),
-      });
-    }
-  } catch {
-    // Offline or reachable later; never block startup if the version check fails.
-  }
+  await desktop.desktopUpdater.check(false);
 }

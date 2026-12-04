@@ -3,6 +3,13 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.19.3 / 1.21.3 (2026-12-04)  Silent background auto-updates & server binary pre-sync
+
+- Windows desktop app: removed the interrupting **Update Now / Later** launch prompt so updates now check every 15 minutes and silently download & verify in the background, only showing a non-blocking **Restart to update** toast once already ready on disk — and automatically installing silently when you quit the app (`installOnQuit` -> `--updated /S`).
+- Server (`infra/updater`): added a periodic background updater (`BONDBOT_AUTO_UPDATE_INTERVAL_MINUTES`, default 15 minutes) that automatically detects newer BondBot releases on GitHub, pulls, rebuilds, migrates, and rolls out updates without manual clicks.
+- API (`desktop-downloads-sync`): server periodically checks GitHub Releases for newer `BondBot.exe` builds and caches them into `<dataDir>/downloads` with SHA-256 verification so desktop clients always download quickly from their server.
+- Added automated GitHub Actions release workflow (`.github/workflows/bondbot-windows-release.yml`) to build and attach `BondBot.exe` + `BondBot.exe.json` on version bumps.
+
 ## v0.19.2 / 1.21.2 (2026-12-04)  Windows update download progress window
 
 - Windows desktop app: clicking **Update Now** on the launch update prompt now immediately opens a modal download progress window showing live percentage, MB downloaded / total MB, status (`Downloading update…` -> `Starting installer…`), and a `Cancel` button.

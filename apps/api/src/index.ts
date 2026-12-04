@@ -13,6 +13,7 @@ import { createRootLogger } from "@rakazo/logging/axiom";
 import { watchEventLoopStalls } from "@rakazo/logging/event-loop";
 import { createApp } from "./app.js";
 import { loadEnv } from "./env.js";
+import { startDesktopDownloadSync } from "./http/desktop-downloads-sync.js";
 import { RUN_DRAIN_SIGNAL, trackConnections } from "./http/drain.js";
 import { inboundOnly } from "./http/inbound-ingress.js";
 
@@ -22,6 +23,10 @@ const stopStallWatch = watchEventLoopStalls("api.event_loop_stalled");
 try {
   const env = loadEnv();
   const { app, stop, handleUpgrade } = await createApp({ ...env, logger });
+  const stopDesktopDownloadSync =
+    env.nodeEnv !== "test" && !process.env.VITEST
+      ? startDesktopDownloadSync({ dataDir: env.dataDir })
+      : undefined;
   const server = serve({ fetch: app.fetch, port: env.port, hostname: env.apiHost }, () => {
     logger.info("api listening", { "http.host": env.apiHost, "http.port": env.port });
   });
@@ -60,6 +65,7 @@ try {
       const connectionsClosed = Promise.all([drain(20_000), drainIngress?.(20_000)]).then(
         () => undefined,
       );
+      await stopDesktopDownloadSync?.();
       await stop({ letRunsFinish, connectionsClosed });
       await logger.flush({ timeoutMs: 2_000 });
     })();
