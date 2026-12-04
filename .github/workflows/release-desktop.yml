@@ -89,6 +89,12 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.validate.outputs.platforms) }}
+    # The server setup offers by default, and the passkey domain derived from it. Both the build
+    # and the passkey association step read them. Repository variables, so a fork does not ship
+    # another deployment's host; unset falls back to the local stack.
+    env:
+      RAKAZO_CLOUD_URL: ${{ vars.RAKAZO_CLOUD_URL }}
+      RAKAZO_PASSKEY_RP_ID: ${{ vars.RAKAZO_PASSKEY_RP_ID }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -108,10 +114,6 @@ jobs:
         env:
           RAKAZO_ALLOW_DEV_SECRETS: "1"
           RAKAZO_DESKTOP_RELEASE: "1"
-          # The server setup offers by default. Set as a repository variable so a fork does not
-          # ship another deployment's host; unset falls back to the local stack.
-          RAKAZO_CLOUD_URL: ${{ vars.RAKAZO_CLOUD_URL }}
-          RAKAZO_PASSKEY_RP_ID: ${{ vars.RAKAZO_PASSKEY_RP_ID }}
       - name: Build the server bundle This computer downloads on Apple silicon
         if: runner.os == 'macOS'
         shell: bash
