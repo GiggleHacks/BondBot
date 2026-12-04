@@ -9,8 +9,17 @@ import { storedText } from "../database/text-sanitization.js";
  * a reply's kept screenshot only for the bot's later turns.
  */
 export const HIDDEN_ARTIFACT_MIME_TYPES = [MCP_APP_MIME_TYPE, ...STEP_SCREENSHOT_MIME_TYPES];
+/**
+ * BondBot: a voice note's recording is stored as audio named "Voice note …"; it plays in its chat
+ * message and expires after two weeks, so the file lists leave it out.
+ */
+export const VOICE_NOTE_ARTIFACT_NAME_PREFIX = "Voice note ";
 export const LISTED_ARTIFACT = {
   mimeType: { notIn: HIDDEN_ARTIFACT_MIME_TYPES },
+  NOT: {
+    mimeType: { startsWith: "audio/" },
+    name: { startsWith: VOICE_NOTE_ARTIFACT_NAME_PREFIX },
+  },
 } satisfies Prisma.ArtifactWhereInput;
 
 /**

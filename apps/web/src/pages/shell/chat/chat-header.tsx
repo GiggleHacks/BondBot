@@ -16,8 +16,6 @@ import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConnectionBars } from "../../../components/ConnectionBars";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { ModelBrandIcon, modelBrandKey } from "../../../components/ModelBrandIcon";
-import { ModelSwitcher } from "../../../components/ModelSwitcher";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
@@ -48,7 +46,6 @@ export function ChatHeader({
   onToggleScreenDock,
   multiviewOpen = false,
   onToggleMultiview,
-  onSwitchModel,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -70,18 +67,12 @@ export function ChatHeader({
   onToggleScreenDock?: () => void;
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
-  /** Saves a model switch for the chat's bot; resolves only once it is saved. */
-  onSwitchModel?: (choice: {
-    provider: string;
-    modelId: string;
-  }) => Promise<{ provider: string; modelId: string } | undefined>;
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
   const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
-  const quickModelSwitcherEnabled = bondbotFeatures.quickModelSwitcher.use();
   const asleepId = useId();
   const asleep =
     !inGroup &&
@@ -132,31 +123,6 @@ export function ChatHeader({
               </Button>
             }
           />
-        ) : null}
-        {quickModelSwitcherEnabled &&
-        !inGroup &&
-        active &&
-        modelBrandKey(active.modelProvider, active.modelId) ? (
-          onSwitchModel ? (
-            <div className="contents max-md:hidden">
-              <ModelSwitcher bot={active} onSwitch={onSwitchModel} />
-            </div>
-          ) : (
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="header-model-chip"
-              aria-label={`Model: ${active.modelId ?? ""}`}
-              onClick={onTogglePanel}
-              className="app-no-drag shrink-0 rounded-full p-0 max-md:hidden"
-            >
-              <ModelBrandIcon
-                modelProvider={active.modelProvider}
-                modelId={active.modelId}
-                className="size-[18px]"
-              />
-            </Button>
-          )
         ) : null}
         {asleep ? (
           <span id={asleepId} aria-hidden="true" className="sr-only">

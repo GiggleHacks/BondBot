@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-22): is the app really connected? A light check every few seconds
+// Local addition (BondBot, 2026-11-22): is the app really connected? A light check every few seconds
 // (a tiny public request to the server), plus the live streams and the browser's own online flag,
 // boiled down to one level the signal bars show.
 import { bestEffort } from "@rakazo/logging/best-effort";

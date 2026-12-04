@@ -97,60 +97,52 @@ async function mountPanel() {
 }
 
 const FEATURE_SWITCH_TEST_IDS = [
-  "bondbot-feature-quickModelSwitcher",
   "bondbot-feature-multiview",
   "bondbot-feature-dockedScreen",
   "bondbot-feature-connectionBars",
   "bondbot-feature-hostStats",
   "bondbot-feature-stopAllButton",
-  "bondbot-feature-largeUploads",
   "bondbot-feature-voiceNotes",
-  "reasoning-toggle",
-  "typing-effect-toggle",
+  "bondbot-feature-largeUploads",
+  "bondbot-feature-reasoning",
+  "bondbot-feature-typingEffect",
   "bondbot-feature-foldLongMessages",
-  "screen-backdrop-toggle",
-  "theme-motion-toggle",
-  "bondbot-feature-forceAvatarMotion",
+  "bondbot-feature-modelSwitchFx",
+  "bondbot-feature-screenBackdrop",
+  "bondbot-feature-themeMotion",
 ] as const;
 
-it("defaults all BondBot features and effects to on and persists toggles", async () => {
+function switchStates(container: HTMLElement): (string | null | undefined)[] {
+  return FEATURE_SWITCH_TEST_IDS.map((testId) =>
+    container
+      .querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
+      ?.getAttribute("aria-checked"),
+  );
+}
+
+it("defaults every BondBot feature to on and persists a toggle", async () => {
   expect(bondbotFeatures.multiview.get()).toBe(true);
   expect(reasoningPreference.get()).toBe(true);
-  expect(typingEffectPreference.get()).toBe(true);
-  expect(screenBackdropPreference.get()).toBe(true);
   expect(themeMotionPreference.get()).toBe("on");
 
   const view = await mountPanel();
-  const masterSwitch = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="bondbot-features-master-toggle"]',
+  expect(switchStates(view.container)).toEqual(FEATURE_SWITCH_TEST_IDS.map(() => "true"));
+  const allButton = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="bondbot-features-toggle-all"]',
   );
-  expect(masterSwitch?.getAttribute("aria-checked")).toBe("true");
-  for (const testId of FEATURE_SWITCH_TEST_IDS) {
-    const toggle = view.container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
-    expect(toggle?.getAttribute("aria-checked")).toBe("true");
-  }
+  expect(allButton?.textContent).toBe("Turn all off");
 
   const multiviewSwitch = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="bondbot-feature-multiview"]',
   );
-  const turnAllOnButton = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="bondbot-features-turn-all-on"]',
-  );
-  expect(turnAllOnButton?.disabled).toBe(true);
   await act(async () => multiviewSwitch?.click());
   expect(bondbotFeatures.multiview.get()).toBe(false);
   expect(localStorage.getItem("bondbot.feature.multiview")).toBe("off");
-  expect(masterSwitch?.getAttribute("aria-checked")).toBe("false");
-  expect(turnAllOnButton?.disabled).toBe(false);
-
-  await act(async () => turnAllOnButton?.click());
-  expect(bondbotFeatures.multiview.get()).toBe(true);
-  expect(masterSwitch?.getAttribute("aria-checked")).toBe("true");
-  expect(turnAllOnButton?.disabled).toBe(true);
+  expect(allButton?.textContent).toBe("Turn all on");
   await view.cleanup();
 });
 
-it("turns every BondBot feature and effect on or off at once from the master toggle", async () => {
+it("turns every BondBot feature on or off at once", async () => {
   for (const pref of Object.values(bondbotFeatures)) pref.set(false);
   reasoningPreference.set(false);
   typingEffectPreference.set(false);
@@ -158,29 +150,16 @@ it("turns every BondBot feature and effect on or off at once from the master tog
   themeMotionPreference.set("off");
 
   const view = await mountPanel();
-  const masterSwitch = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="bondbot-features-master-toggle"]',
+  const allButton = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="bondbot-features-toggle-all"]',
   );
-  expect(masterSwitch?.getAttribute("aria-checked")).toBe("false");
-
-  await act(async () => masterSwitch?.click());
-  expect(masterSwitch?.getAttribute("aria-checked")).toBe("true");
-  for (const testId of FEATURE_SWITCH_TEST_IDS) {
-    const toggle = view.container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
-    expect(toggle?.getAttribute("aria-checked")).toBe("true");
-  }
-  expect(bondbotFeatures.multiview.get()).toBe(true);
-  expect(reasoningPreference.get()).toBe(true);
-  expect(typingEffectPreference.get()).toBe(true);
+  await act(async () => allButton?.click());
+  expect(switchStates(view.container)).toEqual(FEATURE_SWITCH_TEST_IDS.map(() => "true"));
   expect(screenBackdropPreference.get()).toBe(true);
   expect(themeMotionPreference.get()).toBe("on");
 
-  await act(async () => masterSwitch?.click());
-  expect(masterSwitch?.getAttribute("aria-checked")).toBe("false");
-  for (const testId of FEATURE_SWITCH_TEST_IDS) {
-    const toggle = view.container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
-    expect(toggle?.getAttribute("aria-checked")).toBe("false");
-  }
+  await act(async () => allButton?.click());
+  expect(switchStates(view.container)).toEqual(FEATURE_SWITCH_TEST_IDS.map(() => "false"));
   expect(bondbotFeatures.multiview.get()).toBe(false);
   expect(themeMotionPreference.get()).toBe("off");
   await view.cleanup();

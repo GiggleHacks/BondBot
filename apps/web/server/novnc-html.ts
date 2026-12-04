@@ -277,7 +277,7 @@ export function injectNovncStorageShim(
       subtree: true,
     });
   };
-  // Local addition (David, 2026-11-20): a tiny LIVE / fps badge, so a frozen picture is never mistaken for a live screen.
+  // Local addition (BondBot, 2026-11-20): a tiny LIVE / fps badge, so a frozen picture is never mistaken for a live screen.
   try {
     const NativeWebSocket = window.WebSocket;
     let current = null;

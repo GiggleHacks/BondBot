@@ -22,7 +22,7 @@ import {
   TooltipTrigger,
 } from "@rakazo/ui-web";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useId, useMemo, useState } from "react";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
@@ -37,6 +37,7 @@ export function ChatModelPicker({
   value,
   onChange,
   compact = false,
+  triggerRef,
   selectedLabel,
   mark,
   detail,
@@ -72,6 +73,8 @@ export function ChatModelPicker({
   onOpenChange?: (open: boolean) => void;
   /** Shown on hover over the compact button, such as its keyboard shortcuts. */
   hint?: ReactNode;
+  /** The compact button, for effects drawn around it. */
+  triggerRef?: Ref<HTMLButtonElement>;
   /** The compact button's shortcuts, in `aria-keyshortcuts` form. */
   keyShortcuts?: string;
 }) {
@@ -103,6 +106,7 @@ export function ChatModelPicker({
   const sidePanel = compact && open ? aside?.(() => openChange(false)) : null;
   const compactTrigger = (
     <PopoverTrigger
+      ref={triggerRef}
       id={id}
       disabled={disabled}
       aria-label={detail ? t`Model: ${model}, ${detail}` : t`Model: ${model}`}

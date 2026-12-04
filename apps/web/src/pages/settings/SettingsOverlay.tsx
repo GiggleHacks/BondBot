@@ -472,7 +472,7 @@ export function SettingsOverlay({
                     />
                   ) : null}
                   {section === "bondbot" ? (
-                    <BondBotSettingsPanel showVpn={showVpn} onOpenSection={onSectionChange} />
+                    <BondBotSettingsPanel />
                   ) : null}
                   {section === "spaces" ? (
                     <SpacesSettingsPanel

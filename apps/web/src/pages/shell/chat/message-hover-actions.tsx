@@ -42,7 +42,7 @@ import { useSave } from "../../../lib/query/query";
 
 import { useMessagePins } from "./message-pins";
 
-// Local change (David, 2026-11-21): no emoji reaction button in the action row.
+// Local change (BondBot, 2026-11-21): no emoji reaction button in the action row.
 const SHOW_REACTION_BUTTON = false;
 
 type MessageHoverActionsProps = {
@@ -196,7 +196,7 @@ function MessageActions({
           <Reply size={15} strokeWidth={1.7} />
         </button>
         {canCopy ? (
-          // Local addition (David, 2026-11-21): Copy is one tap, not buried in the More menu.
+          // Local addition (BondBot, 2026-11-21): Copy is one tap, not buried in the More menu.
           <button
             type="button"
             data-testid="message-copy-button"

@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): a voice note shows in the chat the moment you let go, thin like the
+// Local addition (BondBot, 2026-11-21): a voice note shows in the chat the moment you let go, thin like the
 // player, with its status underneath: waiting for connection, sending, then transcribing (animated).
 import { Mic, RotateCcw, Trash2, WifiOff } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";

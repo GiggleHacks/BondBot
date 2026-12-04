@@ -369,7 +369,7 @@ export function useComputerControls({
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
-  // Local change (David, 2026-11-23): control taken from an in-place view (the docked screen or
+  // Local change (BondBot, 2026-11-23): control taken from an in-place view (the docked screen or
   // the side panel preview), which never opens the full window. It keeps the same check-ins and
   // hand-back as the window does, and releases when that in-place view closes.
   const [dockedControlBotId, setDockedControlBotId] = useState<string | null>(null);
@@ -487,7 +487,7 @@ export function useComputerControls({
   }, []);
 
   /**
-   * Local change (David, 2026-11-21): one press brings the docked screen back in place. A computer
+   * Local change (BondBot, 2026-11-21): one press brings the docked screen back in place. A computer
    * that is not running boots; a running one reconnects its screen. Never opens the full window.
    */
   async function refreshDockedComputer() {

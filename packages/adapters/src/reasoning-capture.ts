@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-20): keep a bot's visible reasoning so the chat can show it.
+// Local addition (BondBot, 2026-11-20): keep a bot's visible reasoning so the chat can show it.
 // Only bots listed in /data/reasoning-bots.txt (ids separated by spaces, commas or lines; "*" = all) are captured.
 import { readFileSync } from "node:fs";
 

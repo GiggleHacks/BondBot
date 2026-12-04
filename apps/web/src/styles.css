@@ -169,3 +169,22 @@ body,
   background-color: var(--primary);
   color: var(--primary-foreground);
 }
+
+/* BondBot: the right-hand panel sits a shade above the chat, tinted with the theme's accent, so
+   the two read as separate surfaces instead of one colour split by a line. Declared where the
+   theme sets --background, then handed to the panel, where everything painting bg-background
+   follows it. */
+:root,
+[data-theme] {
+  --bb-panel-surface: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--background) 94%, var(--foreground)) 94%,
+    var(--ring)
+  );
+}
+
+.bb-side-panel {
+  --background: var(--bb-panel-surface);
+  background-color: var(--background);
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--foreground) 6%, transparent);
+}

@@ -77,7 +77,7 @@ export async function consumeRunEvents(
       if (!(error instanceof RunHistoryWriteError)) throw error;
     }
   };
-  // Local addition (David, 2026-11-20): stream the model's reasoning into the live message as it is written.
+  // Local addition (BondBot, 2026-11-20): stream the model's reasoning into the live message as it is written.
   let reasoningChain: Promise<void> = Promise.resolve();
   let reasoningTimer: ReturnType<typeof setInterval> | null = null;
   const reasoningShown = () =>

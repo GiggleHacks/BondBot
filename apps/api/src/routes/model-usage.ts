@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): what the quick switch lists first, most used and starred.
+// Local addition (BondBot, 2026-11-21): what the quick switch lists first, most used and starred.
 import { ClientError } from "@rakazo/core";
 import { accountPreferencesChangesScope } from "@rakazo/db";
 import type { RouterContext } from "./context.js";

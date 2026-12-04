@@ -6,12 +6,12 @@ Notes below are the author owner notes. Paths, image names and rollback tags ref
 
 ---
 
-# Rakazo local patches (David) - read before updating or rebuilding anything
+# Rakazo local patches - read before updating or rebuilding anything
 
 The stack runs the locally committed image `rakazo-voice:local` (.env: RAKAZO_IMAGE=rakazo-voice, RAKAZO_IMAGE_TAG=local).
 Pulling an upstream image or changing those two lines DROPS every patch below. Re-apply from the patch scripts, then rebuild.
 
-## Always-on rules David asked for (universal, forever, all bots incl. new ones)
+## Always-on rules the owner asked for (universal, forever, all bots incl. new ones)
 
 1. Model selection and thinking strength are fully user-controlled (forced High effort and forced OpenAI-compatible thinking overrides were removed in v0.19.0).
 2. Reasoning is captured for bots when enabled and shown under replies (foldable; controlled by Settings › BondBot › Show reasoning). /data/reasoning-bots.txt holds `*` on the data volume. Inline <think>..</think> in a reply is moved into the block. (reasoning-capture.ts)
@@ -32,7 +32,7 @@ Changelog: CHANGELOG-BONDBOT.md (bump apps/web/src/lib/bondbot-version.ts on UI 
 GOTCHA: do not use the lingui t`` macro for new strings in local patches - production builds show the message id (e.g. rQJzEg) because the catalogs do not contain them. Use plain strings.
 GOTCHA: test UI changes in headless Chromium before deploying (harness recipe in ui-voicenote-20261120/: vite harness config + cdp_vn.py).
 
-AUTO-PAY (2026-11-21): run-tool-gate.ts autoPaid (patch18.mjs in ui-autopay-20261121/) + a spending_limits row (1.00 USD total) for David's user. Re-apply both after an upstream update; without the row paying asks every time. A rule that requires approval, a run the owner did not start, and a run that took in someone else's message still ask.
+AUTO-PAY (2026-11-21): run-tool-gate.ts autoPaid (patch18.mjs in ui-autopay-20261121/) + a spending_limits row (1.00 USD total) for the owner's user. Re-apply both after an upstream update; without the row paying asks every time. A rule that requires approval, a run the owner did not start, and a run that took in someone else's message still ask.
 
 MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contracts (model_switch block, botModels.mostUsed), api (routes/model-usage.ts, model-switch-note.ts, bots.ts, router.ts) and the web header/Shell/message-view. Re-apply after an upstream update; rebuild api, worker and web.
 

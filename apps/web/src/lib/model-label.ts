@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): short, readable model names and the colour each maker gets.
+// Local addition (BondBot, 2026-11-21): short, readable model names and the colour each maker gets.
 const WORDS: Record<string, string> = {
   gpt: "GPT",
   deepseek: "DeepSeek",

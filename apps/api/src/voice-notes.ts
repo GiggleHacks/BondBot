@@ -44,6 +44,7 @@ import {
   removeNoteWorkingCopies,
   saveVoiceNoteCompanions,
 } from "./voice/voice-note-files.js";
+import { expireVoiceNoteAudio } from "./voice/voice-note-expiry.js";
 import { sweepOrphanDirs } from "./voice/voice-note-orphans.js";
 import {
   cutPiece,
@@ -78,6 +79,8 @@ const ABANDONED_MS = 7 * 24 * 60 * 60_000;
 const FAILED_KEEP_MS = 14 * 24 * 60 * 60_000;
 /** Folders no note owns are looked for this often, and only once they are this old. */
 const ORPHAN_SWEEP_MS = 10 * 60_000;
+/** How often the audio of old voice notes is checked for expiry. */
+const AUDIO_EXPIRY_SWEEP_MS = 60 * 60_000;
 const ORPHAN_GRACE_MS = 10 * 60_000;
 /** A provider that keeps failing stops the note here; the person can retry it. */
 const MAX_TRIES = 4;
@@ -190,6 +193,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
   // Aborts running conversions when the server stops.
   let shutdown = new AbortController();
   let lastOrphanSweep = 0;
+  let lastAudioExpiry = 0;
   const sttEnsurer = deps.env.sttFallback ? createSttModelEnsurer(deps.env.sttFallback) : null;
 
   const changed = (spaceId: string) => deps.events.publishSpaceChange?.(spaceId, "voiceNotes");
@@ -638,6 +642,19 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     if (Date.now() - lastOrphanSweep >= ORPHAN_SWEEP_MS) {
       lastOrphanSweep = Date.now();
       await sweepOrphanDirs(deps.prisma, deps.env.dataDir, ORPHAN_GRACE_MS);
+    }
+    if (Date.now() - lastAudioExpiry >= AUDIO_EXPIRY_SWEEP_MS) {
+      lastAudioExpiry = Date.now();
+      const removed = await expireVoiceNoteAudio(
+        deps,
+        actorFor,
+        (actor, familyId) => deleteArtifactFamily(deps, actor, { familyId }),
+        (error) =>
+          log.warn("expired voice note audio was not removed", {
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+      );
+      if (removed > 0) log.info("voice note audio expired", { count: removed });
     }
   }
 

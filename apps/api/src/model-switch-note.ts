@@ -1,4 +1,4 @@
-// Local addition (David, 2026-11-21): a note in the chat where a bot's model was switched.
+// Local addition (BondBot, 2026-11-21): a note in the chat where a bot's model was switched.
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";

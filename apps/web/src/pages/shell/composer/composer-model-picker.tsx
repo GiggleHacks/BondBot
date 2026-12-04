@@ -6,7 +6,10 @@ import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { modelBrandColor } from "../../../components/ModelBrandIcon";
+import { playModelSwitchFx } from "../../../components/ModelSwitchFx";
 import { shortModelLabel } from "../../../lib/model-label";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ChatModelPicker } from "../chat/chat-model-picker";
@@ -51,10 +54,21 @@ export function ComposerModelPicker({
   const catalog = useQuery(queries.models.list.queryOptions()).data;
   const me = useQuery(queries.me.queryOptions()).data;
   const onFailed = (error: Error) => toast.error(errorText(error, t`Could not change the model`));
+  const trigger = useRef<HTMLButtonElement>(null);
   const saveModel = useSave({
     save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
     stale: [queries.bots.list.key()],
-    onSaved,
+    onSaved: (saved) => {
+      // The wave starts only once the server has kept the new model.
+      const origin = trigger.current?.getBoundingClientRect();
+      if (origin && bondbotFeatures.modelSwitchFx.get()) {
+        void playModelSwitchFx({
+          origin,
+          color: modelBrandColor(saved.modelProvider, saved.modelId),
+        });
+      }
+      onSaved(saved);
+    },
     onFailed,
   });
   const saveThinking = useSave({
@@ -142,6 +156,7 @@ export function ComposerModelPicker({
   return (
     <ChatModelPicker
       compact
+      triggerRef={trigger}
       choices={choices}
       value={shownKey}
       // The button names the model alone; the list keeps each row's full name.

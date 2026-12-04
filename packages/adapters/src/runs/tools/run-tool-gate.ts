@@ -483,7 +483,7 @@ export async function gateToolCall(
   // which was counted when it was requested. One the limit refuses is refused before the card; the
   // handler counts it for good just before the press.
   const spends = purchase && !paysWithWallet(args) ? purchase : undefined;
-  // Local change (David, 2026-11-21): with a spending limit set, a pay click the limit allows needs no
+  // Local change (BondBot, 2026-11-21): with a spending limit set, a pay click the limit allows needs no
   // approval. The limit still refuses anything over it, in another currency, or whose price cannot be read,
   // and the click is counted against it just before the press. With no limit, paying still asks every time.
   // A rule that requires approval wins over the limit. A run the owner did not start, or one that took in

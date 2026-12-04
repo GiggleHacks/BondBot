@@ -1,6 +1,6 @@
 import type { SettingsSection } from "../shell/shell-overlay-url";
 
-// Local addition (David, 2026-12-02): search across Settings. Names are listed by hand, so a new
+// Local addition (BondBot, 2026-12-02): search across Settings. Names are listed by hand, so a new
 // setting needs a line here to be found. Keep the text equal to what the page shows.
 export type SettingsSearchEntry = {
   section: SettingsSection;

@@ -1,25 +1,42 @@
 (() => {
+  // Chunky pixel meters: CPU and RAM as segmented block bars, the server's ping as stepped signal
+  // bars. Square corners and whole-pixel sizes keep every block crisp.
+  var SEGMENTS = 12;
   var style = document.createElement("style");
   style.id = "bb-host-stats-style";
   style.textContent =
-    "#bb-host-stats{margin:0 12px 0;padding:0 2px 1px;color:color-mix(in srgb,currentColor 48%,transparent);font:500 9px/1.15 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}" +
-    "#bb-host-stats .meters{max-width:120px}" +
-    "#bb-host-stats .row{display:flex;justify-content:space-between;gap:6px}" +
-    "#bb-host-stats .server{display:flex;align-items:center;white-space:pre}" +
-    "#bb-host-stats .dot{flex:none;margin-right:4px;width:6px;height:6px;border-radius:99px;background:currentColor}" +
-    "#bb-host-stats .dot.ok{background:#3dba6a}#bb-host-stats .dot.warn{background:#e0a100}#bb-host-stats .dot.hot{background:#e5484d}" +
-    "#bb-host-stats .host{overflow:hidden;text-overflow:ellipsis}" +
-    "#bb-host-stats .track{height:2px;margin:1px 0 4px;border-radius:99px;background:color-mix(in srgb,currentColor 12%,transparent);overflow:hidden}" +
-    "#bb-host-stats .fill{height:100%;width:0;border-radius:99px;background:#3dba6a}" +
-    "#bb-host-stats .v{color:color-mix(in srgb,currentColor 72%,transparent)}" +
-    "#bb-host-stats .ok{color:#2f9e56}#bb-host-stats .fill.ok{background:#3dba6a}" +
-    "#bb-host-stats .warn{color:#c48a00}#bb-host-stats .fill.warn{background:#e0a100}" +
-    "#bb-host-stats .hot{color:#d64545}#bb-host-stats .fill.hot{background:#e5484d}";
+    "#bb-host-stats{margin:0 12px 2px;padding:6px 8px 7px;border-radius:4px;background:color-mix(in srgb,currentColor 5%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 9%,transparent);color:color-mix(in srgb,currentColor 55%,transparent);font:700 10px/1 'JetBrains Mono Variable','JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:tabular-nums;user-select:none}" +
+    "#bb-host-stats .row{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:6px;height:14px}" +
+    "#bb-host-stats .row+.row{margin-top:3px}" +
+    "#bb-host-stats .blocks{display:flex;gap:2px;min-width:0}" +
+    "#bb-host-stats .blk{flex:1 1 0;max-width:7px;height:9px;background:color-mix(in srgb,currentColor 14%,transparent)}" +
+    "#bb-host-stats .blk.on{background:var(--bb-tone)}" +
+    "#bb-host-stats .blk.on.peak{box-shadow:0 0 4px var(--bb-tone)}" +
+    "#bb-host-stats .v{min-width:44px;text-align:right;color:color-mix(in srgb,currentColor 80%,transparent)}" +
+    "#bb-host-stats .server{display:grid;grid-template-columns:28px 1fr auto;align-items:end;gap:6px;margin-top:6px;padding-top:6px;border-top:1px dashed color-mix(in srgb,currentColor 14%,transparent)}" +
+    "#bb-host-stats .sig{display:flex;align-items:flex-end;gap:2px;height:12px}" +
+    "#bb-host-stats .bar{width:4px;background:color-mix(in srgb,currentColor 14%,transparent)}" +
+    "#bb-host-stats .bar.on{background:var(--bb-tone)}" +
+    "#bb-host-stats .host{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:none;letter-spacing:0;font-weight:600}" +
+    "#bb-host-stats .ok{--bb-tone:#3dba6a}#bb-host-stats .warn{--bb-tone:#e0a100}#bb-host-stats .hot{--bb-tone:#e5484d}" +
+    "#bb-host-stats .v.ok,#bb-host-stats .ping.ok{color:#3dba6a}#bb-host-stats .v.warn,#bb-host-stats .ping.warn{color:#e0a100}#bb-host-stats .v.hot,#bb-host-stats .ping.hot{color:#e5484d}";
+  var blocks = "";
+  for (var i = 0; i < SEGMENTS; i++) blocks += '<span class="blk"></span>';
   var el = document.createElement("div");
   el.id = "bb-host-stats";
+  el.setAttribute("role", "group");
   el.setAttribute("aria-label", "Server stats");
   el.innerHTML =
-    '<div class="meters"><div class="row"><span>CPU</span><span class="v" data-k="cpu">\u2014</span></div><div class="track"><div class="fill" data-k="cpu-bar"></div></div><div class="row"><span>RAM</span><span class="v" data-k="ram">\u2014</span></div><div class="track"><div class="fill" data-k="ram-bar"></div></div></div><div class="server"><span class="dot" data-k="dot"></span><span class="host" data-k="host"></span><span data-k="sep"> - </span><span data-k="ping"></span></div>';
+    '<div class="row" data-k="cpu-row"><span>CPU</span><span class="blocks" data-k="cpu-bar">' +
+    blocks +
+    '</span><span class="v" data-k="cpu">—</span></div>' +
+    '<div class="row" data-k="ram-row"><span>RAM</span><span class="blocks" data-k="ram-bar">' +
+    blocks +
+    '</span><span class="v" data-k="ram">—</span></div>' +
+    '<div class="server" data-k="server"><span class="sig" data-k="sig" aria-hidden="true">' +
+    '<span class="bar" style="height:3px"></span><span class="bar" style="height:6px"></span>' +
+    '<span class="bar" style="height:9px"></span><span class="bar" style="height:12px"></span>' +
+    '</span><span class="host" data-k="host"></span><span class="v ping" data-k="ping"></span></div>';
   el.querySelector('[data-k="host"]').textContent = location.host;
   function gb(n) {
     return (n / 1073741824).toFixed(1);
@@ -29,23 +46,31 @@
     if (pct >= 60) return "warn";
     return "ok";
   }
-  function paint(node, bar, pct) {
-    var level = tone(pct);
+  function setTone(node, level) {
     node.classList.remove("ok", "warn", "hot");
-    bar.classList.remove("ok", "warn", "hot");
     node.classList.add(level);
-    bar.classList.add(level);
-    bar.style.width = Math.min(100, pct) + "%";
+  }
+  function paint(value, bar, pct) {
+    var level = tone(pct);
+    setTone(value, level);
+    setTone(bar, level);
+    var lit = pct <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, pct) / 100) * SEGMENTS));
+    var cells = bar.children;
+    for (var i = 0; i < cells.length; i++) {
+      cells[i].classList.toggle("on", i < lit);
+      cells[i].classList.toggle("peak", i === lit - 1);
+    }
   }
   // A null time means the server did not answer.
   function connection(ms) {
     var level = ms === null || ms >= 400 ? "hot" : ms >= 150 ? "warn" : "ok";
-    var dot = el.querySelector('[data-k="dot"]');
+    var strength = ms === null ? 0 : ms < 60 ? 4 : ms < 150 ? 3 : ms < 400 ? 2 : 1;
+    var sig = el.querySelector('[data-k="sig"]');
     var ping = el.querySelector('[data-k="ping"]');
-    dot.classList.remove("ok", "warn", "hot");
-    dot.classList.add(level);
-    ping.classList.remove("ok", "warn", "hot");
-    ping.classList.add(level);
+    setTone(sig, level);
+    setTone(ping, level);
+    var bars = sig.children;
+    for (var i = 0; i < bars.length; i++) bars[i].classList.toggle("on", i < strength);
     ping.textContent = ms === null ? "offline" : ms + "ms";
   }
   function enabled() {
@@ -86,20 +111,18 @@
       })
       .then((s) => {
         if (!s) return;
-        var cpu = el.querySelector('[data-k="cpu"]');
-        var cpuBar = el.querySelector('[data-k="cpu-bar"]');
-        var ram = el.querySelector('[data-k="ram"]');
-        var ramBar = el.querySelector('[data-k="ram-bar"]');
         if (typeof s.cpu === "number") {
-          const pct = Math.round(s.cpu * 100);
+          var pct = Math.round(s.cpu * 100);
+          var cpu = el.querySelector('[data-k="cpu"]');
           cpu.textContent = pct + "%";
-          paint(cpu, cpuBar, pct);
+          paint(cpu, el.querySelector('[data-k="cpu-bar"]'), pct);
         }
         if (s.ramTotal) {
-          const used = Math.round((s.ramUsed / s.ramTotal) * 100);
-          ram.textContent = gb(s.ramUsed) + " / " + gb(s.ramTotal);
-          paint(ram, ramBar, used);
-          el.title = "Available " + gb(s.ramAvailable) + " GB";
+          var used = Math.round((s.ramUsed / s.ramTotal) * 100);
+          var ram = el.querySelector('[data-k="ram"]');
+          ram.textContent = gb(s.ramUsed) + "/" + gb(s.ramTotal) + "G";
+          paint(ram, el.querySelector('[data-k="ram-bar"]'), used);
+          el.title = "RAM available: " + gb(s.ramAvailable) + " GB";
         }
       })
       .catch(() => connection(null));

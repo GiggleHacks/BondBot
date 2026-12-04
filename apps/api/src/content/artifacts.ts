@@ -29,6 +29,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   HIDDEN_ARTIFACT_MIME_TYPES,
+  VOICE_NOTE_ARTIFACT_NAME_PREFIX,
   IsolationError,
   isRecordNotFound,
   Prisma,
@@ -515,6 +516,7 @@ export async function listSpaceArtifacts(
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${actor.spaceId} ${botFilter}
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
+        AND NOT ("mimeType" LIKE 'audio/%' AND name LIKE ${`${VOICE_NOTE_ARTIFACT_NAME_PREFIX}%`})
     ),
     latest AS (
       SELECT DISTINCT ON (COALESCE("rootArtifactId", id))
