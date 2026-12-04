@@ -42,7 +42,17 @@
       ].includes(chatColors)
     )
       root.dataset.chatColors = "spectrum";
-    else if (["spectrum", "spectrum-pastel", "spectrum-neon"].includes(chatColors))
+    else if (
+      [
+        "spectrum",
+        "spectrum-pastel",
+        "spectrum-neon",
+        "spectrum-tactical",
+        "spectrum-cobalt",
+        "spectrum-ember",
+        "spectrum-matrix",
+      ].includes(chatColors)
+    )
       root.dataset.chatColors = chatColors;
     // The earlier terminal font switch became the mono choice.
     if (localStorage.getItem("bondbot.terminalFont") === "on") {

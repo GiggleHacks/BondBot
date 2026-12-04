@@ -50,9 +50,9 @@
   }
   function enabled() {
     try {
-      return localStorage.getItem("bondbot.feature.hostStats") === "on";
+      return localStorage.getItem("bondbot.feature.hostStats") !== "off";
     } catch {
-      return false;
+      return true;
     }
   }
   function place() {

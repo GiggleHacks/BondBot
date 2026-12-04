@@ -131,7 +131,11 @@ export function BondBotSettingsPanel({
   const themeMotion = themeMotionPreference.use();
   const foldLongMessages = bondbotFeatures.foldLongMessages.use();
   const forceAvatarMotion = bondbotFeatures.forceAvatarMotion.use();
+  const featureStates = Object.fromEntries(
+    WORKSPACE_FEATURES.map((spec) => [spec.key, bondbotFeatures[spec.key].use()]),
+  ) as Record<BondBotFeatureKey, boolean>;
 
+  const masterId = useId();
   const showReasoningId = useId();
   const typingEffectId = useId();
   const foldMessagesId = useId();
@@ -142,9 +146,61 @@ export function BondBotSettingsPanel({
   const workspaceFeatures = WORKSPACE_FEATURES.filter(
     (item) => !(item.hideInAndroidApp && inAndroidApp),
   );
+  const themeMotionEnabled = themeMotionMoves(themeMotion, systemReducesMotion());
+  const allFeaturesEnabled =
+    workspaceFeatures.every((spec) => featureStates[spec.key]) &&
+    showReasoning &&
+    typingEffect &&
+    foldLongMessages &&
+    screenBackdrop &&
+    themeMotionEnabled &&
+    forceAvatarMotion;
+
+  function setAllFeatures(enabled: boolean) {
+    for (const spec of workspaceFeatures) {
+      bondbotFeatures[spec.key].set(enabled);
+    }
+    reasoningPreference.set(enabled);
+    typingEffectPreference.set(enabled);
+    bondbotFeatures.foldLongMessages.set(enabled);
+    screenBackdropPreference.set(enabled);
+    themeMotionPreference.set(enabled ? "on" : "off");
+    bondbotFeatures.forceAvatarMotion.set(enabled);
+  }
 
   return (
     <div className="space-y-8" data-testid="bondbot-settings-panel">
+      <SettingsGroup data-testid="bondbot-master-toggle">
+        <SettingsRow
+          label={
+            <Label htmlFor={masterId} className="text-body font-medium text-foreground">
+              Enable all BondBot features
+            </Label>
+          }
+          description="Turn all optional BondBot features and chat effects on or off at once."
+          control={
+            <div className="flex items-center gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="bondbot-features-turn-all-on"
+                disabled={allFeaturesEnabled}
+                onClick={() => setAllFeatures(true)}
+              >
+                Turn all on
+              </Button>
+              <Switch
+                id={masterId}
+                data-testid="bondbot-features-master-toggle"
+                checked={allFeaturesEnabled}
+                onCheckedChange={setAllFeatures}
+              />
+            </div>
+          }
+        />
+      </SettingsGroup>
+
       <AppUpdateSetting />
 
       <SettingsGroup title="Optional features" data-testid="bondbot-optional-features">
@@ -233,7 +289,7 @@ export function BondBotSettingsPanel({
             <Switch
               id={themeMotionId}
               data-testid="theme-motion-toggle"
-              checked={themeMotionMoves(themeMotion, systemReducesMotion())}
+              checked={themeMotionEnabled}
               onCheckedChange={(checked) => themeMotionPreference.set(checked ? "on" : "off")}
             />
           }

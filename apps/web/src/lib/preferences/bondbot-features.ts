@@ -1,11 +1,11 @@
 // Local addition (BondBot): centralized persistent switches for BondBot-added features.
-// Every newly optional feature defaults to off for fresh users while preserving any saved choice.
+// Every feature defaults to on when unset while preserving any saved choice.
 import { createStoredPreference } from "./stored-preference";
 
 function flag(key: string) {
   return createStoredPreference<boolean>({
     key: `bondbot.feature.${key}`,
-    parse: (raw) => raw === "on",
+    parse: (raw) => raw !== "off",
     serialize: (enabled) => (enabled ? "on" : "off"),
   });
 }

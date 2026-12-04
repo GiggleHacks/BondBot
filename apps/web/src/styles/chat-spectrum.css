@@ -59,6 +59,86 @@
   --ccs-link: #388bff;
 }
 
+/* Tactical: muted military olive, brass, steel blue, and flare orange without pink/purple. */
+[data-chat-colors="spectrum-tactical"] {
+  --ccs-think: #6b9e78;
+  --ccs-shell: #84cc16;
+  --ccs-web: #38bdf8;
+  --ccs-computer: #60a5fa;
+  --ccs-files: #eab308;
+  --ccs-memory: #d97706;
+  --ccs-other: #94a3b8;
+  --ccs-needs: #ea580c;
+  --ccs-helper: #f59e0b;
+  --ccs-routine: #14b8a6;
+  --ccs-heading: #eab308;
+  --ccs-strong: #fb923c;
+  --ccs-em: #a3e635;
+  --ccs-code: #4ade80;
+  --ccs-number: #38bdf8;
+  --ccs-link: #60a5fa;
+}
+
+/* Cobalt: crisp cold steel, cobalt blue, cyan, gold, and signal red. */
+[data-chat-colors="spectrum-cobalt"] {
+  --ccs-think: #3b82f6;
+  --ccs-shell: #10b981;
+  --ccs-web: #06b6d4;
+  --ccs-computer: #60a5fa;
+  --ccs-files: #f59e0b;
+  --ccs-memory: #0ea5e9;
+  --ccs-other: #94a3b8;
+  --ccs-needs: #ef4444;
+  --ccs-helper: #fb923c;
+  --ccs-routine: #2dd4bf;
+  --ccs-heading: #38bdf8;
+  --ccs-strong: #f59e0b;
+  --ccs-em: #2dd4bf;
+  --ccs-code: #34d399;
+  --ccs-number: #93c5fd;
+  --ccs-link: #3b82f6;
+}
+
+/* Ember: forge orange, crimson, amber gold, iron slate, and quench blue. */
+[data-chat-colors="spectrum-ember"] {
+  --ccs-think: #f97316;
+  --ccs-shell: #eab308;
+  --ccs-web: #38bdf8;
+  --ccs-computer: #94a3b8;
+  --ccs-files: #fbbf24;
+  --ccs-memory: #dc2626;
+  --ccs-other: #a8a29e;
+  --ccs-needs: #ef4444;
+  --ccs-helper: #fb923c;
+  --ccs-routine: #22c55e;
+  --ccs-heading: #fb923c;
+  --ccs-strong: #ef4444;
+  --ccs-em: #fbbf24;
+  --ccs-code: #4ade80;
+  --ccs-number: #38bdf8;
+  --ccs-link: #60a5fa;
+}
+
+/* Matrix: terminal phosphor greens, teal, amber, and zinc slate. */
+[data-chat-colors="spectrum-matrix"] {
+  --ccs-think: #22c55e;
+  --ccs-shell: #4ade80;
+  --ccs-web: #2dd4bf;
+  --ccs-computer: #38bdf8;
+  --ccs-files: #facc15;
+  --ccs-memory: #84cc16;
+  --ccs-other: #9ca3af;
+  --ccs-needs: #f97316;
+  --ccs-helper: #eab308;
+  --ccs-routine: #10b981;
+  --ccs-heading: #4ade80;
+  --ccs-strong: #facc15;
+  --ccs-em: #2dd4bf;
+  --ccs-code: #86efac;
+  --ccs-number: #38bdf8;
+  --ccs-link: #22d3ee;
+}
+
 [data-chat-colors^="spectrum"] {
   --cc-needs: var(--ccs-needs);
   --cc-helper: var(--ccs-helper);

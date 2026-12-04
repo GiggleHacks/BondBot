@@ -38,7 +38,12 @@ import {
   VoiceNoteRequestError,
   VoiceNoteUserError,
 } from "./voice/voice-note-errors.js";
-import { readCompanionIds, removeNoteWorkingCopies } from "./voice/voice-note-files.js";
+import {
+  readCompanionIds,
+  readCompanionText,
+  removeNoteWorkingCopies,
+  saveVoiceNoteCompanions,
+} from "./voice/voice-note-files.js";
 import { sweepOrphanDirs } from "./voice/voice-note-orphans.js";
 import {
   cutPiece,
@@ -175,52 +180,6 @@ function publicNote(row: {
  * interrupted upload resumes), then the server converts it, transcribes it in pieces with
  * the member's voice connections, and sends the audio plus its transcript as their message.
  */
-
-const CompanionBody = z.object({
-  companionArtifactIds: z.array(z.string().min(1).max(80)).max(8).optional(),
-});
-
-async function saveCompanionIds(
-  deps: VoiceNoteDeps,
-  actor: { userId: string; spaceId: string },
-  row: { id: string; botId: string | null; groupId: string | null },
-  request: Request,
-) {
-  const raw = await readBoundedBody(request, 8_000);
-  if (raw === null) throw new VoiceNoteRequestError(413, "Request body is too large.");
-  if (!raw.trim()) return;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new VoiceNoteRequestError(400, "Invalid companion attachment payload.");
-  }
-  const validated = CompanionBody.safeParse(parsed);
-  if (!validated.success) {
-    throw new VoiceNoteRequestError(400, "Invalid companion attachment payload.");
-  }
-  const ids = [...new Set(validated.data.companionArtifactIds ?? [])];
-  if (!ids.length) return;
-  if (
-    deps.env.maxAttachmentsPerMessage !== undefined &&
-    ids.length + 1 > deps.env.maxAttachmentsPerMessage
-  ) {
-    throw new VoiceNoteRequestError(400, "Too many files attached to this voice note.");
-  }
-  const found = await deps.prisma.artifact.findMany({
-    where: { id: { in: ids }, spaceId: actor.spaceId, userId: actor.userId },
-    select: { id: true, botId: true, groupId: true },
-  });
-  const ok = ids.every((id) => {
-    const artifact = found.find((item) => item.id === id);
-    if (!artifact) return false;
-    return row.groupId ? artifact.groupId === row.groupId : artifact.botId === row.botId;
-  });
-  if (!ok) throw new VoiceNoteRequestError(400, "Those files cannot be sent with this voice note.");
-  const dir = noteDir(deps, row.id);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, "companions.json"), JSON.stringify(ids));
-}
 
 export function createVoiceNotes(deps: VoiceNoteDeps) {
   const log = getLogger();
@@ -558,13 +517,15 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         }
         await update({ status: "sending", transcript });
       }
+      const companionText = await readCompanionText(dir);
+      const combinedText = [companionText, transcript].filter(Boolean).join("\n\n") || undefined;
       // The nonce makes a repeated send (after a crash) return the first one.
       await sendThreadMessage(
         { ...deps, maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage },
         actor,
         target,
         {
-          text: transcript || undefined,
+          text: combinedText,
           artifactIds: [artifactId, ...(await readCompanionIds(dir))],
           imageHandling: "file",
           clientNonce: `voice-note:${id}`,
@@ -909,7 +870,7 @@ export function mountVoiceNoteRoutes(
           );
         }
         // Validate and persist companions before queuing so processing never races or ships without them.
-        await saveCompanionIds(deps, actor, row, c.req.raw);
+        await saveVoiceNoteCompanions(deps, actor, row, c.req.raw);
         await deps.prisma.voiceNote.update({
           where: { id: row.id },
           data: { status: "queued", error: null },

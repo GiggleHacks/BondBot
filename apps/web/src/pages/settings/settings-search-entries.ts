@@ -27,6 +27,12 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   // BondBot tab entries
   {
     section: "bondbot",
+    label: "Enable all BondBot features",
+    group: "BondBot",
+    words: "master toggle all features effects on off",
+  },
+  {
+    section: "bondbot",
     label: "Header quick model switcher",
     group: "BondBot",
     words: "model chip dropdown scan star",
@@ -113,7 +119,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Chat colors",
     group: "BondBot",
-    words: "colours spectrum pastel neon bubbles",
+    words: "colours spectrum pastel neon tactical cobalt ember matrix bubbles",
   },
   { section: "bondbot", label: "Font", group: "BondBot", words: "typeface mono serif" },
   {

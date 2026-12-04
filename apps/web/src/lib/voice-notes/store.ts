@@ -19,6 +19,8 @@ export type LocalVoiceNote = {
   bytes: number;
   chunkCount: number;
   state: VoiceNoteState;
+  /** Typed or pasted prompt text staged to go in the same message as this note. */
+  companionText?: string;
   /** Upload parts the server has confirmed, so a resumed upload skips them. */
   uploadedParts?: number;
   error?: string;

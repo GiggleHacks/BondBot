@@ -252,6 +252,8 @@ const ComposerBody = memo(function Composer({
   attachmentsRef.current = pendingAttachments;
   const removeAttachmentRef = useRef(onRemoveAttachment);
   removeAttachmentRef.current = onRemoveAttachment;
+  const selectedSkillRef = useRef(selectedSkill);
+  selectedSkillRef.current = selectedSkill;
   const voiceNotesEnabled = bondbotFeatures.voiceNotes.use();
   const canRecordVoiceNote = voiceNotesEnabled && voiceNotesSupported();
   const talk = useHoldToTalk({
@@ -260,18 +262,37 @@ const ComposerBody = memo(function Composer({
     onBeforeStop: (send) => {
       if (!send) {
         voiceNotes.stageCompanions([]);
+        voiceNotes.stageCompanionText("");
         return;
       }
       const files = attachmentsRef.current;
-      if (!files.length) return;
-      voiceNotes.stageCompanions(
-        files.map((attachment) => ({
-          name: attachment.file.name,
-          mimeType: attachment.file.type,
-          file: attachment.file,
-        })),
-      );
-      for (const attachment of files) removeAttachmentRef.current(attachment);
+      if (files.length) {
+        voiceNotes.stageCompanions(
+          files.map((attachment) => ({
+            name: attachment.file.name,
+            mimeType: attachment.file.type,
+            file: attachment.file,
+          })),
+        );
+        for (const attachment of files) removeAttachmentRef.current(attachment);
+      }
+      const submitted = compositionRef.current;
+      const companionText = serializeComposerPrompt(
+        submitted.text,
+        selectedSkillRef.current,
+      ).trim();
+      if (companionText) {
+        const submission = beginComposerDraftSubmission(draftKeyRef.current, submitted.text);
+        voiceNotes.stageCompanionText(companionText);
+        settleComposerDraftSubmission(draftKeyRef.current, submission, true);
+        if (mountedRef.current) {
+          commitComposition({ text: "", bindings: [] }, false);
+          setMentionQuery(null);
+          setMentionHighlightKey(null);
+          setSlashQuery(null);
+          setSelectedSkill(null);
+        }
+      }
     },
   });
 
@@ -355,10 +376,10 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkill !== null);
+  } = useComposerLayout(draft, selectedSkill !== null || talk.recording !== null);
   useVoiceNoteShortcut({
     talk,
-    available: !disabled && !onCall && canRecordVoiceNote && draft.trim().length === 0,
+    available: !disabled && !onCall && canRecordVoiceNote,
     textareaRef,
   });
   useLayoutEffect(() => {
@@ -771,7 +792,7 @@ const ComposerBody = memo(function Composer({
             />
           ) : null}
           <HoldToTalkStrip talk={talk} />
-          <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
+          <div className="relative min-w-[8rem] flex-1">
             <textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}
@@ -868,7 +889,8 @@ const ComposerBody = memo(function Composer({
                 }
                 if (action.type === "send") {
                   event.preventDefault();
-                  void send();
+                  if (talk.recording) talk.submit();
+                  else void send();
                   return;
                 }
                 if (
@@ -882,7 +904,7 @@ const ComposerBody = memo(function Composer({
                   event.altKey
                 )
                   return;
-                if (running && !sending && !talk.recording?.locked) {
+                if (running && !sending && !talk.recording) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -924,7 +946,7 @@ const ComposerBody = memo(function Composer({
           expanded={expanded}
           talk={talk}
           running={running}
-          showTalk={canRecordVoiceNote && draft.trim().length === 0}
+          showTalk={canRecordVoiceNote}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           stopDisabled={sending}

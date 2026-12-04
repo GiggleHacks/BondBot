@@ -166,7 +166,7 @@ function useSeconds(since: number, active: boolean): number {
   return Math.max(0, Math.floor((now - since) / 1000));
 }
 
-/** Takes the text field's place while recording: a live dot, the time, and what was heard. */
+/** Sits above the text field while recording: a live dot, the time, and what was heard. */
 export function HoldToTalkStrip({ talk }: { talk: ReturnType<typeof useHoldToTalk> }) {
   const startedAt = talk.recording?.startedAt ?? Date.now();
   const seconds = useSeconds(startedAt, talk.recording !== null);
@@ -175,7 +175,7 @@ export function HoldToTalkStrip({ talk }: { talk: ReturnType<typeof useHoldToTal
   return (
     <div
       data-testid="hold-to-talk-strip"
-      className="flex min-h-6 min-w-0 flex-1 items-center gap-2.5 py-0.5 text-body"
+      className="flex min-h-6 min-w-0 basis-full items-center gap-2.5 py-0.5 text-body"
     >
       <span
         aria-hidden="true"

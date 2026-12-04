@@ -15,8 +15,7 @@ export function useVoiceNoteShortcut({
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   // Cmd/Ctrl+D records a voice note like the mic button: tap to record hands-free (press
-  // again to send), or hold to talk and release to send. Escape discards. The field hides
-  // while recording, so the keys are heard window-wide.
+  // again to send), or hold to talk and release to send. Escape discards.
   const dictateKey = useRef({ talk, available: false, downAt: 0 });
   dictateKey.current = { talk, available, downAt: dictateKey.current.downAt };
   useEventListener(window, "keydown", (event) => {
@@ -31,7 +30,11 @@ export function useVoiceNoteShortcut({
     if (talk.recording) {
       // Pressed while typing elsewhere, it belongs to that field rather than this recording.
       if (!talk.recording.locked) return;
-      if (isEditableTarget(event.target) || hasOpenDialog(document)) return;
+      if (
+        (event.target !== textareaRef.current && isEditableTarget(event.target)) ||
+        hasOpenDialog(document)
+      )
+        return;
       event.preventDefault();
       talk.submit();
     } else if (

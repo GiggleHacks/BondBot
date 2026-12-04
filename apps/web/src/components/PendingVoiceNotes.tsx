@@ -16,6 +16,7 @@ type Row = {
   durationMs: number;
   phase: Phase;
   status: string;
+  companionText?: string;
   onRetry?: () => void;
   onDelete?: () => void;
 };
@@ -53,6 +54,7 @@ export function PendingVoiceNotes({ target }: { target: ArtifactTarget }) {
       key: note.clientId,
       durationMs: note.durationMs,
       phase: failed ? "failed" : waiting ? "waiting" : "sending",
+      companionText: note.companionText,
       status: failed
         ? (note.error ?? "Could not send")
         : waiting
@@ -166,6 +168,11 @@ export function PendingVoiceNotes({ target }: { target: ArtifactTarget }) {
                   <img key={url} src={url} alt="" className="size-16 rounded-xl object-cover" />
                 ))}
               </div>
+            ) : null}
+            {row.companionText ? (
+              <p className="max-w-[260px] truncate rounded-xl bg-chat-user/85 px-2.5 py-1 text-body-sm text-chat-user-foreground">
+                {row.companionText}
+              </p>
             ) : null}
             {row.phase === "sending" || row.phase === "waiting" ? (
               <UploadMeter

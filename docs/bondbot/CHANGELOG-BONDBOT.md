@@ -3,6 +3,13 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.19.4 / 1.21.4 (2026-12-04)  Default-on BondBot features, companion text for voice notes, new Spectrum palettes, and refreshed app icon
+
+- BondBot Settings (`BondBotSettingsPanel.tsx`): added a top **Enable all BondBot features** master switch and **Turn all on** button; changed BondBot optional features, Show reasoning, Typing effect, Screen backdrop, and Theme animation to default **On** for unset preferences while preserving existing saved `"off"` choices.
+- Voice notes & composer: keep the text composer active while recording a voice note so typed/pasted draft text and attachments are staged as companion text (`companion-text.txt`) and sent together in the same message; extracted `saveVoiceNoteCompanions` into `apps/api/src/voice/voice-note-files.ts`.
+- Chat colors: added four new Spectrum palettes — **Tactical**, **Cobalt**, **Ember**, and **Matrix** (`chat-spectrum.css`, `theme.js`, `appearance-pickers.tsx`).
+- Branding & icons: updated desktop `icon.ico` / `icon.png`, `app-icons/default.png`, `apps/web/public/app-icons/default.webp`, and `DesktopDownloadSettings.tsx` icon source (`/icon-512.png`).
+
 ## v0.19.3 / 1.21.3 (2026-12-04)  Silent background auto-updates & server binary pre-sync
 
 - Windows desktop app: removed the interrupting **Update Now / Later** launch prompt so updates now check every 15 minutes and silently download & verify in the background, only showing a non-blocking **Restart to update** toast once already ready on disk — and automatically installing silently when you quit the app (`installOnQuit` -> `--updated /S`).
