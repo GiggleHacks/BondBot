@@ -93,7 +93,7 @@ export function ChatHeader({
           variant="floating"
           size="icon-lg"
           data-navigation-trigger=""
-          aria-label="Back to chats"
+          aria-label={t`Open navigation`}
           onClick={onOpenNavigation}
           className="app-no-drag md:hidden"
         >
