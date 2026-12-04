@@ -19,7 +19,7 @@ export function useChatRead({
   activeGroup,
   setBots,
   setGroups,
-  hiddenBotId,
+  covered,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   active: Bot | undefined;
@@ -27,11 +27,15 @@ export function useChatRead({
   activeGroup: Group | undefined;
   setBots: Dispatch<SetStateAction<Bot[]>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
-  /** The routed bot when something covers its chat (Multiview without it): not read on its own. */
-  hiddenBotId?: string;
+  /**
+   * What hides the open chat, which is then not read on its own: the routed bot when Multiview
+   * shows other bots over it, or true when the phone's chat list covers whichever chat is open.
+   */
+  covered?: string | true;
 }) {
-  const hiddenRef = useRef(hiddenBotId);
-  hiddenRef.current = hiddenBotId;
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
+  const isCovered = (id: string) => coveredRef.current === true || coveredRef.current === id;
   const manuallyUnread = useRef(new Set<string>());
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
     null,
@@ -110,7 +114,7 @@ export function useChatRead({
   // otherwise the auto-read below would undo the action on the next window focus.
   const markBotReadIfVisible = useCallback(
     (id: string) => {
-      if (manuallyUnread.current.has(id) || hiddenRef.current === id) return;
+      if (manuallyUnread.current.has(id) || isCovered(id)) return;
       if (document.visibilityState === "visible" && document.hasFocus()) {
         const visit = readVisit.current.visit;
         void markBotRead(
@@ -131,6 +135,7 @@ export function useChatRead({
       if (
         document.visibilityState !== "visible" ||
         !document.hasFocus() ||
+        isCovered(groupId) ||
         readVisibleGroups.current.has(groupId) ||
         // A group the user marked unread stays unread until they open it again.
         manuallyUnread.current.has(groupId)
@@ -192,10 +197,15 @@ export function useChatRead({
     manuallyUnread.current.delete(active.id);
     markBotReadIfVisible(active.id);
   }, [active?.id, markBotReadIfVisible]);
-  // Uncovering the chat (closing Multiview) shows it, so it reads then.
+  // Uncovering the chat (closing Multiview, or leaving the phone's chat list) shows it, so it
+  // reads then.
+  const wasCovered = useRef(false);
   useEffect(() => {
-    if (active && hiddenBotId === undefined) markBotReadIfVisible(active.id);
-  }, [hiddenBotId]);
+    const uncovered = wasCovered.current && covered === undefined;
+    wasCovered.current = covered !== undefined;
+    if (active && covered === undefined) markBotReadIfVisible(active.id);
+    else if (groupId && uncovered) markGroupReadIfVisible(groupId);
+  }, [covered]);
   const markVisibleBotRead = () => {
     if (active) markBotReadIfVisible(active.id);
   };

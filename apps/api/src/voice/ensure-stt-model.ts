@@ -1,8 +1,10 @@
+import { pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
 const LIST_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
-const STARTUP_ATTEMPTS = 12;
+/** How long the speech server gets to boot; after that a voice note's own attempt fetches it. */
+const STARTUP_WAIT_MS = 3 * 60_000;
 const STARTUP_RETRY_MS = 5_000;
 
 export interface SttModelEnsurerOptions {
@@ -114,25 +116,15 @@ export function createSttModelEnsurer(options: SttModelEnsurerOptions) {
   }
 
   function startBackground(signal: AbortSignal) {
-    void (async () => {
-      for (let attempt = 0; attempt < STARTUP_ATTEMPTS; attempt += 1) {
-        if (signal.aborted) return;
-        if (await ensure({ signal })) return;
-        if (unsupported || signal.aborted) return;
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, retryDelayMs);
-          timer.unref?.();
-          signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
-        });
-      }
-    })();
+    void bestEffort(
+      "ensure the deployment speech model",
+      pollUntil(async () => (await ensure({ signal })) || unsupported || signal.aborted, {
+        intervalMs: retryDelayMs,
+        timeoutMs: STARTUP_WAIT_MS,
+        signal,
+        onTimeout: () => false,
+      }),
+    );
   }
 
   return { ensure, startBackground };

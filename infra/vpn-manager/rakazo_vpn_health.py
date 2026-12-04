@@ -1,4 +1,4 @@
-"""Active end-to-end tunnel reachability probes and legacy cleanup for rakazo-vpn-manager."""
+"""Active end-to-end tunnel reachability probes for rakazo-vpn-manager."""
 
 from __future__ import annotations
 
@@ -10,20 +10,6 @@ from rakazo_vpn_profiles import parse_trace
 TUNNEL_PROBE_INTERVAL = 30
 TUNNEL_FAIL_TOLERANCE = 2
 TRACE_URL = "https://1.1.1.1/cdn-cgi/trace"
-
-
-def cleanup_legacy_single_tunnel(sh_fn, ipt: list[str], rule_prio: str) -> None:
-    """Tear down the legacy single-tunnel wgrk setup cleanly if present."""
-    while sh_fn([*ipt, "-t", "mangle", "-D", "PREROUTING", "-i", "rakazo-c+", "-j", "MARK", "--set-mark", "0x7100"])[0] == 0:
-        pass
-    while sh_fn([*ipt, "-t", "nat", "-D", "POSTROUTING", "-o", "wgrk", "-j", "MASQUERADE"])[0] == 0:
-        pass
-    while sh_fn([*ipt, "-t", "mangle", "-D", "FORWARD", "-o", "wgrk", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])[0] == 0:
-        pass
-    while sh_fn(["ip", "rule", "del", "fwmark", "0x7100", "lookup", "7100", "priority", rule_prio])[0] == 0:
-        pass
-    sh_fn(["ip", "route", "flush", "table", "7100"])
-    sh_fn(["ip", "link", "del", "wgrk"])
 
 
 def trace_through(sh_fn, iface: str, max_time: int) -> tuple[str | None, str | None, int | None]:

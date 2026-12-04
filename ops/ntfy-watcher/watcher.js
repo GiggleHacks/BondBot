@@ -39,8 +39,10 @@ async function main() {
           order by m."createdAt" asc limit 100`, [last]);
       if (!r.rows.length) return;
       const perBot = new Map();
+      // The cursor moves only after the banners went out, so a failed send is tried again.
+      let next = last;
       for (const row of r.rows) {
-        last = row.ts;
+        next = row.ts;
         if (!row.notifyOnFinish) continue;
         const blocks = Array.isArray(row.blocks) ? row.blocks : [];
         const ask = blocks.some(b => b.kind === 'ask' && b.status !== 'answered');
@@ -50,12 +52,13 @@ async function main() {
         e.n += 1; e.ask = e.ask || ask;
         perBot.set(row.botId, e);
       }
-      fs.writeFileSync(STATE, JSON.stringify({ last }));
       for (const e of perBot.values()) {
         const msg = e.ask ? 'Needs your answer' : e.n > 1 ? `${e.n} new messages` : 'New reply';
         await notify(e.name, msg, 4, e.ask ? 'question' : 'robot');
         log('notified', e.name, msg);
       }
+      last = next;
+      fs.writeFileSync(STATE, JSON.stringify({ last }));
     } catch (err) {
       log('tick failed:', err.message);
       if (/Connection|terminated|ECONN/i.test(err.message)) process.exit(1);

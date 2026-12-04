@@ -111,6 +111,8 @@ export function SidebarRoster({
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
+  // On a phone the list rows are bigger, like a messaging app's.
+  const isPhone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
   const { t } = useLingui();
   return (
     <>
@@ -326,9 +328,6 @@ export function SidebarRoster({
                       : [];
                 const asleep = item.kind === "bot" && isBotAsleep(item.chat);
                 const asleepId = `roster-asleep-${item.kind}-${item.chat.id}`;
-                // On a phone the list rows are bigger, like a messaging app's.
-                const isPhone =
-                  typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
                 const avatarSize = tiles ? 56 : mini ? 40 : compact ? 28 : isPhone ? 48 : 38;
                 const avatar =
                   item.kind === "bot" ? (

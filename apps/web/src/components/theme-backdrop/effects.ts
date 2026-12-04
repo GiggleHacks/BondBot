@@ -58,10 +58,28 @@ function stars(w: number, h: number): BackdropEffect {
     y: rnd(-1, 1),
     z: rnd(0.05, 1),
   }));
-  const shades = ["#120f2a", "#3d3488", "#8a7be0", "#ddd2ff"];
+  // Planet shades as the bytes an image holds: alpha, blue, green, red.
+  const shades = [0xff2a0f12, 0xff88343d, 0xffe07b8a, 0xffffd2dd];
   const r = Math.max(10, Math.round(Math.min(w, h) * 0.15));
   const cx = Math.round(w * 0.8);
   const cy = Math.round(h * 0.24);
+  // The planet is thousands of pixels, so each frame writes them into one small image and stamps
+  // it on, instead of filling a rectangle per pixel. Its lighting never changes; only the bands do.
+  const side = r * 2 + 1;
+  const disc = document.createElement("canvas");
+  disc.width = side;
+  disc.height = side;
+  const discCtx = disc.getContext("2d");
+  const image = discCtx?.createImageData(side, side);
+  const pixels = image ? new Uint32Array(image.data.buffer) : null;
+  const lit = new Float64Array(side * side).fill(Number.NaN);
+  for (let py = -r; py <= r; py++)
+    for (let px = -r; px <= r; px++) {
+      const q = px * px + py * py;
+      if (q > r * r) continue;
+      lit[(py + r) * side + px + r] =
+        ((-px * 0.6 - py * 0.5) / r) * 0.7 + (Math.sqrt(r * r - q) / r) * 0.55;
+    }
   return (ctx, now) => {
     ctx.fillStyle = "#030208";
     ctx.fillRect(0, 0, w, h);
@@ -69,7 +87,7 @@ function stars(w: number, h: number): BackdropEffect {
       star.z -= 0.005;
       if (star.z < 0.05) Object.assign(star, { x: rnd(-1, 1), y: rnd(-1, 1), z: 1 });
       const size = star.z < 0.25 ? 2 : 1;
-      ctx.fillStyle = `rgba(236,235,255,${(1 - star.z).toFixed(2)})`;
+      ctx.fillStyle = STAR_INKS[Math.round((1 - star.z) * 100)] ?? "#ecebff";
       ctx.fillRect(
         (w / 2 + (star.x / star.z) * w * 0.25) | 0,
         (h / 2 + (star.y / star.z) * h * 0.3) | 0,
@@ -77,19 +95,27 @@ function stars(w: number, h: number): BackdropEffect {
         size,
       );
     }
+    if (!discCtx || !image || !pixels) return;
     for (let py = -r; py <= r; py++)
       for (let px = -r; px <= r; px++) {
-        const q = px * px + py * py;
-        if (q > r * r) continue;
-        const light = ((-px * 0.6 - py * 0.5) / r) * 0.7 + (Math.sqrt(r * r - q) / r) * 0.55;
+        const i = (py + r) * side + px + r;
+        const light = lit[i] ?? Number.NaN;
+        if (Number.isNaN(light)) continue;
         const band =
           Math.sin((py / r) * 9 + Math.sin(((px + now / 110) / r) * 2.4) * 1.4) > 0.35 ? 0.18 : 0;
         const level = Math.floor((light + band) * 3.2 + bayer(px + 64, py + 64) - 0.5);
-        ctx.fillStyle = shades[Math.max(0, Math.min(3, level))] ?? "#000";
-        ctx.fillRect(cx + px, cy + py, 1, 1);
+        pixels[i] = shades[Math.max(0, Math.min(3, level))] ?? 0;
       }
+    discCtx.putImageData(image, 0, 0);
+    ctx.drawImage(disc, cx - r, cy - r);
   };
 }
+
+/** A star's ink at each brightness, so a frame does not build a colour string per star. */
+const STAR_INKS = Array.from(
+  { length: 101 },
+  (_, i) => `rgba(236,235,255,${(i / 100).toFixed(2)})`,
+);
 
 /** Abyss: glowing specks drifting up through dark water while pixel jellyfish pulse past. */
 function sea(w: number, h: number): BackdropEffect {

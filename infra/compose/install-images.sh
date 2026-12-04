@@ -428,7 +428,9 @@ for _ in range(30):
             break
     except Exception:
         time.sleep(2)
-req = urllib.request.Request(f"{base}/models/{urllib.parse.quote(model, safe=\"\")}", method="POST")
+# No quote characters inside the f-string: older Pythons reject them there.
+url = base + "/models/" + urllib.parse.quote(model, safe="")
+req = urllib.request.Request(url, method="POST")
 with urllib.request.urlopen(req, timeout=300) as r:
     if r.status >= 400:
         sys.exit(1)

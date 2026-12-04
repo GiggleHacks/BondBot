@@ -20,7 +20,7 @@ export interface RepairWindowsShortcutsOptions {
     shortcutPath: string,
     details: {
       target: string;
-      workingDirectory: string;
+      cwd: string;
       icon: string;
       iconIndex: number;
       description?: string;
@@ -56,14 +56,7 @@ export function defaultWindowsShortcutPaths(dirs: {
   desktopDir: string;
 }): string[] {
   return [
-    path.join(
-      dirs.appDataDir,
-      "Microsoft",
-      "Windows",
-      "Start Menu",
-      "Programs",
-      "BondBot.lnk",
-    ),
+    path.join(dirs.appDataDir, "Microsoft", "Windows", "Start Menu", "Programs", "BondBot.lnk"),
     path.join(dirs.desktopDir, "BondBot.lnk"),
     path.join(
       dirs.appDataDir,
@@ -88,7 +81,7 @@ export function repairWindowsShortcuts(options: RepairWindowsShortcutsOptions): 
   if (!options.exists(execPath)) return 0;
 
   const normalizedExec = normalizeWindowsPath(execPath);
-  const workingDirectory = path.dirname(execPath);
+  const cwd = path.dirname(execPath);
   let repaired = 0;
 
   for (const shortcutPath of options.shortcutPaths) {
@@ -111,7 +104,7 @@ export function repairWindowsShortcuts(options: RepairWindowsShortcutsOptions): 
     try {
       const ok = options.writeLink(shortcutPath, {
         target: execPath,
-        workingDirectory,
+        cwd,
         icon: execPath,
         iconIndex: 0,
         description: existing.description || "BondBot",

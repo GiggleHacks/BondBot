@@ -4,6 +4,7 @@ import {
   isOperatorBotAvatarSet,
   isPixelBotAvatarSet,
   parseBotAvatarValue,
+  resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
@@ -51,17 +52,19 @@ export function notificationAvatarSource(
     bot.id,
     parsed && "color" in parsed ? parsed.color : bot.color,
   ).hex;
+  // A bot saved with a retired set shows the set it became, as it does in chat.
+  const set = resolveBotAvatarSet(bot.avatarSet);
   // The push is flattened onto white, so the eyes are inked for a light page.
   let viewBox: string;
   let body: string;
   if (parsed?.kind === "shape") {
     viewBox = SHIPPED_BOT_AVATAR_VIEWBOX;
     body = `<path d="${shippedBotAvatarShapePath(parsed.shapeIndex)}" fill="${color}"/>${barEyes(SHIPPED_BOT_AVATAR_EYES, botEyeInk(color, lightTokens))}`;
-  } else if (isPixelBotAvatarSet(bot.avatarSet) && pixelDesigns) {
-    return `data:image/svg+xml,${encodeURIComponent(pixelAvatarSvg(pixelDesigns[bot.avatarSet], color))}`;
-  } else if (isOperatorBotAvatarSet(bot.avatarSet) && operatorSvg) {
-    return `data:image/svg+xml,${encodeURIComponent(operatorSvg(bot.avatarSet, color))}`;
-  } else if (bot.avatarSet === "rakazo") {
+  } else if (isPixelBotAvatarSet(set) && pixelDesigns) {
+    return `data:image/svg+xml,${encodeURIComponent(pixelAvatarSvg(pixelDesigns[set], color))}`;
+  } else if (isOperatorBotAvatarSet(set) && operatorSvg) {
+    return `data:image/svg+xml,${encodeURIComponent(operatorSvg(set, color))}`;
+  } else if (set === "rakazo") {
     const fill = logoAvatarTraits(bot.id, color).color;
     const { width, height, leftCx, rightCx, cy } = LOGO_AVATAR_EYES;
     const eyes = [leftCx, rightCx]

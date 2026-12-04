@@ -74,8 +74,14 @@ import {
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
 
-/** My photo beside the "You" header, or my initial when I have not set one. */
-function OwnAvatar({ image, name }: { image?: string | null; name?: string | null }) {
+/**
+ * My photo beside the "You" header, or my initial when I have not set one. The session is read
+ * here, not in the row: the row would redraw every message each time the session refreshes.
+ */
+function OwnAvatar() {
+  const me = authClient.useSession().data?.user;
+  const image = me?.image;
+  const name = me?.name ?? me?.email;
   const [failed, setFailed] = useState(false);
   if (image && !failed) {
     return (
@@ -198,7 +204,6 @@ export const MessageView = memo(function MessageView({
   arrivedLive?: boolean;
 }) {
   const { t } = useLingui();
-  const me = authClient.useSession().data?.user;
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -299,7 +304,7 @@ export const MessageView = memo(function MessageView({
           className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight text-foreground"
           dir="auto"
         >
-          <OwnAvatar image={me?.image} name={me?.name ?? me?.email} />
+          <OwnAvatar />
           You
         </div>
       ) : null}

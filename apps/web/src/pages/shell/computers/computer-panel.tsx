@@ -170,7 +170,10 @@ function ComputerPreview({
   );
   const controlling = Boolean(hasControl && showingScreen);
   const taking = Boolean(takingControl && showingScreen && !controlling);
-  const canControlOnClick = Boolean(onTakeControl && showingScreen && !controlling && !taking);
+  // A bot at work is interrupted only from the full screen, whose Take control button says so.
+  const canControlOnClick = Boolean(
+    onTakeControl && showingScreen && !controlling && !taking && computer?.controlHolder !== "bot",
+  );
   return (
     <div>
       <div

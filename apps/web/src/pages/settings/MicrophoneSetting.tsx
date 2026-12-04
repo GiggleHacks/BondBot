@@ -19,8 +19,18 @@ export function MicrophoneSetting() {
         const media = navigator.mediaDevices;
         if (!media?.enumerateDevices) return;
         let list = await media.enumerateDevices();
-        if (list.some((device) => device.kind === "audioinput" && !device.label)) {
-          // The names show up only once the microphone has been allowed.
+        const unnamed = list.some((device) => device.kind === "audioinput" && !device.label);
+        // The names show up only once the microphone has been allowed. Opening Settings is no
+        // reason to ask for it, so only the Android app, which holds the grant itself, or a
+        // browser that already allowed it, opens the microphone to read them.
+        const allowed =
+          "BondBotNative" in window ||
+          (await navigator.permissions?.query({ name: "microphone" as PermissionName }).then(
+            (status) => status.state === "granted",
+            () => false,
+          )) === true;
+        if (unnamed && !allowed && alive) setProblem("Allow the microphone to see the list.");
+        if (unnamed && allowed) {
           const stream = await media.getUserMedia({ audio: microphoneConstraints() });
           for (const track of stream.getTracks()) track.stop();
           (

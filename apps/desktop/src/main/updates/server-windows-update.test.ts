@@ -71,6 +71,27 @@ describe("server Windows update download & adapter", () => {
     expect(progress).toEqual([100]);
   });
 
+  it("fetches the installer once for two callers and reuses the verified file afterwards", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    const payload = Buffer.from("fake-nsis-installer-payload");
+    const fetchWithSession = vi.fn(async () => new Response(payload, { status: 200 }));
+    const options = {
+      origin: "https://example.ts.net:5173",
+      version: "0.15.2",
+      expectedSha256: createHash("sha256").update(payload).digest("hex"),
+      tempDir: tempRoot,
+      fetchWithSession,
+    };
+
+    const [first, second] = await Promise.all([
+      downloadServerWindowsInstaller(options),
+      downloadServerWindowsInstaller(options),
+    ]);
+    expect(second).toBe(first);
+    expect(await downloadServerWindowsInstaller(options)).toBe(first);
+    expect(fetchWithSession).toHaveBeenCalledTimes(1);
+  });
+
   it("throws ServerUpdateAuthError on HTTP 401 and removes corrupted downloads", async () => {
     tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
     await expect(
@@ -105,7 +126,7 @@ describe("server Windows update download & adapter", () => {
     const updater = createServerWindowsAutoUpdater({
       currentVersion: "0.15.1",
       tempDir: tempRoot,
-      getServerOrigin: () => "https://cccbox.tail2b1072.ts.net:5173",
+      getServerOrigin: () => "https://example.ts.net:5173",
       fetchPublic: async () =>
         Response.json({
           available: true,
@@ -137,9 +158,9 @@ describe("server Windows update download & adapter", () => {
 
   it("parses manifest responses from /api/desktop/windows/version", async () => {
     const manifest = await fetchServerWindowsManifest(
-      "https://cccbox.tail2b1072.ts.net:5173/",
+      "https://example.ts.net:5173/",
       async (url) => {
-        expect(url).toBe("https://cccbox.tail2b1072.ts.net:5173/api/desktop/windows/version");
+        expect(url).toBe("https://example.ts.net:5173/api/desktop/windows/version");
         return Response.json({
           available: true,
           version: " 0.15.1 ",

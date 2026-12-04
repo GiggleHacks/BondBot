@@ -37,7 +37,7 @@ it("paints each avatar at its own rate from one display callback", () => {
   const stopFast = watchAvatarFrames(1000 / 60, fast);
   const stopSlow = watchAvatarFrames(1000 / 15, slow);
   second();
-  // The first display frame paints everyone, so rates are counted from the next second.
+  // The first display frame starts everyone's clock, so rates are counted from the next second.
   fast.mockClear();
   slow.mockClear();
   second();

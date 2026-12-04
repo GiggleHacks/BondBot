@@ -1,5 +1,5 @@
-import { microphonePreference } from "./microphone-preference";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { microphonePreference } from "./microphone-preference";
 import type { LocalVoiceNote, VoiceNoteStore, VoiceNoteTarget } from "./store";
 
 /** A slice of audio reaches storage this often, so a crash loses at most this much. */
@@ -67,36 +67,40 @@ async function openMicrophone(): Promise<MediaStream> {
         audio: { ...microphoneConstraints(), deviceId: { exact: chosen } },
       });
       return picked;
-    } catch {
+    } catch (error) {
+      // A refusal is the answer; asking again for another microphone would only prompt twice.
+      if (error instanceof DOMException && error.name === "NotAllowedError") throw error;
       // The chosen microphone is gone: fall back to the automatic choice.
     }
   }
-  let stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
   if (!app) return stream;
+  let own: MediaDeviceInfo | undefined;
   try {
     const label = stream.getAudioTracks()[0]?.label ?? "";
-    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
-      (device) => device.kind === "audioinput",
-    );
     if (HEADSET_LABEL.test(label)) {
-      const own = inputs.find(
+      own = (await navigator.mediaDevices.enumerateDevices()).find(
         (device) =>
+          device.kind === "audioinput" &&
           device.deviceId &&
           device.deviceId !== "default" &&
           device.deviceId !== "communications" &&
           !HEADSET_LABEL.test(device.label),
       );
-      if (own) {
-        for (const track of stream.getTracks()) track.stop();
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { ...microphoneConstraints(), deviceId: { exact: own.deviceId } },
-        });
-      }
     }
   } catch {
     // The microphone already works; only the check failed.
   }
-  return stream;
+  if (!own) return stream;
+  for (const track of stream.getTracks()) track.stop();
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { ...microphoneConstraints(), deviceId: { exact: own.deviceId } },
+    });
+  } catch {
+    // The headset's stream is stopped by now, so open the automatic one again.
+    return navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+  }
 }
 
 export function voiceNotesSupported(): boolean {

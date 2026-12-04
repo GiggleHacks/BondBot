@@ -26,7 +26,6 @@ import secrets
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -36,8 +35,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import rakazo_vpn_http  # noqa: E402
+import rakazo_vpn_tunnels  # noqa: E402
 from rakazo_vpn_health import (  # noqa: E402
-    cleanup_legacy_single_tunnel,
     probe_tunnels,
     record_tunnel_probe,
     trace_through,
@@ -59,12 +58,22 @@ from rakazo_vpn_profiles import (  # noqa: E402,F401
     meta_path_for,
     parse_profile_file,
     parse_trace,
+    private_key_of,
     profile_public,
     read_meta,
     valid_country,
     validate_config,
     with_keepalive,
     write_private,
+)
+
+from rakazo_vpn_tunnels import (  # noqa: E402,F401
+    cleanup_legacy_single_tunnel,
+    clear_rules,
+    configure_tunnel,
+    ensure_tunnel_up,
+    remove_orphan_tunnels,
+    teardown_tunnel,
 )
 
 PROFILES_DIR = os.environ.get("RAKAZO_VPN_PROFILES_DIR", "/boot/config/wireguard/rakazo-profiles")
@@ -109,6 +118,10 @@ LAST_RUNNING: dict[str, str] = {}
 TUNNEL_PROBE_CACHE: dict[str, dict] = {}
 FAIL_TOLERANCE = 2
 LAST_GOOD_MAX_AGE = 120
+# A bot whose last check passed is checked again this often; a new or failing one on every pass.
+PROBE_EVERY = 60
+# A bot that stays unreachable (blocked on purpose, say) is logged once per this many failures.
+PROBE_LOG_EVERY = 25
 HOST_IP_CACHE: dict[str, object] = {"ip": None, "country": None, "at": 0.0}
 STARTED_AT = time.time()
 
@@ -212,91 +225,16 @@ def save_state() -> None:
     os.replace(tmp, STATE_PATH)
 
 
-def ensure_tunnel_up(profile: dict) -> None:
-    iface = profile["iface"]
-    table = str(profile["table"])
-    mark = profile["markHex"]
-    conf = profile["path"]
-    addr = profile["addrV4"]
-    if not addr:
-        raise RuntimeError(f"Profile {profile['id']} missing IPv4 Address")
-
-    rc, stripped, err = sh(["wg-quick", "strip", conf])
-    if rc != 0 or not stripped:
-        raise RuntimeError(f"wg-quick strip failed for {conf}: {err}")
-    stripped = with_keepalive(stripped)
-
-    # Recreate cleanly if missing; if already present, update wg conf in place.
-    rc_link, _, _ = sh(["ip", "link", "show", "dev", iface])
-    if rc_link != 0:
-        rc, _, err = sh(["ip", "link", "add", iface, "type", "wireguard"])
-        if rc != 0:
-            raise RuntimeError(f"ip link add {iface} failed: {err}")
-
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=True) as tf:
-        tf.write(stripped + "\n")
-        tf.flush()
-        rc, _, err = sh(["wg", "setconf", iface, tf.name])
-    if rc != 0:
-        sh(["ip", "link", "del", iface])
-        raise RuntimeError(f"wg setconf {iface} failed: {err}")
-
-    sh(["ip", "addr", "flush", "dev", iface])
-    # Only the address itself: a prefix from the file would add a route for that whole range to
-    # the host's main table and pull other traffic (another computer's subnet) into this tunnel.
-    addr = addr.split("/", 1)[0] + "/32"
-    rc, _, err = sh(["ip", "addr", "add", addr, "dev", iface])
-    if rc != 0:
-        raise RuntimeError(f"ip addr add {addr} dev {iface} failed: {err}")
-    rc, _, err = sh(["ip", "link", "set", iface, "mtu", "1420", "up"])
-    if rc != 0:
-        raise RuntimeError(f"ip link set {iface} up failed: {err}")
-    sh(["sysctl", "-qw", f"net.ipv4.conf.{iface}.rp_filter=2"])
-
-    rc, _, err = sh(["ip", "route", "replace", "blackhole", "default", "table", table, "metric", "4000"])
-    if rc != 0:
-        raise RuntimeError(f"ip route blackhole table {table} failed: {err}")
-    rc, _, err = sh(["ip", "route", "replace", "default", "dev", iface, "table", table])
-    if rc != 0:
-        raise RuntimeError(f"ip route default dev {iface} table {table} failed: {err}")
-    # Any rule left for this mark or table (a profile removed, or numbers that moved after a
-    # restart) would steer traffic into the wrong tunnel, so clear both before adding ours.
-    clear_rules(mark, table)
-    rc, _, err = sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", RULE_PRIO])
-    if rc != 0:
-        raise RuntimeError(f"ip rule add fwmark {mark} table {table} failed: {err}")
-
-    if sh([*IPT, "-t", "nat", "-C", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])[0] != 0:
-        rc, _, err = sh([*IPT, "-t", "nat", "-A", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])
-        if rc != 0:
-            raise RuntimeError(f"iptables MASQUERADE for {iface} failed: {err}")
-    if sh([*IPT, "-t", "mangle", "-C", "FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])[0] != 0:
-        rc, _, err = sh([*IPT, "-t", "mangle", "-A", "FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])
-        if rc != 0:
-            log(f"TCPMSS clamp for {iface} failed: {err}")
-
-
-def clear_rules(mark: str, table: str) -> None:
-    for selector in (["fwmark", f"{mark}/0xffff"], ["lookup", table]):
-        for _ in range(64):
-            if sh(["ip", "rule", "del", *selector, "priority", RULE_PRIO])[0] != 0:
-                break
-
-
-def teardown_tunnel(profile: dict) -> None:
-    """Undo ensure_tunnel_up for a profile that is being removed."""
-    iface = profile["iface"]
-    clear_rules(profile["markHex"], str(profile["table"]))
-    sh(["ip", "route", "flush", "table", str(profile["table"])])
-    while sh([*IPT, "-t", "nat", "-D", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])[0] == 0:
-        pass
-    while sh([*IPT, "-t", "mangle", "-D", "FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])[0] == 0:
-        pass
-    sh(["ip", "link", "del", iface])
-
-
 class ProfileInUse(Exception):
     pass
+
+
+def stored_private_key(profile: dict) -> str | None:
+    try:
+        with open(profile["path"], "r", encoding="utf-8", errors="replace") as f:
+            return private_key_of(f.read())
+    except OSError:
+        return None
 
 
 def add_profile(config: object, name: object, owner: object) -> dict:
@@ -306,6 +244,10 @@ def add_profile(config: object, name: object, owner: object) -> dict:
     text = validate_config(config)
     label = clean_name(name)
     with LOCK:
+        # Two tunnels with one key take the VPN's connection from each other, and both stall.
+        key = private_key_of(text)
+        if any(stored_private_key(p) == key for p in PROFILES.values()):
+            raise ValueError("This VPN file is already added.")
         pid = f"vpn-{secrets.token_hex(5)}"
         while pid in PROFILES:
             pid = f"vpn-{secrets.token_hex(5)}"
@@ -678,6 +620,17 @@ def probe_one_container(bridge: str, container_name: str) -> tuple[str, dict]:
     }
 
 
+def probe_due(bridge: str, container_name: str, now: float) -> bool:
+    last = PROBE_CACHE.get(bridge)
+    return (
+        not last
+        or not last.get("reachable")
+        or last.get("containerName") != container_name
+        or PROBE_FAILS.get(bridge, 0) > 0
+        or now - last["probedAt"] >= PROBE_EVERY
+    )
+
+
 def probe_bridges(target_bridges: set[str] | None = None) -> None:
     ok, containers = list_bot_containers_checked()
     if not ok:
@@ -686,11 +639,12 @@ def probe_bridges(target_bridges: set[str] | None = None) -> None:
     with LOCK:
         LAST_RUNNING.clear()
         LAST_RUNNING.update(containers)
-    to_probe = [
-        (b, c)
-        for b, c in containers.items()
-        if target_bridges is None or b in target_bridges
-    ]
+        now = time.time()
+        to_probe = [
+            (b, c)
+            for b, c in containers.items()
+            if (b in target_bridges if target_bridges is not None else probe_due(b, c, now))
+        ]
     results: dict[str, dict] = {}
     if to_probe:
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
@@ -716,11 +670,12 @@ def probe_bridges(target_bridges: set[str] | None = None) -> None:
             pid = (STATE["bridges"].get(b) or {}).get("profile")
             if pid and pid in TUNNEL_PROBE_CACHE:
                 TUNNEL_PROBE_CACHE[pid]["at"] = 0.0
-            print(
-                f"[rakazo-vpn-manager] probe failed {time.strftime('%F %T')} bridge={b} "
-                f"container={res.get('containerName')} streak={PROBE_FAILS[b]} {res.get('failReason')}",
-                flush=True,
-            )
+            if PROBE_FAILS[b] % PROBE_LOG_EVERY == 1:
+                print(
+                    f"[rakazo-vpn-manager] probe failed {time.strftime('%F %T')} bridge={b} "
+                    f"container={res.get('containerName')} streak={PROBE_FAILS[b]} {res.get('failReason')}",
+                    flush=True,
+                )
             good = LAST_GOOD.get(b)
             if (
                 target_bridges is None
@@ -731,7 +686,9 @@ def probe_bridges(target_bridges: set[str] | None = None) -> None:
             ):
                 results[b] = dict(good)
         if target_bridges is None:
-            PROBE_CACHE.clear()
+            # Bots that stopped leave the list; ones not due this pass keep their last result.
+            for b in set(PROBE_CACHE) - set(containers):
+                del PROBE_CACHE[b]
         PROBE_CACHE.update(results)
 
 
@@ -893,7 +850,7 @@ class _Manager:
         return globals()[name]
 
 
-rakazo_vpn_http.manager = _Manager()
+rakazo_vpn_http.manager = rakazo_vpn_tunnels.manager = _Manager()
 
 
 TUNNEL_RETRY: dict[str, tuple[int, float]] = {}  # profile id -> (failures, next attempt)
@@ -940,10 +897,11 @@ def monitor_loop(stop_event: threading.Event) -> None:
 def bootstrap() -> None:
     global PROFILES, STATE, STARTED_AT
     STARTED_AT = time.time()
-    cleanup_legacy_single_tunnel(sh, IPT, RULE_PRIO)
+    cleanup_legacy_single_tunnel()
     with LOCK:
         PROFILES = load_profiles()
         STATE = load_state()
+        remove_orphan_tunnels()
         # Policy first: locked bridges are dropped (fail closed) before any tunnel exists.
         # A failure here is retried by the monitor loop and must not stop the manager.
         try:

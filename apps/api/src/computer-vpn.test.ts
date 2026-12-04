@@ -1,5 +1,41 @@
-import { describe, expect, it } from "vitest";
-import { assembleVpnOverview, visibleVpnProfiles } from "./computer-vpn.js";
+import type { PrismaClient } from "@rakazo/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  assembleVpnOverview,
+  reconcileAllComputerVpns,
+  visibleVpnProfiles,
+} from "./computer-vpn.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("sends the saved Kill Switches again when the supervisor was not ready the first time", async () => {
+  const prisma = {
+    computer: {
+      findMany: async () => [{ homeKey: "home-1", vpnProfile: "vpn-1", vpnLocked: true }],
+    },
+  } as unknown as PrismaClient;
+  const send = vi
+    .fn<(url: string, init: RequestInit) => Promise<Response>>()
+    .mockRejectedValueOnce(new Error("connection refused"))
+    .mockResolvedValueOnce(new Response("{}", { status: 503 }))
+    .mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", send);
+
+  await reconcileAllComputerVpns(
+    prisma,
+    {
+      sandboxProvider: "docker",
+      sandboxSupervisorUrl: "http://supervisor.test",
+      sandboxSupervisorToken: "test-token",
+    },
+    async () => {},
+  );
+
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(String(send.mock.calls[2]?.[1].body))).toEqual({
+    homes: [{ homeKey: "home-1", profile: "vpn-1", locked: true }],
+  });
+});
 
 const hostProfile = (id: string, owner: string | null) => ({
   id,

@@ -131,15 +131,21 @@ export class LocalArtifactStore implements ArtifactStore {
     await mkdir(dir, { recursive: true });
     const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;
     const file = path.join(dir, id);
-    const handle = await open(file, CREATE_FLAGS, 0o600);
+    // Written under a temporary name: a restart part way through a large file must not leave a
+    // cut-off one where a stored artifact is expected.
+    const temp = `${file}.sealing-${randomUUID()}`;
     try {
-      await writeAll(handle, key ? sealArtifact(key, id, artifact.content) : artifact.content);
-      await handle.sync();
+      const handle = await open(temp, CREATE_FLAGS, 0o600);
+      try {
+        await writeAll(handle, key ? sealArtifact(key, id, artifact.content) : artifact.content);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await rename(temp, file);
     } catch (error) {
-      await rm(file, { force: true });
+      await rm(temp, { force: true });
       throw error;
-    } finally {
-      await handle.close();
     }
     return { id };
   }

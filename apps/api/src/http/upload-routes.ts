@@ -12,7 +12,7 @@ import {
   IsolationError,
   runAsTenant,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import type { LargeUploadDeps } from "../content/large-uploads.js";
 import {
@@ -20,10 +20,13 @@ import {
   cancelLargeUpload,
   completeLargeUpload,
   startLargeUpload,
+  sweepLargeUploads,
   UploadOffsetError,
 } from "../content/large-uploads.js";
 import type { AppEnv } from "../env.js";
 import { mountDesktopDownloadRoutes } from "./desktop-downloads.js";
+import { startHourlySweep } from "./hourly-sweep.js";
+import { requestBodyLimit } from "./request-body-limit.js";
 import { crossSiteCookieRequest } from "./rpc-route.js";
 
 type SessionActor = (request: Request, spaceId?: string | null) => Promise<Actor | null>;
@@ -63,6 +66,14 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
     minFreeBytes: deps.env.uploadMinFreeBytes ?? 0,
   };
 
+  // The timer does not hold the process open, and a sweep cut short only leaves files for the next.
+  if (uploads.maxBytes > 0) {
+    startHourlySweep(
+      () => sweepLargeUploads(uploads),
+      (error) => getLogger().error("large upload sweep failed", error),
+    );
+  }
+
   const asMember =
     (work: (c: Context, actor: Actor) => Promise<Response>) => async (c: Context) => {
       if (c.req.method !== "GET" && crossSiteCookieRequest(c.req.raw, deps.env))
@@ -82,6 +93,8 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
       }
     };
 
+  // Starting an upload sends a few hundred bytes of details; the pieces go to another route.
+  app.use("/api/uploads", requestBodyLimit(64 * 1024));
   app.post(
     "/api/uploads",
     asMember(async (c, actor) => {

@@ -74,18 +74,20 @@ export async function uploadLargeFile(input: {
     return { response, reply: await parse(response) };
   };
 
-  const started = await call({
-    url: "/api/uploads",
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      ...input.target,
-      name: input.name,
-      mimeType: input.mimeType,
-      size: blob.size,
-      clientNonce: input.clientNonce,
-    }),
-  });
+  const start = () =>
+    call({
+      url: "/api/uploads",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...input.target,
+        name: input.name,
+        mimeType: input.mimeType,
+        size: blob.size,
+        clientNonce: input.clientNonce,
+      }),
+    });
+  const started = await start();
   if (!started.response.ok) throw failure(started.response.status, started.reply);
   if (started.reply.artifactId) return started.reply.artifactId;
   const { uploadId, chunkSize } = started.reply;
@@ -119,6 +121,12 @@ export async function uploadLargeFile(input: {
       method: "POST",
       timeoutMs: FINISH_TIMEOUT_MS,
     });
+    // An earlier attempt whose answer was lost may have finished the upload: starting again
+    // then names the stored file.
+    if (finished.response.status === 404) {
+      const stored = (await start()).reply.artifactId;
+      if (stored) return stored;
+    }
     if (!finished.response.ok || !finished.reply.artifactId)
       throw failure(finished.response.status, finished.reply);
     return finished.reply.artifactId;

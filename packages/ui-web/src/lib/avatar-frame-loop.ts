@@ -1,5 +1,5 @@
 /** One display callback drives every canvas avatar on the page, each at its own rate. */
-type Painter = { interval: number; due: number; paint: () => void };
+type Painter = { interval: number; due?: number; paint: () => void };
 
 const painters = new Set<Painter>();
 let request = 0;
@@ -17,6 +17,11 @@ export function avatarFrameInterval(size: number, busy: boolean): number {
 function tick(now: number) {
   request = requestAnimationFrame(tick);
   for (const painter of painters) {
+    // Whoever starts watching has just painted, so the first frame only sets the clock.
+    if (painter.due === undefined) {
+      painter.due = now + painter.interval;
+      continue;
+    }
     if (now < painter.due - SLACK_MS) continue;
     // Stepping from the last due time keeps the average rate, without catching up after a pause.
     painter.due = Math.max(painter.due + painter.interval, now);
@@ -26,7 +31,7 @@ function tick(now: number) {
 
 /** Calls `paint` every `interval` milliseconds until the returned function runs. */
 export function watchAvatarFrames(interval: number, paint: () => void): () => void {
-  const painter: Painter = { interval, due: 0, paint };
+  const painter: Painter = { interval, paint };
   painters.add(painter);
   if (painters.size === 1) request = requestAnimationFrame(tick);
   return () => {

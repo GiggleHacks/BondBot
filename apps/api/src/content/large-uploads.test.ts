@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { LocalArtifactStore } from "@rakazo/adapters";
@@ -11,6 +11,7 @@ import {
   appendLargeUpload,
   completeLargeUpload,
   startLargeUpload,
+  sweepLargeUploads,
   UploadOffsetError,
 } from "./large-uploads.js";
 
@@ -142,6 +143,39 @@ describe("large uploads", () => {
 
     expect(await startLargeUpload(deps, actor, file(10))).toEqual({ artifactId });
     expect(rows).toHaveLength(1);
+  });
+
+  it("answers a finish repeated while the first is still storing the file", async () => {
+    const { deps, rows } = await setup();
+    const { uploadId } = await started(deps, 10);
+    await appendLargeUpload(deps, actor, uploadId, 0, once(randomBytes(10)));
+
+    const [first, again] = await Promise.all([
+      completeLargeUpload(deps, actor, uploadId),
+      completeLargeUpload(deps, actor, uploadId),
+    ]);
+    expect(again).toEqual(first);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("keeps a piece that lands while the same upload is started again", async () => {
+    const { deps } = await setup();
+    const { uploadId } = await started(deps, 100);
+    const restart = startLargeUpload(deps, actor, file(100));
+    await appendLargeUpload(deps, actor, uploadId, 0, once(randomBytes(40)));
+    await restart;
+
+    expect(await startLargeUpload(deps, actor, file(100))).toMatchObject({ offset: 40 });
+  });
+
+  it("drops an upload nobody came back to for a day", async () => {
+    const { deps, dataDir } = await setup();
+    const { uploadId } = await started(deps, 100);
+    const dayAgo = new Date(Date.now() - 25 * 60 * 60_000);
+    await utimes(path.join(dataDir, "uploads", `${uploadId}.part`), dayAgo, dayAgo);
+
+    await sweepLargeUploads(deps);
+    expect(await readdir(path.join(dataDir, "uploads"))).toEqual([]);
   });
 
   it("counts both copies, and other unfinished uploads, against the free space", async () => {

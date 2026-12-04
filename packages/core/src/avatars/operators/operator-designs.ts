@@ -70,9 +70,32 @@ const SHOULDERS = sym([
   [3, 66],
 ]);
 
-const cloth = (pen: Pen) => (x: number, y: number) => {
+const clothAt = (pen: Pen, x: number, y: number) => {
   const grain = pen.flat ? 0 : (hash(x >> 1, y >> 1) - 0.5) * 0.12;
   return pen.tone(CLOTH, 0.78 - (x - 8) / 90 - (y - 6) / 110 + grain, x, y);
+};
+// The cloth is the same in every frame, so each pixel's shade is worked out once per style.
+const CLOTH_SIDE = 80;
+const CLOTH_MARGIN = 8;
+const clothShades = [
+  new Uint32Array(CLOTH_SIDE * CLOTH_SIDE),
+  new Uint32Array(CLOTH_SIDE * CLOTH_SIDE),
+] as const;
+const cloth = (pen: Pen) => {
+  const shades = clothShades[pen.flat ? 1 : 0];
+  return (x: number, y: number) => {
+    const column = x + CLOTH_MARGIN;
+    const row = y + CLOTH_MARGIN;
+    if (column < 0 || row < 0 || column >= CLOTH_SIDE || row >= CLOTH_SIDE) {
+      return clothAt(pen, x, y);
+    }
+    const i = row * CLOTH_SIDE + column;
+    const known = shades[i];
+    if (known) return known;
+    const shade = clothAt(pen, x, y);
+    shades[i] = shade;
+    return shade;
+  };
 };
 
 function hoodie(pen: Pen, s: OperatorMoment, strings = true) {
