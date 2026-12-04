@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.19.2 / 1.21.2 (2026-12-04)  Windows update download progress window
+
+- Windows desktop app: clicking **Update Now** on the launch update prompt now immediately opens a modal download progress window showing live percentage, MB downloaded / total MB, status (`Downloading update…` -> `Starting installer…`), and a `Cancel` button.
+- Desktop in-app updater (`DesktopUpdates.tsx`): added a visual progress bar to both the floating update toast and **Settings → Updates** while downloading.
+
 ## v0.19.1 / 1.21.1 (2026-12-04)  Visible tinted window dividers
 
 - Raised `--sidebar-border` contrast and added subtle theme-matched accent color across all dark themes (cool blue `#4D9BFF52` on Dark, cyan `#00F0FF4D` on Corrupted, violet `#B8B2FF4D` on Void, teal `#3FE0D04D` on Abyss, magenta `#FF3EA54D` on Neon) for both the bots sidebar divider and the right-hand side panel divider (`ResizableSidePanel` resize handle also highlights with `sidebar-border`).

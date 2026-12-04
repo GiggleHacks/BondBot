@@ -121,14 +121,17 @@ interface InstallerDownloadOptions {
   expectedSha256: string | null;
   tempDir: string;
   fetchWithSession: (input: string, init?: RequestInit) => Promise<Response>;
-  onProgress?: (percent: number) => void;
+  onProgress?: (percent: number, receivedBytes: number, totalBytes: number) => void;
   signal?: AbortSignal;
 }
 
 /** The launch prompt and the background updater ask for the same file; one download serves both. */
 const downloads = new Map<
   string,
-  { file: Promise<string>; watchers: Set<(percent: number) => void> }
+  {
+    file: Promise<string>;
+    watchers: Set<(percent: number, receivedBytes: number, totalBytes: number) => void>;
+  }
 >();
 
 export function downloadServerWindowsInstaller(options: InstallerDownloadOptions): Promise<string> {
@@ -140,8 +143,8 @@ export function downloadServerWindowsInstaller(options: InstallerDownloadOptions
     return running.file;
   }
   const watchers = new Set(options.onProgress ? [options.onProgress] : []);
-  const file = fetchInstaller(options, finalPath, (percent) => {
-    for (const watcher of watchers) watcher(percent);
+  const file = fetchInstaller(options, finalPath, (percent, receivedBytes, totalBytes) => {
+    for (const watcher of watchers) watcher(percent, receivedBytes, totalBytes);
   }).finally(() => downloads.delete(key));
   downloads.set(key, { file, watchers });
   return file;
@@ -150,12 +153,12 @@ export function downloadServerWindowsInstaller(options: InstallerDownloadOptions
 async function fetchInstaller(
   options: InstallerDownloadOptions,
   finalPath: string,
-  onProgress: (percent: number) => void,
+  onProgress: (percent: number, receivedBytes: number, totalBytes: number) => void,
 ): Promise<string> {
   const expected = options.expectedSha256?.toLowerCase() ?? null;
   // A verified download from an earlier launch is the same file; do not fetch it again.
   if (expected && (await sha256OfFile(finalPath)) === expected) {
-    onProgress(100);
+    onProgress(100, 0, 0);
     return finalPath;
   }
   const url = `${options.origin.replace(/\/+$/, "")}/api/desktop/windows`;
@@ -180,6 +183,7 @@ async function fetchInstaller(
   const reader = response.body.getReader();
   let receivedBytes = 0;
   let lastPercent = -1;
+  let lastReportedBytes = 0;
 
   try {
     while (true) {
@@ -195,14 +199,19 @@ async function fetchInstaller(
           const percent = Math.min(100, Math.round((receivedBytes / totalBytes) * 100));
           if (percent !== lastPercent) {
             lastPercent = percent;
-            onProgress(percent);
+            onProgress(percent, receivedBytes, totalBytes);
           }
+        } else if (receivedBytes - lastReportedBytes >= 262_144) {
+          lastReportedBytes = receivedBytes;
+          onProgress(-1, receivedBytes, 0);
         }
       }
     }
     await new Promise<void>((resolve, reject) => {
       writer.end((error?: Error | null) => (error ? reject(error) : resolve()));
     });
+
+    if (lastPercent !== 100) onProgress(100, receivedBytes, totalBytes);
 
     if (expected && hash.digest("hex") !== expected) {
       throw new Error(

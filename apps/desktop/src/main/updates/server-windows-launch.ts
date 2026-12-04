@@ -15,6 +15,7 @@ import {
   removeStaleWindowsInstallers,
   ServerUpdateAuthError,
 } from "./server-windows-update.js";
+import { openWindowsUpdateProgressWindow } from "./windows-update-progress-window.js";
 
 /** The server whose builds update this app: the one on screen, else the saved one. */
 function configuredRemoteOrigin(): string | null {
@@ -116,22 +117,42 @@ export async function promptServerWindowsUpdateOnLaunch(targetUrl: string) {
     if (response !== 0) return;
 
     const win = dialogParent();
+    const controller = new AbortController();
+    const progressWin = openWindowsUpdateProgressWindow({
+      parent: win,
+      currentVersion: app.getVersion(),
+      nextVersion: manifest.version,
+      onCancel: () => controller.abort(),
+    });
+    if (win && !win.isDestroyed()) win.setProgressBar(2);
     try {
       const installerPath = await downloadServerWindowsInstaller({
         origin,
         version: manifest.version,
         expectedSha256: manifest.sha256,
         tempDir: app.getPath("temp"),
+        signal: controller.signal,
         fetchWithSession: (input, init) => fetchWithSession(origin, input, init),
-        onProgress: (percent) => {
-          if (win && !win.isDestroyed()) win.setProgressBar(percent / 100);
+        onProgress: (percent, receivedBytes, totalBytes) => {
+          if (win && !win.isDestroyed()) {
+            win.setProgressBar(percent >= 0 ? percent / 100 : 2);
+          }
+          progressWin.update({
+            percent: percent >= 0 ? percent : null,
+            receivedBytes,
+            totalBytes,
+            status: percent >= 100 ? t("Starting installer…") : t("Downloading update…"),
+          });
         },
       });
+      progressWin.close();
       if (win && !win.isDestroyed()) win.setProgressBar(-1);
       launchWindowsInstaller(installerPath);
       app.quit();
     } catch (error) {
+      progressWin.close();
       if (win && !win.isDestroyed()) win.setProgressBar(-1);
+      if (controller.signal.aborted) return;
       await showBox({
         type: "warning",
         title: t("Update Failed"),
