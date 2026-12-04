@@ -20,6 +20,7 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewDropTarget, useRosterDraggedBotId } from "./MultiviewDropTarget";
 import { MultiviewTile } from "./MultiviewTile";
@@ -198,6 +199,7 @@ export function MultiviewWorkspace({
           >
             <Menu size={17} strokeWidth={1.8} />
           </Button>
+          <ShowSidebarButton />
           <span className="inline-flex items-center gap-1.5 text-body font-semibold text-foreground">
             <LayoutGrid size={16} strokeWidth={1.9} aria-hidden="true" />
             <span>{t`Multiview`}</span>
