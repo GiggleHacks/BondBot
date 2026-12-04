@@ -48,7 +48,18 @@
     ping.classList.add(level);
     ping.textContent = ms === null ? "offline" : ms + "ms";
   }
+  function enabled() {
+    try {
+      return localStorage.getItem("bondbot.feature.hostStats") === "on";
+    } catch {
+      return false;
+    }
+  }
   function place() {
+    if (!enabled()) {
+      el.remove();
+      return;
+    }
     var footer = document.querySelector('[data-testid="sidebar-footer"]');
     if (!footer || footer.className.indexOf("flex-col") !== -1) {
       el.remove();
@@ -57,6 +68,10 @@
     if (el.nextElementSibling !== footer) footer.before(el);
   }
   function tick() {
+    if (!enabled()) {
+      el.remove();
+      return;
+    }
     // Nobody sees a hidden tab's meters, so it does not ask the server.
     if (document.visibilityState === "hidden") return;
     place();
@@ -97,6 +112,10 @@
     setInterval(tick, 3000);
     // A tab coming back updates at once instead of waiting for the next tick.
     document.addEventListener("visibilitychange", tick);
+    window.addEventListener("bondbot:host-stats-change", tick);
+    window.addEventListener("storage", (e) => {
+      if (!e || e.key === "bondbot.feature.hostStats") tick();
+    });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

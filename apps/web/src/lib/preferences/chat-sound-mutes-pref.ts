@@ -1,12 +1,28 @@
 import { createStoredPreference } from "./stored-preference";
 
-/** The kinds of chat sound a person can silence on this device, under the account's own switch. */
-export const CHAT_SOUND_KINDS = ["sent", "thinking", "tools", "alerts"] as const;
+/** Each individual chat sound a person can enable or mute on this device. */
+export const CHAT_SOUND_KINDS = [
+  "sent",
+  "thinking",
+  "typing",
+  "tools",
+  "attention",
+  "error",
+] as const;
 export type ChatSoundKind = (typeof CHAT_SOUND_KINDS)[number];
 
 export const mutedChatSoundsPreference = createStoredPreference<readonly ChatSoundKind[]>({
   key: "bondbot.mutedChatSounds",
-  parse: (raw) => CHAT_SOUND_KINDS.filter((kind) => raw?.split(",").includes(kind)),
+  parse: (raw) => {
+    if (!raw) return [];
+    const tokens = new Set(raw.split(","));
+    // Preserve older saved "alerts" mutes by mapping them to both attention and error.
+    if (tokens.has("alerts")) {
+      tokens.add("attention");
+      tokens.add("error");
+    }
+    return CHAT_SOUND_KINDS.filter((kind) => tokens.has(kind));
+  },
   serialize: (muted) => (muted.length ? muted.join(",") : null),
 });
 

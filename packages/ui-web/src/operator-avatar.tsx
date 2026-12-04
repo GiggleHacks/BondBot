@@ -56,8 +56,9 @@ export const OperatorAvatar = memo(function OperatorAvatar({
   className?: string;
 }) {
   const art = useSyncExternalStore(subscribe, snapshot, snapshot);
-  const moving = motion && size >= 24;
-  const { ref, visible } = useAvatarMotionVisibility<HTMLCanvasElement>(moving);
+  const canMove = motion && size >= 24;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLCanvasElement>(canMove);
+  const moving = canMove && !reducedMotion;
   const pose = pixelAvatarPose(activity);
   const phaseMs = avatarPhaseMs(avatarIdentitySeed(identity || color));
   // What is on screen carries over when the pose changes, so the figure eases into the new one.

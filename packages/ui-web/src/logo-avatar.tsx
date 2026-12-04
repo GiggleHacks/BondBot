@@ -50,8 +50,13 @@ export const LogoAvatar = memo(function LogoAvatar({
     [identity, parsed],
   );
   const canMove = motion && size >= 24;
-  const { ref, visible } = useAvatarMotionVisibility(canMove);
-  const { layers, finish } = useLogoAvatarLayers(ref, activity, canMove && visible, canMove);
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(canMove);
+  const { layers, finish } = useLogoAvatarLayers(
+    ref,
+    activity,
+    canMove && visible && !reducedMotion,
+    canMove,
+  );
   const eyeInk = logoAvatarEyeInk(traits.color, tokens);
   return (
     <svg

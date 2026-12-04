@@ -16,6 +16,7 @@ import {
   Plug,
   Settings,
   ShieldCheck,
+  Sparkles,
   Wallet,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -44,6 +45,12 @@ export function useSettingsNavItems(available: {
     // Ordered by how many people need each page: the essentials, then optional features, then
     // the account's usage and admin pages.
     { id: "general", label: t`General`, icon: Settings },
+    {
+      id: "bondbot",
+      label: "BondBot",
+      icon: Sparkles,
+      description: "Optional BondBot features, themes, effects and sound previews.",
+    },
     { id: "models", label: t`Models`, icon: Cpu, description: t`Which LLMs your bots use.` },
     {
       id: "voice",

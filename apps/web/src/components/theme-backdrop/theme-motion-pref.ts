@@ -1,13 +1,13 @@
 // Local addition (BondBot): whether an animated theme's animation moves behind the chat.
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 
-/** "system" follows the device's reduce-motion setting; On and Off are the person's own choice. */
+/** "off" is the default for fresh users; "on" plays even with OS reduced motion; "system" follows OS. */
 export type ThemeMotion = "system" | "on" | "off";
 
 export const themeMotionPreference = createStoredPreference<ThemeMotion>({
   key: "bondbot.themeMotion",
-  parse: (raw) => (raw === "on" || raw === "off" ? raw : "system"),
-  serialize: (choice) => (choice === "system" ? null : choice),
+  parse: (raw) => (raw === "on" || raw === "system" ? raw : "off"),
+  serialize: (choice) => choice,
 });
 
 export function systemReducesMotion(): boolean {

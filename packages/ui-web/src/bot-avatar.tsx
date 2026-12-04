@@ -300,7 +300,7 @@ function MascotAvatar({
   isWorking: boolean;
   className?: string;
 }) {
-  const { ref, visible } = useAvatarMotionVisibility(true);
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(true);
   const morphMs = 4800 + (seed % 24) * 100;
   // The CSS loops take their timing from the shape family alone; this offset keeps two
   // different bots of one family from moving in unison while copies of one bot still match.
@@ -311,13 +311,13 @@ function MascotAvatar({
     // Every copy of a bot's avatar moves together, however long each has been on screen.
     syncAvatarAnimations(svg, phaseMs);
     // jsdom has no SMIL clock, so these are optional.
-    if (!visible) {
+    if (!visible || reducedMotion) {
       svg.pauseAnimations?.();
       return;
     }
     svg.unpauseAnimations?.();
     svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
-  }, [ref, visible, isWorking, morphMs, phaseMs]);
+  }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
   const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
   const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);
 
@@ -358,7 +358,7 @@ function MascotAvatar({
           }
         >
           {/* Only a working body morphs, on the svg clock the effect above sets. */}
-          {morph && mode === "working" && isWorking ? (
+          {morph && !reducedMotion && mode === "working" && isWorking ? (
             <animate
               attributeName="d"
               values={`${body};${morph};${body}`}

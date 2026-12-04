@@ -9,7 +9,7 @@ import type {
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { canonicalPiProviderId, usableModelId } from "@rakazo/contracts";
+import { canonicalPiProviderId, DEFAULT_THINKING_LEVEL, usableModelId } from "@rakazo/contracts";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
@@ -57,9 +57,8 @@ export function thinkingLevelFor(
   preferred?: ModelThinkingLevel | null,
 ): ModelThinkingLevel {
   if (!model.reasoning) return "off";
-  // Local change (David, 2026-11-20): every model that can think always runs at high effort.
-  void preferred;
-  return clampThinkingLevel(model, "high");
+  if (preferred) return clampThinkingLevel(model, preferred);
+  return clampThinkingLevel(model, DEFAULT_THINKING_LEVEL);
 }
 
 function configuredOpenRouterModel(

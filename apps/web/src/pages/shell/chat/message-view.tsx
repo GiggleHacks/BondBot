@@ -500,6 +500,7 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 provider={block.provider}
                 modelId={block.modelId}
+                thinkingLevel={block.thinkingLevel}
                 createdAt={message.createdAt}
               />
             );

@@ -48,11 +48,11 @@ export function applyChatPalette(): void {
 
 chatPalettePreference.subscribe(applyChatPalette);
 
-/** On by default: replies run out in a quick burst of typing instead of appearing at once. */
+/** Off by default for fresh users: replies run out in a quick burst of typing when enabled. */
 export const typingEffectPreference = createStoredPreference<boolean>({
   key: "bondbot.typingEffect",
-  parse: (raw) => raw !== "off",
-  serialize: (enabled) => (enabled ? null : "off"),
+  parse: (raw) => raw === "on",
+  serialize: (enabled) => (enabled ? "on" : "off"),
 });
 
 /** Each typeface ships with the app and downloads only once someone picks it. */

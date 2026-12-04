@@ -18,7 +18,7 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Check, Code2, Copy, Download, FileText, Play, Share2, X } from "lucide-react";
+import { Check, Code2, Copy, Download, FileText, Share2, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -376,100 +376,6 @@ function FilePreview({
           </article>
         ) : null}
       </div>
-    </>
-  );
-}
-
-function AudioArtifactPreview({
-  target,
-  artifactId,
-  name,
-  mimeType,
-  onDownload,
-}: ArtifactFileCardProps & { onDownload: () => Promise<void> }) {
-  const { t } = useLingui();
-  const [state, setState] = useState<
-    { status: "idle" | "loading" } | { status: "ready"; src: string } | { status: "error" }
-  >({ status: "idle" });
-  const lifetime = useRef<{ cancelled: boolean; started: boolean; url?: string }>(null);
-  const audio = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const current = { cancelled: false, started: false, url: undefined as string | undefined };
-    lifetime.current = current;
-    return () => {
-      current.cancelled = true;
-      if (current.url) URL.revokeObjectURL(current.url);
-    };
-  }, []);
-  useEffect(() => {
-    if (state.status !== "ready") return;
-    const player = audio.current;
-    void player?.play().catch(() => {});
-    return () => player?.pause();
-  }, [state]);
-
-  async function startPlayback() {
-    const current = lifetime.current;
-    if (!current || current.cancelled || current.started) return;
-    current.started = true;
-    setState({ status: "loading" });
-    try {
-      const bytes = await fetchArtifactBytes(target, artifactId);
-      if (current.cancelled) return;
-      if (!isAttachmentAudioMimeType(mimeType)) throw new Error("Unsupported audio type");
-      current.url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
-      setState({ status: "ready", src: current.url });
-    } catch {
-      if (!current.cancelled) {
-        current.started = false;
-        setState({ status: "error" });
-      }
-    }
-  }
-
-  return (
-    <>
-      <div className="flex items-center gap-3">
-        {state.status !== "ready" ? (
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={t`Play ${name}`}
-            aria-busy={state.status === "loading"}
-            disabled={state.status === "loading"}
-            onClick={() => void startPlayback()}
-          >
-            <Play />
-          </Button>
-        ) : null}
-        <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label={t`Download ${name}`}
-          onClick={() => void onDownload()}
-          className="text-muted-foreground"
-        >
-          <Download strokeWidth={1.8} className="size-[19px]" />
-        </Button>
-      </div>
-      {state.status === "loading" ? (
-        <span className="text-body text-muted-foreground">
-          <Spinner aria-label={t`Loading preview…`} />
-        </span>
-      ) : state.status === "error" ? (
-        <DownloadError message={t`Could not load this file.`} />
-      ) : state.status === "ready" ? (
-        // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
-        <audio
-          ref={audio}
-          src={state.src}
-          controls
-          preload="metadata"
-          aria-label={name}
-          className="mt-3 w-full"
-        />
-      ) : null}
     </>
   );
 }

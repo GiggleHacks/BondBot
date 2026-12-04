@@ -36,6 +36,7 @@ import {
   rosterWorkStatusLabel,
 } from "../../../lib/chat/roster-status";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
@@ -683,12 +684,14 @@ export function SidebarRoster({
           </Collapsible>
         );
       })}
-      <StopAllButton
-        mini={mini}
-        bots={sidebarGroups.flatMap((group) =>
-          group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat] : [])),
-        )}
-      />
+      {bondbotFeatures.stopAllButton.use() ? (
+        <StopAllButton
+          mini={mini}
+          bots={sidebarGroups.flatMap((group) =>
+            group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat] : [])),
+          )}
+        />
+      ) : null}
     </>
   );
 }

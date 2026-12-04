@@ -1,4 +1,5 @@
 // Local addition (David, 2026-11-21): a note in the chat where a bot's model was switched.
+import type { ThinkingLevel } from "@rakazo/contracts";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "./router.js";
@@ -7,6 +8,7 @@ type ExistingBot = {
   id: string;
   modelProvider: string | null;
   modelId: string | null;
+  thinkingLevel?: string | null;
   thread: { id: string } | null;
 };
 
@@ -19,7 +21,11 @@ export async function recordModelSwitch(
   deps: Pick<RouterDeps, "prisma" | "events">,
   spaceId: string,
   existing: ExistingBot,
-  input: { modelProvider?: string | null; modelId?: string | null },
+  input: {
+    modelProvider?: string | null;
+    modelId?: string | null;
+    thinkingLevel?: ThinkingLevel | null;
+  },
 ): Promise<void> {
   try {
     const provider = input.modelProvider ?? null;
@@ -32,11 +38,16 @@ export async function recordModelSwitch(
       select: { id: true },
     });
     if (!earlier) return;
+    const thinkingLevel =
+      input.thinkingLevel !== undefined
+        ? input.thinkingLevel
+        : ((existing.thinkingLevel as ThinkingLevel | null | undefined) ?? null);
     const blocks = [
       {
         kind: "model_switch" as const,
         provider,
         modelId,
+        ...(thinkingLevel ? { thinkingLevel } : {}),
         previousProvider: existing.modelProvider,
         previousModelId: existing.modelId,
       },

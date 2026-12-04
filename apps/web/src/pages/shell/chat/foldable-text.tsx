@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 
 // Past either of these, eight lines always hide something, however wide the bubble is.
 const FOLD_PAST_LINES = 12;
@@ -9,8 +10,9 @@ const FOLD_PAST_CHARS = 1600;
 /** A long sent message shows its first lines until asked for the rest. */
 export function FoldableText({ text, children }: { text: string; children: ReactNode }) {
   const { t } = useLingui();
+  const enabled = bondbotFeatures.foldLongMessages.use();
   const [open, setOpen] = useState(false);
-  if (text.length <= FOLD_PAST_CHARS && text.split("\n").length <= FOLD_PAST_LINES) {
+  if (!enabled || (text.length <= FOLD_PAST_CHARS && text.split("\n").length <= FOLD_PAST_LINES)) {
     return children;
   }
   return (

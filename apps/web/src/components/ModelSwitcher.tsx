@@ -2,8 +2,10 @@
 // dropdown. The pixel animation plays only after the server has saved the switch.
 
 import { useNow, useTimeout } from "@rakazo/chat-ui/hooks";
+import type { ThinkingLevel } from "@rakazo/contracts";
 import type { ConnectedModelChoice } from "@rakazo/core";
 import { connectedModelChoices, modelOptionKey } from "@rakazo/core";
+import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Button, Popover, PopoverContent, PopoverTrigger, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Star } from "lucide-react";
@@ -116,7 +118,13 @@ export function ModelSwitcherView({
   starred,
   onSwitch,
 }: {
-  bot: { id: string; name: string; modelProvider: string | null; modelId: string | null };
+  bot: {
+    id: string;
+    name: string;
+    modelProvider: string | null;
+    modelId: string | null;
+    thinkingLevel?: ThinkingLevel | null;
+  };
   choices: readonly ConnectedModelChoice[];
   /** Models by use, most used first. */
   mostUsed: readonly { provider: string; modelId: string }[];
@@ -219,8 +227,12 @@ export function ModelSwitcherView({
             className="size-[18px]"
           />
           <span className="min-w-0 flex-1 truncate">{shortModelLabel(choice.modelId)}</span>
-          {/* off-scale: secondary hint in a compact menu row. */}
-          <span className="text-[11px] font-normal text-muted-foreground">High</span>
+          {current && bot.thinkingLevel ? (
+            // off-scale: secondary hint in a compact menu row.
+            <span className="text-[11px] font-normal text-muted-foreground">
+              {thinkingLevelLabel(bot.thinkingLevel)}
+            </span>
+          ) : null}
           <span className="grid w-4 place-items-center">
             {state === "pending" ? (
               <PixelDots />
@@ -298,7 +310,13 @@ export function ModelSwitcher({
   bot,
   onSwitch,
 }: {
-  bot: { id: string; name: string; modelProvider: string | null; modelId: string | null };
+  bot: {
+    id: string;
+    name: string;
+    modelProvider: string | null;
+    modelId: string | null;
+    thinkingLevel?: ThinkingLevel | null;
+  };
   onSwitch: (choice: { provider: string; modelId: string }) => Promise<SwitchResult>;
 }) {
   const queries = useSpaceQueries();

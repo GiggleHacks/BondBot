@@ -14,7 +14,6 @@ import {
   PIN_LENGTH,
   sameTimeZone,
 } from "@rakazo/core";
-import { namedTheme } from "@rakazo/ui-tokens";
 import {
   Button,
   Field,
@@ -38,16 +37,10 @@ import {
   computersAreUnavailable,
 } from "../../components/computers/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
-import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
-import {
-  systemReducesMotion,
-  themeMotionMoves,
-  themeMotionPreference,
-} from "../../components/theme-backdrop/theme-motion-pref";
 import { authClient } from "../../lib/auth/auth";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { usePasskeysSupported } from "../../lib/auth/passkeys";
@@ -58,7 +51,6 @@ import { keepTimezone } from "../../lib/locale/kept-timezone";
 import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
-import { desktopBridge } from "../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import {
@@ -66,37 +58,15 @@ import {
   deviceChatPreferences,
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
-import type { ChatSoundKind } from "../../lib/preferences/chat-sound-mutes-pref";
-import {
-  CHAT_SOUND_KINDS,
-  mutedChatSoundsPreference,
-  setChatSoundMuted,
-} from "../../lib/preferences/chat-sound-mutes-pref";
-import type { ChatPalette } from "../../lib/preferences/chat-style-prefs";
-import {
-  appFontPreference,
-  chatPalettePreference,
-  textSizePreference,
-  typingEffectPreference,
-} from "../../lib/preferences/chat-style-prefs";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
 import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
-import { reasoningPreference } from "../../lib/reasoning-preference";
 import { BotStyleGallery } from "../shell/bots/bot-style-picker";
 import { AppIconPicker } from "./AppIconPicker";
-import { AppUpdateSetting } from "./AppUpdateSetting";
-import {
-  AppearancePicker,
-  AppFontPicker,
-  ChatPalettePicker,
-  TextSizePicker,
-} from "./appearance-pickers";
-import { ChatStylePreview } from "./ChatStylePreview";
-import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
+import { AppearancePicker } from "./appearance-pickers";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -171,27 +141,14 @@ export function GeneralSettingsPanels({
     getUiAppearancePreference(),
   );
   const sidebarDensity = botsSidebarDensityPreference.use();
-  const chatPalette = chatPalettePreference.use();
-  const typingEffect = typingEffectPreference.use();
-  const textSize = textSizePreference.use();
-  const appFont = appFontPreference.use();
-  const screenBackdrop = screenBackdropPreference.use();
-  const themeMotion = themeMotionPreference.use();
-  const themeMotionId = useId();
-  // A colour hovered or focused in the picker, shown in the sample only until it is left or chosen.
-  const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
   const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const streamRepliesId = useId();
-  const screenBackdropId = useId();
   const showToolActivity = toolActivityPreference.use();
   const showToolActivityId = useId();
-  const showReasoning = reasoningPreference.use();
-  const showReasoningId = useId();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
-  const notificationSoundsId = useId();
   const composerModelId = useId();
   const loadRemoteImages = remoteImagesPreference.use();
   const loadRemoteImagesId = useId();
@@ -275,7 +232,6 @@ export function GeneralSettingsPanels({
 
   return (
     <div className="space-y-8">
-      <AppUpdateSetting />
       <SettingsGroup title={<Trans>Account</Trans>} data-testid="account-card">
         <SettingsRow
           label="Photo"
@@ -371,61 +327,6 @@ export function GeneralSettingsPanels({
                 setAppearance(next);
                 setUiAppearance(next);
               }}
-            />
-          }
-        />
-        {namedTheme(appearance)?.backdrop ? (
-          <SettingsRow
-            label={
-              <Label htmlFor={themeMotionId} className="text-body font-normal text-foreground">
-                Theme animation
-              </Label>
-            }
-            control={
-              <Switch
-                id={themeMotionId}
-                data-testid="theme-motion-toggle"
-                checked={themeMotionMoves(themeMotion, systemReducesMotion())}
-                onCheckedChange={(checked) => themeMotionPreference.set(checked ? "on" : "off")}
-              />
-            }
-          />
-        ) : null}
-        <SettingsRow
-          label={<Trans>Font</Trans>}
-          control={
-            <AppFontPicker value={appFont} onChange={(next) => appFontPreference.set(next)} />
-          }
-        />
-        <SettingsRow
-          label={<Trans>Text size</Trans>}
-          control={
-            <TextSizePicker value={textSize} onChange={(next) => textSizePreference.set(next)} />
-          }
-        />
-        <SettingsRow
-          label={<Trans>Chat colors</Trans>}
-          control={
-            <ChatPalettePicker
-              value={chatPalette}
-              onChange={(next) => chatPalettePreference.set(next)}
-              onPreview={setPreviewPalette}
-            />
-          }
-        />
-        <ChatStylePreview palette={previewPalette ?? chatPalette} />
-        <SettingsRow
-          label={
-            <Label htmlFor={screenBackdropId} className="text-body font-normal text-foreground">
-              <Trans>Screen backdrop</Trans>
-            </Label>
-          }
-          control={
-            <Switch
-              id={screenBackdropId}
-              data-testid="screen-backdrop-toggle"
-              checked={screenBackdrop}
-              onCheckedChange={(checked) => screenBackdropPreference.set(checked)}
             />
           }
         />
@@ -603,36 +504,6 @@ export function GeneralSettingsPanels({
         />
         <SettingsRow
           label={
-            <Label htmlFor={showReasoningId} className="text-body font-normal text-foreground">
-              Show reasoning
-            </Label>
-          }
-          control={
-            <Switch
-              id={showReasoningId}
-              data-testid="reasoning-toggle"
-              checked={showReasoning}
-              onCheckedChange={(checked) => reasoningPreference.set(checked)}
-            />
-          }
-        />
-        <SettingsRow
-          label={
-            <Label htmlFor="typing-effect-toggle" className="text-body font-normal text-foreground">
-              <Trans>Typing effect</Trans>
-            </Label>
-          }
-          control={
-            <Switch
-              id="typing-effect-toggle"
-              data-testid="typing-effect-toggle"
-              checked={typingEffect}
-              onCheckedChange={(checked) => typingEffectPreference.set(checked)}
-            />
-          }
-        />
-        <SettingsRow
-          label={
             <Label htmlFor={loadRemoteImagesId} className="text-body font-normal text-foreground">
               <Trans>Load web images automatically</Trans>
             </Label>
@@ -648,37 +519,11 @@ export function GeneralSettingsPanels({
         />
       </SettingsGroup>
 
-      {me?.chatPreferences?.notificationSounds !== undefined ? (
-        <SettingsGroup title={<Trans>Notifications</Trans>}>
-          <SettingsRow
-            label={
-              <Label
-                htmlFor={notificationSoundsId}
-                className="text-body font-normal text-foreground"
-              >
-                <Trans>Play sounds while bots work</Trans>
-              </Label>
-            }
-            control={
-              <Switch
-                id={notificationSoundsId}
-                checked={me.chatPreferences.notificationSounds}
-                disabled={chatSaveDisabled}
-                onCheckedChange={(notificationSounds) => chatSave.run({ notificationSounds })}
-              />
-            }
-          />
-          {me.chatPreferences.notificationSounds ? <ChatSoundKindRows /> : null}
-        </SettingsGroup>
-      ) : null}
-
       {chatSave.error ? (
         <p role="alert" className="text-body-sm text-destructive">{t`Could not save`}</p>
       ) : null}
 
       <TrustedLinkSitesSettings />
-
-      {!desktopBridge() ? <DesktopDownloadSettings /> : null}
 
       {showPassword || canLinkSso || passkeysSupported || unlinkedProviders.length > 0 ? (
         <SettingsGroup title={<Trans>Security</Trans>}>
@@ -943,35 +788,4 @@ function UiLocalePicker({
       onValueChange={onChange}
     />
   );
-}
-
-const CHAT_SOUND_LABELS: Record<ChatSoundKind, string> = {
-  sent: "When you send a message",
-  thinking: "While a bot thinks or writes",
-  tools: "When a bot uses a tool",
-  alerts: "When a bot needs you or fails",
-};
-
-/** Each kind of sound on its own switch, for this device. */
-function ChatSoundKindRows() {
-  const muted = mutedChatSoundsPreference.use();
-  const id = useId();
-  return CHAT_SOUND_KINDS.map((kind) => (
-    <SettingsRow
-      key={kind}
-      label={
-        <Label htmlFor={`${id}-${kind}`} className="text-body font-normal text-muted-foreground">
-          {CHAT_SOUND_LABELS[kind]}
-        </Label>
-      }
-      control={
-        <Switch
-          id={`${id}-${kind}`}
-          data-testid={`chat-sound-${kind}`}
-          checked={!muted.includes(kind)}
-          onCheckedChange={(checked) => setChatSoundMuted(kind, !checked)}
-        />
-      }
-    />
-  ));
 }

@@ -3,6 +3,15 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.19.0 / 1.21.0 (2026-12-04)  BondBot Settings tab, optional features, sound previews & user model control
+
+- Consolidated all pending BondBot updates into one release: the December 4 audit fixes (35 bug fixes and 11 performance improvements), dark-only Appearance themes (Dark, Corrupted, Void, Abyss, Neon) with Spectrum / Spectrum Pastel / Spectrum Neon chat palettes, live VPN tunnel reachability, and optional avatar motion.
+- Dedicated **BondBot** Settings tab (web, Windows desktop, Android app, and native mobile): gathers all BondBot additions, themes, typography, sound settings, app updates, and optional features in one place.
+- Individual persistent toggles for BondBot additions, defaulting to Off for fresh users while preserving already-saved preferences: Header quick model switcher, Multiview workspace, Screen docked above chat, Connection signal bars, Sidebar server stats, Stop all button, Large file uploads (up to 10 GiB), Voice notes recorder, Show reasoning, Typing effect, Fold long sent messages, Screen backdrop, Theme animation, and Animate avatars with reduced motion. Disabled features stop background polling (host stats, connection monitor).
+- Improved Sound settings with direct audition previews: play/stop any sound directly from Settings before enabling it — Message sent, Tool activity, Needs attention, Error, Bot thinking (individual Play buttons for Radar blip, Numbers station, Tritone, and Cluster), and Bot typing (Pin drop) — with granular per-sound enable/disable switches. Background tabs no longer play tick sounds.
+- Removed automatic model/thinking overrides: `thinkingLevelFor()` now respects the user's chosen model and thinking level (clamped only to what the model supports, defaulting to Medium when unset) instead of forcing High; removed the forced `reasoning: true` override on OpenAI-compatible models; removed hardcoded `"High"` badges from `ModelSwitcher` and `ModelSwitchNote`.
+- Audit & cleanup: removed dead `AudioArtifactPreview` component, unified the 5-module VPN manager (`rakazo_vpn_tunnels.py` + `rakazo_vpn_health.py`), and passed all 169 repo convention/security checks and 70 VPN manager tests.
+
 ## v0.18.0 (2026-12-04)  Large files in chat
 
 - Large files in chat: web and desktop can drag in files up to 10 GiB (videos included; .webm, .mkv and .avi are now accepted) and the bot gets them on its computer. They upload in pieces and resume after a dropped connection; an upload that would leave under 500 GiB free is refused up front. Large files show as a download card with no preview. Android keeps the old limit. Needs the whole server updated (API, worker, supervisor, web) and one database migration (artifact size past 2 GiB). Settings: MAX_LARGE_UPLOAD_SIZE_MB, UPLOAD_MIN_FREE_GB. Tested before release with unit tests and one local client-to-server run with a stand-in database.

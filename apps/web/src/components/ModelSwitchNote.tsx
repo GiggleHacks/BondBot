@@ -1,15 +1,19 @@
 // Local addition (David, 2026-11-21): the small centred note in the chat where the bot's model was switched.
 
+import type { ThinkingLevel } from "@rakazo/contracts";
+import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { shortModelLabel } from "../lib/model-label";
 import { ModelBrandIcon, modelBrandColor, modelBrandKey } from "./ModelBrandIcon";
 
 export function ModelSwitchNote({
   provider,
   modelId,
+  thinkingLevel,
   createdAt,
 }: {
   provider: string;
   modelId: string;
+  thinkingLevel?: ThinkingLevel | null;
   createdAt?: string;
 }) {
   const color = modelBrandColor(provider, modelId) ?? "currentColor";
@@ -31,7 +35,9 @@ export function ModelSwitchNote({
           <ModelBrandIcon modelProvider={provider} modelId={modelId} className="size-3" />
         ) : null}
         <span className="truncate">{`Switched to ${shortModelLabel(modelId)}`}</span>
-        <span className="shrink-0 opacity-70">High</span>
+        {thinkingLevel ? (
+          <span className="shrink-0 opacity-70">{thinkingLevelLabel(thinkingLevel)}</span>
+        ) : null}
       </span>
     </div>
   );

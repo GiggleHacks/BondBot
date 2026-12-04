@@ -314,6 +314,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("model_switch"),
     provider: z.string(),
     modelId: z.string(),
+    thinkingLevel: ThinkingLevelSchema.nullable().optional(),
     previousProvider: z.string().nullable().optional(),
     previousModelId: z.string().nullable().optional(),
   }),

@@ -18,15 +18,25 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   delete document.documentElement.dataset.palette;
-  themeMotionPreference.set("system");
+  themeMotionPreference.set("off");
   vi.unstubAllGlobals();
 });
 
 const backdrop = () => container.querySelector('[data-testid="theme-backdrop"]');
 
-it("draws only for an animated theme, and stops when its palette changes", async () => {
-  document.documentElement.dataset.palette = "neon";
+it("stays off by default until enabled, draws only for animated themes, and stops when palette changes", async () => {
+  document.documentElement.dataset.palette = "void";
   act(() => root.render(<ThemeBackdrop />));
+  expect(backdrop()).toBeNull();
+
+  await act(async () => {
+    themeMotionPreference.set("on");
+  });
+  expect(backdrop()).not.toBeNull();
+
+  await act(async () => {
+    document.documentElement.dataset.palette = "neon";
+  });
   expect(backdrop()).toBeNull();
 
   await act(async () => {
@@ -41,6 +51,7 @@ it("draws only for an animated theme, and stops when its palette changes", async
 });
 
 it("stays off while Theme animation is switched off", () => {
+  themeMotionPreference.set("on");
   document.documentElement.dataset.palette = "abyss";
   act(() => root.render(<ThemeBackdrop />));
   expect(backdrop()).not.toBeNull();

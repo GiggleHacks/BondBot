@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import { lazy, Suspense } from "react";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { useChatPreferences } from "../../../lib/preferences/chat-preferences";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
 import type { spaceQueries } from "../../../lib/query/query";
@@ -183,7 +184,10 @@ export function ShellChatArea({
   const { computerBot, openComputer } = computerControls;
   const { computerOpen } = computerState;
   const { activeSnapshot, composerRunning } = view;
-  const multiviewOpen = multiviewOpenPreference.use();
+  const multiviewEnabled = bondbotFeatures.multiview.use();
+  const dockedScreenEnabled = bondbotFeatures.dockedScreen.use();
+  const quickModelSwitcherEnabled = bondbotFeatures.quickModelSwitcher.use();
+  const multiviewOpen = multiviewEnabled && multiviewOpenPreference.use();
   const screenDockOn = screenDockPreference.use();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
@@ -255,26 +259,32 @@ export function ShellChatArea({
                 onCall={openCall}
                 vpn={vpn}
                 screenDocked={screenDockActive}
-                onToggleScreenDock={() => screenDockPreference.set(!screenDockOn)}
+                onToggleScreenDock={
+                  dockedScreenEnabled ? () => screenDockPreference.set(!screenDockOn) : undefined
+                }
                 multiviewOpen={multiviewOpen}
-                onToggleMultiview={toggleMultiview}
-                onSwitchModel={async (choice) => {
-                  if (!active) return undefined;
-                  // Resolves only once the server has saved the switch; a failure throws.
-                  const updated = await rpc.bots.update({
-                    botId: active.id,
-                    modelProvider: choice.provider,
-                    modelId: choice.modelId,
-                  });
-                  setBots((current) =>
-                    current.map((bot) => (bot.id === updated.id ? updated : bot)),
-                  );
-                  void bestEffort("refresh bots after a model switch", refreshBots());
-                  return {
-                    provider: updated.modelProvider ?? choice.provider,
-                    modelId: updated.modelId ?? choice.modelId,
-                  };
-                }}
+                onToggleMultiview={multiviewEnabled ? toggleMultiview : undefined}
+                onSwitchModel={
+                  quickModelSwitcherEnabled
+                    ? async (choice) => {
+                        if (!active) return undefined;
+                        // Resolves only once the server has saved the switch; a failure throws.
+                        const updated = await rpc.bots.update({
+                          botId: active.id,
+                          modelProvider: choice.provider,
+                          modelId: choice.modelId,
+                        });
+                        setBots((current) =>
+                          current.map((bot) => (bot.id === updated.id ? updated : bot)),
+                        );
+                        void bestEffort("refresh bots after a model switch", refreshBots());
+                        return {
+                          provider: updated.modelProvider ?? choice.provider,
+                          modelId: updated.modelId ?? choice.modelId,
+                        };
+                      }
+                    : undefined
+                }
               />
               {screenDockActive && active && !computerOpen ? (
                 <DockedScreen

@@ -47,6 +47,7 @@ import {
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { voiceNotes, voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -251,9 +252,11 @@ const ComposerBody = memo(function Composer({
   attachmentsRef.current = pendingAttachments;
   const removeAttachmentRef = useRef(onRemoveAttachment);
   removeAttachmentRef.current = onRemoveAttachment;
+  const voiceNotesEnabled = bondbotFeatures.voiceNotes.use();
+  const canRecordVoiceNote = voiceNotesEnabled && voiceNotesSupported();
   const talk = useHoldToTalk({
     target: artifactTarget,
-    disabled: disabled || onCall || !voiceNotesSupported(),
+    disabled: disabled || onCall || !canRecordVoiceNote,
     onBeforeStop: (send) => {
       if (!send) {
         voiceNotes.stageCompanions([]);
@@ -355,7 +358,7 @@ const ComposerBody = memo(function Composer({
   } = useComposerLayout(draft, selectedSkill !== null);
   useVoiceNoteShortcut({
     talk,
-    available: !disabled && !onCall && voiceNotesSupported() && draft.trim().length === 0,
+    available: !disabled && !onCall && canRecordVoiceNote && draft.trim().length === 0,
     textareaRef,
   });
   useLayoutEffect(() => {
@@ -921,7 +924,7 @@ const ComposerBody = memo(function Composer({
           expanded={expanded}
           talk={talk}
           running={running}
-          showTalk={voiceNotesSupported() && draft.trim().length === 0}
+          showTalk={canRecordVoiceNote && draft.trim().length === 0}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           stopDisabled={sending}

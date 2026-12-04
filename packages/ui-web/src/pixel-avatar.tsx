@@ -68,8 +68,9 @@ export const PixelAvatar = memo(function PixelAvatar({
 }) {
   const design = useSyncExternalStore(subscribe, snapshot, snapshot)?.[set];
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const moving = motion && size >= 24;
-  const { ref, visible } = useAvatarMotionVisibility(moving);
+  const canMove = motion && size >= 24;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(canMove);
+  const moving = canMove && !reducedMotion;
   const palette = useMemo(() => pixelAvatarPalette(color), [color]);
   const pose = pixelAvatarPose(activity);
   const phaseMs = avatarPhaseMs(avatarIdentitySeed(identity || color));

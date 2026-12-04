@@ -73,6 +73,13 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
+        name="bondbot/index"
+        options={{
+          ...glassHeaderOptions("BondBot"),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
         name="profile"
         options={{
           ...glassHeaderOptions(t`Account`),

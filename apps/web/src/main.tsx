@@ -17,6 +17,7 @@ import { clientUpdates } from "./lib/platform/client-update";
 import { reportCaughtReactError } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
 import { installPreloadRecovery } from "./lib/platform/preload-recovery";
+import { applyAvatarMotion } from "./lib/preferences/bondbot-features";
 import { applyAppFont } from "./lib/preferences/chat-style-prefs";
 import { applyUiAppearance, watchSystemAppearance } from "./lib/preferences/ui-appearance";
 import { queryClient } from "./lib/query/query";
@@ -32,6 +33,7 @@ lockStandaloneZoom();
 applyUiDirection(resolveUiLocale());
 applyUiAppearance();
 applyAppFont();
+applyAvatarMotion();
 captureReferral(window.location.search);
 
 function PerformanceProbe() {

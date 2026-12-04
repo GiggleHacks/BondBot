@@ -13,11 +13,10 @@ Pulling an upstream image or changing those two lines DROPS every patch below. R
 
 ## Always-on rules David asked for (universal, forever, all bots incl. new ones)
 
-1. Every reasoning-capable model always runs at HIGH effort. packages/adapters/src/pi-runtime-models.ts thinkingLevelFor() ignores the per-bot setting. (patch: reasoning-20261120/patch/patch7.mjs)
-2. Thinking is always ON for OpenAI-compatible models (connectionModelSettings in model-settings.ts forces reasoning:true). (patch6.mjs)
-3. Reasoning is captured for ALL bots and shown under replies (grey, open by default, foldable). /data/reasoning-bots.txt must contain `*` (it lives on the data volume). Inline <think>..</think> in a reply is moved into the block. (reasoning-capture.ts, patch6.mjs)
-4. Live badge: tiny LIVE/fps pill in the computer preview, injected via apps/web/src/novnc-html.ts (needs a web container restart to load; patch8-livebadge.mjs).
-5. UI: BondBot Quake wordmark + version (ui-brand-20261120), model-vendor icons (ui-model-icons-20261120), Monitor badge (v0.1.2).
+1. Model selection and thinking strength are fully user-controlled (forced High effort and forced OpenAI-compatible thinking overrides were removed in v0.19.0).
+2. Reasoning is captured for bots when enabled and shown under replies (foldable; controlled by Settings › BondBot › Show reasoning). /data/reasoning-bots.txt holds `*` on the data volume. Inline <think>..</think> in a reply is moved into the block. (reasoning-capture.ts)
+3. Live badge: tiny LIVE/fps pill in the computer preview, injected via apps/web/src/novnc-html.ts (needs a web container restart to load; patch8-livebadge.mjs).
+4. UI: BondBot Quake wordmark + version (ui-brand-20261120), model-vendor icons (ui-model-icons-20261120), Monitor badge (v0.1.2). Optional BondBot features live in Settings › BondBot.
 
 ## How to deploy a change (gotcha learned 2026-11-20)
 

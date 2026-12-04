@@ -13,6 +13,7 @@ const settingsScreens = new Set([
   "approval-rule-add",
   "approvals",
   "archived-bots",
+  "bondbot",
   "bot-template",
   "bot-templates",
   "change-password",

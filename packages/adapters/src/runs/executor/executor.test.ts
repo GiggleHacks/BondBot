@@ -4496,8 +4496,7 @@ description: Prepare standup notes
       });
       expect(runtime.input).toContain("image");
       expect(getSupportedThinkingLevels(runtime)).toContain("max");
-      // BondBot always runs a thinking model at high effort.
-      expect(thinkingLevelFor(runtime, "max")).toBe("high");
+      expect(thinkingLevelFor(runtime, "max")).toBe("max");
     },
   );
 

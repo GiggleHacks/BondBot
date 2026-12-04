@@ -4,6 +4,7 @@ import type { Me } from "@rakazo/contracts";
 import { attachmentMaxBytes } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { canPrepareImage } from "./composer/prepare-image";
+import { bondbotFeatures } from "./preferences/bondbot-features";
 import { selectedSpaceId, withSpaceHeaders } from "./query/rpc";
 import { xhrSend } from "./upload-progress";
 
@@ -14,9 +15,10 @@ const MAX_RESYNCS = 3;
 
 type UploadLimits = Pick<Me, "maxUploadSizeBytes" | "maxLargeUploadSizeBytes">;
 
-/** The Android app keeps the small limit; it only reaches large files through this page. */
+/** The Android app keeps the small limit; web/desktop use large uploads only when enabled in BondBot settings. */
 function largeLimit(me: UploadLimits | null | undefined): number {
   if (typeof window !== "undefined" && "BondBotNative" in window) return 0;
+  if (!bondbotFeatures.largeUploads.get()) return 0;
   return me?.maxLargeUploadSizeBytes ?? 0;
 }
 

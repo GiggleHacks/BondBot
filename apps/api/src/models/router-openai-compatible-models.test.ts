@@ -1293,8 +1293,7 @@ describe("openai-compatible enabled models", () => {
     );
   });
 
-  // BondBot keeps thinking on for every compatible model.
-  it("saves a thinking level even when the endpoint was saved as non-reasoning", async () => {
+  it("rejects a thinking level when the endpoint was saved as non-reasoning", async () => {
     const { call, prisma } = fixture({
       plaintext: secretText(["m-a", "m-b"], false),
       defaultModel: "m-a",
@@ -1307,8 +1306,8 @@ describe("openai-compatible enabled models", () => {
       thinkingLevel: "high",
     });
 
-    expect(result.status).toBe(200);
-    expect(prisma.bot.update).toHaveBeenCalled();
+    expect(result.status).toBe(400);
+    expect(prisma.bot.update).not.toHaveBeenCalled();
   });
 
   it("saves a bot on this space's default when another space wrote the list", async () => {

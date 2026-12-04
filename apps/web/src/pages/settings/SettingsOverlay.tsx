@@ -46,6 +46,7 @@ import {
   UpdatesSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { BondBotSettingsPanel } from "./BondBotSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
@@ -464,6 +465,9 @@ export function SettingsOverlay({
                       onAccountImported={onAccountImported}
                       onImportAgent={onImportAgent}
                     />
+                  ) : null}
+                  {section === "bondbot" ? (
+                    <BondBotSettingsPanel showVpn={showVpn} onOpenSection={onSectionChange} />
                   ) : null}
                   {section === "spaces" ? (
                     <SpacesSettingsPanel

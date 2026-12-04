@@ -30,8 +30,8 @@ const CUE_URLS: Record<ChatSoundCue, string[]> = {
 const CUE_KINDS: Record<ChatSoundCue, ChatSoundKind> = {
   sent: "sent",
   working: "tools",
-  attention: "alerts",
-  error: "alerts",
+  attention: "attention",
+  error: "error",
 };
 /** The sounds that only keep you company play far under the ones that ask for you. */
 const CUE_LEVELS: Record<ChatSoundCue, number> = {
@@ -74,6 +74,8 @@ class ChatSounds {
   /** Each bot's thinking and typing tick on their own, even when two bots stream at once. */
   private tickStreams = new Map<string, TickStream>();
   private lastPlayed = new Map<string, number>();
+  private previewSources: AudioBufferSourceNode[] = [];
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
@@ -81,6 +83,80 @@ class ChatSounds {
     if (!enabled && this.ctx?.state === "running") {
       void bestEffort("suspend chat sounds", this.ctx.suspend());
     }
+  }
+
+  /** Stops any currently playing settings audition sound. */
+  stopPreview() {
+    if (this.previewTimer !== null) {
+      clearTimeout(this.previewTimer);
+      this.previewTimer = null;
+    }
+    for (const source of this.previewSources) {
+      try {
+        source.stop();
+      } catch {
+        // Already ended.
+      }
+    }
+    this.previewSources = [];
+  }
+
+  /** Auditions a file-based cue directly from Settings, even while muted or disabled. */
+  async previewCue(cue: ChatSoundCue): Promise<number> {
+    this.stopPreview();
+    const ctx = await this.resumeForPreview();
+    if (!ctx) return 0;
+    const buffer = await this.cue(ctx, cue);
+    const source = this.start(ctx, buffer, ctx.currentTime, CUE_LEVELS[cue]);
+    if (source) this.previewSources.push(source);
+    const durationMs = Math.max(250, Math.round(buffer.duration * 1000));
+    this.schedulePreviewCleanup(durationMs);
+    return durationMs;
+  }
+
+  /** Auditions a synthesized thinking or typing voice directly from Settings. */
+  async previewVoice(kind: keyof StreamedChars, voiceIndex = 0): Promise<number> {
+    this.stopPreview();
+    const ctx = await this.resumeForPreview();
+    if (!ctx) return 0;
+    const voices = VOICES[kind];
+    const voice = voices[voiceIndex] ?? voices[0];
+    if (!voice) return 0;
+    const bank = this.tickBank(ctx, voice);
+    const step = kind === "thinking" ? 0.11 : 0.065;
+    const count = kind === "thinking" ? 5 : 7;
+    const baseTime = ctx.currentTime + 0.015;
+    // Audition level is clearly audible on laptop/phone speakers without clipping.
+    const gain = Math.min(0.45, 0.12 * voice.level);
+    for (let i = 0; i < count; i += 1) {
+      const takes = i % 2 === 1 ? bank.tocks : bank.ticks;
+      const buffer = takes[i % takes.length];
+      if (!buffer) continue;
+      const source = this.start(ctx, buffer, baseTime + i * step, gain);
+      if (source) this.previewSources.push(source);
+    }
+    const durationMs = Math.round((count * step + voice.length) * 1000);
+    this.schedulePreviewCleanup(durationMs);
+    return durationMs;
+  }
+
+  private async resumeForPreview(): Promise<AudioContext | null> {
+    const ctx = this.context();
+    if (!ctx) return null;
+    if (ctx.state === "suspended") {
+      await bestEffort("resume chat sounds for preview", ctx.resume());
+    }
+    return ctx.state === "running" ? ctx : null;
+  }
+
+  private schedulePreviewCleanup(durationMs: number) {
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = null;
+      this.previewSources = [];
+      if (!this.enabled && this.ctx?.state === "running") {
+        void bestEffort("suspend chat sounds after preview", this.ctx.suspend());
+      }
+    }, durationMs + 200);
   }
 
   /** Browsers start audio only after a gesture, so the shell calls this from one. */
@@ -122,8 +198,9 @@ class ChatSounds {
 
   private streamed(botId: string, kind: keyof StreamedChars, chars: number) {
     if (chars <= 0) return;
+    if (typeof document !== "undefined" && document.hidden) return;
     const ctx = this.running();
-    if (!ctx || muted("thinking")) return;
+    if (!ctx || muted(kind)) return;
     const voices = VOICES[kind];
     const voice = voices[voiceFor(botId, voices.length)];
     if (!voice) return;
@@ -163,14 +240,20 @@ class ChatSounds {
     return bank;
   }
 
-  private start(ctx: AudioContext, buffer: AudioBuffer, at: number, level: number) {
-    if (!this.output) return;
+  private start(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    at: number,
+    level: number,
+  ): AudioBufferSourceNode | null {
+    if (!this.output) return null;
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
     source.buffer = buffer;
     gain.gain.value = level;
     source.connect(gain).connect(this.output);
     source.start(at);
+    return source;
   }
 
   private cue(ctx: AudioContext, cue: ChatSoundCue): Promise<AudioBuffer> {

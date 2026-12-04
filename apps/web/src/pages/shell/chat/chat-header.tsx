@@ -22,6 +22,7 @@ import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 
@@ -78,6 +79,8 @@ export function ChatHeader({
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
+  const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
+  const quickModelSwitcherEnabled = bondbotFeatures.quickModelSwitcher.use();
   const asleepId = useId();
   const asleep =
     !inGroup &&
@@ -128,7 +131,10 @@ export function ChatHeader({
             }
           />
         ) : null}
-        {!inGroup && active && modelBrandKey(active.modelProvider, active.modelId) ? (
+        {quickModelSwitcherEnabled &&
+        !inGroup &&
+        active &&
+        modelBrandKey(active.modelProvider, active.modelId) ? (
           onSwitchModel ? (
             <div className="contents max-md:hidden">
               <ModelSwitcher bot={active} onSwitch={onSwitchModel} />
@@ -192,7 +198,7 @@ export function ChatHeader({
         ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
-        <ConnectionBars />
+        {connectionBarsEnabled ? <ConnectionBars /> : null}
         <MobileHeaderMenu
           inGroup={inGroup}
           active={active}
@@ -208,68 +214,68 @@ export function ChatHeader({
           onInvite={() => setInviteOpen(true)}
         />
         <div className="flex items-center gap-2 max-md:hidden">
-        {onToggleMultiview ? (
-          <IconTooltip label={t`Multiview`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="multiview-toggle"
-              aria-label={t`Multiview`}
-              aria-pressed={multiviewOpen}
-              onClick={onToggleMultiview}
-              className="app-no-drag"
-            >
-              <LayoutGrid strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {onToggleScreenDock && !inGroup && active ? (
-          <IconTooltip label={screenDocked ? t`Hide screen` : t`Show screen`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="screen-dock-toggle"
-              aria-label={screenDocked ? t`Hide screen` : t`Show screen`}
-              aria-pressed={screenDocked}
-              onClick={onToggleScreenDock}
-              className={`app-no-drag ${screenDocked ? "text-success ring-1 ring-success/60" : ""}`}
-            >
-              <Monitor strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {phoneCallsEnabled && !inGroup && active ? (
-          <IconTooltip label={inCall ? t`Open call` : t`Call`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="call-button"
-              aria-label={inCall ? t`Open call` : t`Call`}
-              onClick={() => onCall(active)}
-              data-active={inCall ? "" : undefined}
-              data-voice-ready={voiceReady ? "" : undefined}
-              className="app-no-drag"
-            >
-              <Phone strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {meetingsEnabled && !inGroup && active ? (
-          <MeetingsControl key={active.id} botId={active.id} />
-        ) : null}
-        {referral && !inGroup && active ? (
-          <IconTooltip label={t`Invite a friend`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              aria-label={t`Invite a friend`}
-              onClick={() => setInviteOpen(true)}
-              className="app-no-drag"
-            >
-              <Gift strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
+          {onToggleMultiview ? (
+            <IconTooltip label={t`Multiview`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                data-testid="multiview-toggle"
+                aria-label={t`Multiview`}
+                aria-pressed={multiviewOpen}
+                onClick={onToggleMultiview}
+                className="app-no-drag"
+              >
+                <LayoutGrid strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+          {onToggleScreenDock && !inGroup && active ? (
+            <IconTooltip label={screenDocked ? t`Hide screen` : t`Show screen`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                data-testid="screen-dock-toggle"
+                aria-label={screenDocked ? t`Hide screen` : t`Show screen`}
+                aria-pressed={screenDocked}
+                onClick={onToggleScreenDock}
+                className={`app-no-drag ${screenDocked ? "text-success ring-1 ring-success/60" : ""}`}
+              >
+                <Monitor strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+          {phoneCallsEnabled && !inGroup && active ? (
+            <IconTooltip label={inCall ? t`Open call` : t`Call`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                data-testid="call-button"
+                aria-label={inCall ? t`Open call` : t`Call`}
+                onClick={() => onCall(active)}
+                data-active={inCall ? "" : undefined}
+                data-voice-ready={voiceReady ? "" : undefined}
+                className="app-no-drag"
+              >
+                <Phone strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+          {meetingsEnabled && !inGroup && active ? (
+            <MeetingsControl key={active.id} botId={active.id} />
+          ) : null}
+          {referral && !inGroup && active ? (
+            <IconTooltip label={t`Invite a friend`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                aria-label={t`Invite a friend`}
+                onClick={() => setInviteOpen(true)}
+                className="app-no-drag"
+              >
+                <Gift strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
         </div>
       </div>
       {referral ? (

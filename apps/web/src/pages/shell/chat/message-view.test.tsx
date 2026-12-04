@@ -5,6 +5,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { rpc } from "../../../lib/query/rpc";
 import { MessageView } from "./message-view";
 
@@ -127,8 +128,15 @@ it("keeps my messages on the left with the bot's", () => {
   expect(container.querySelector(".items-end, .justify-end, .text-end")).toBeNull();
 });
 
-it("folds a long sent message until asked for the rest", () => {
+it("folds a long sent message until asked for the rest when enabled", () => {
   const text = Array.from({ length: 30 }, (_, line) => `Step ${line + 1}`).join("\n");
+  bondbotFeatures.foldLongMessages.set(false);
+  renderView("user", [{ kind: "text", text }]);
+  expect(
+    container.querySelector('[data-testid="message-user-bubble"] button[aria-expanded]'),
+  ).toBeNull();
+
+  bondbotFeatures.foldLongMessages.set(true);
   renderView("user", [{ kind: "text", text }]);
   const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
   const toggle = bubble.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
@@ -142,6 +150,7 @@ it("folds a long sent message until asked for the rest", () => {
   renderView("user", [{ kind: "text", text: "Short one." }]);
   const short = container.querySelector('[data-testid="message-user-bubble"]')!;
   expect(short.querySelector("button")).toBeNull();
+  bondbotFeatures.foldLongMessages.set(false);
 });
 
 it("names a new bot inline in the reply, in its color", () => {

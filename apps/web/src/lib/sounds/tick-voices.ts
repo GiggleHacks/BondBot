@@ -1,5 +1,7 @@
 /** A tiny synthesized sound played while a bot's text streams in. Pitches in Hz, times in seconds. */
 export type TickVoice = {
+  id: string;
+  name: string;
   /** Pitches for alternate ticks and tocks, so a patter never sounds like one note repeating. */
   ticks: number[];
   tocks: number[];
@@ -17,6 +19,8 @@ export type TickVoice = {
 };
 
 const RADAR_BLIP: TickVoice = {
+  id: "radar-blip",
+  name: "Radar blip",
   ticks: [600],
   tocks: [520],
   length: 0.022,
@@ -28,6 +32,8 @@ const RADAR_BLIP: TickVoice = {
 };
 
 const NUMBERS_STATION: TickVoice = {
+  id: "numbers-station",
+  name: "Numbers station",
   ticks: [440],
   tocks: [415],
   length: 0.056,
@@ -42,6 +48,8 @@ const NUMBERS_STATION: TickVoice = {
 
 const TRITONE: TickVoice = {
   ...NUMBERS_STATION,
+  id: "tritone",
+  name: "Tritone",
   ticks: [400],
   tocks: [380],
   length: 0.066,
@@ -53,6 +61,8 @@ const TRITONE: TickVoice = {
 };
 
 const CLUSTER: TickVoice = {
+  id: "cluster",
+  name: "Cluster",
   ticks: [420],
   tocks: [400],
   length: 0.066,
@@ -66,6 +76,8 @@ const CLUSTER: TickVoice = {
 };
 
 const PIN_DROP: TickVoice = {
+  id: "pin-drop",
+  name: "Pin drop",
   ticks: [900],
   tocks: [820],
   length: 0.004,
