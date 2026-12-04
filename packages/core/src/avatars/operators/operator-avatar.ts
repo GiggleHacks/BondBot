@@ -108,6 +108,14 @@ const figure = new Pen();
 const front = new Pen();
 const torn = new Uint32Array(PIXELS);
 
+const DEEP = hex("#020204");
+const HALOS = [0, 0.06, 0.13, 0.21, 0.3];
+/** How strongly the glow behind the head reaches each pixel; it is the same in every frame. */
+const HALO = new Float64Array(PIXELS);
+for (let y = 0; y < N; y++)
+  for (let x = 0; x < N; x++)
+    HALO[y * N + x] = Math.max(0, 1 - Math.hypot(x - 32, (y - 27) * 1.1) / 40);
+
 function backdrop(design: OperatorDesign, s: OperatorMoment, codeSeconds: number, flat: boolean) {
   const px = backdropPen.px;
   const base = hex(design.sky);
@@ -115,15 +123,14 @@ function backdrop(design: OperatorDesign, s: OperatorMoment, codeSeconds: number
     px.fill(mix(base, s.acc, 0.12));
     return;
   }
-  const deep = hex("#020204");
-  const halos = [0, 0.06, 0.13, 0.21, 0.3];
   const pulse = 0.9 + Math.sin(s.t * 1.1) * 0.1;
-  for (let y = 0; y < N; y++)
+  for (let y = 0; y < N; y++) {
+    const row = mix(base, DEEP, y / N);
     for (let x = 0; x < N; x++) {
-      const distance = Math.hypot(x - 32, (y - 27) * 1.1) / 40;
-      const halo = Math.max(0, 1 - distance) * pulse;
-      px[y * N + x] = mix(mix(base, deep, y / N), s.acc, tone(halos, halo, x, y));
+      const i = y * N + x;
+      px[i] = mix(row, s.acc, tone(HALOS, (HALO[i] ?? 0) * pulse, x, y));
     }
+  }
   // Falling code.
   const hot = mix(s.acc, WHITE, 0.6);
   for (let column = 0; column < 16; column++) {
@@ -255,15 +262,19 @@ function glitch(out: Uint32Array, s: OperatorMoment) {
   }
 }
 
+/** The moment still images hold: eyes open, face showing. */
+const STILL_SECONDS = 1.2;
+
 /** Draws one frame into `out`, row by row from the top left. */
 export function renderOperatorAvatar(
   frame: OperatorFrame,
   out: Uint32Array = new Uint32Array(PIXELS),
 ): Uint32Array {
   const design = OPERATOR_DESIGNS[frame.set];
-  const t = frame.seconds;
   const w = frame.weights;
   const flat = frame.still ?? false;
+  // A still holds one moment, whatever the clock says, so it never catches a blink or a hidden face.
+  const t = flat ? STILL_SECONDS : frame.seconds;
   const moved = movement(t, w, design.jerk);
   const pose = flat
     ? { tilt: w.look * 0.11, lag: 0, gx: 0, gy: w.work - w.look, blink: 0, glitching: false }
@@ -302,9 +313,6 @@ export function renderOperatorAvatar(
   glitch(out, moment);
   return out;
 }
-
-/** The moment still images hold: eyes open, face showing. */
-const STILL_SECONDS = 1.2;
 
 export interface OperatorPath {
   fill: string;

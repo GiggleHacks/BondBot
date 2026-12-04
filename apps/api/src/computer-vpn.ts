@@ -11,7 +11,7 @@ import type {
   VpnTestOutcome,
   VpnTestResult,
 } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -170,44 +170,52 @@ export async function setSupervisorHomeVpn(
   return body;
 }
 
+/** After a restart the supervisor can come up later than the API, so this keeps trying for minutes. */
+const RECONCILE_ATTEMPTS = 12;
+
+/** Sends every saved VPN choice and Kill Switch to the host again, so none is lost to a restart. */
 export async function reconcileAllComputerVpns(
   prisma: PrismaClient,
   env: SupervisorVpnEnv | undefined,
+  delay?: (ms: number) => Promise<void>,
 ): Promise<void> {
   const creds = supervisorCredentials(env);
   if (!creds) return;
   try {
-    const computers = await runAsSystem("vpn.reconcile", () =>
-      prisma.computer.findMany({
-        where: {
-          OR: [{ vpnProfile: { not: null } }, { vpnLocked: true }],
-        },
-        select: {
-          homeKey: true,
-          vpnProfile: true,
-          vpnLocked: true,
-        },
-      }),
-    );
-    const homes = computers.map((computer) => ({
-      homeKey: computer.homeKey,
-      profile: computer.vpnProfile,
-      locked: computer.vpnLocked,
-    }));
-    const res = await fetch(`${creds.url}/vpn/reconcile`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${creds.token}`,
-        "content-type": "application/json",
+    await retry(
+      async () => {
+        const computers = await runAsSystem("vpn.reconcile", () =>
+          prisma.computer.findMany({
+            where: {
+              OR: [{ vpnProfile: { not: null } }, { vpnLocked: true }],
+            },
+            select: {
+              homeKey: true,
+              vpnProfile: true,
+              vpnLocked: true,
+            },
+          }),
+        );
+        const homes = computers.map((computer) => ({
+          homeKey: computer.homeKey,
+          profile: computer.vpnProfile,
+          locked: computer.vpnLocked,
+        }));
+        const res = await fetch(`${creds.url}/vpn/reconcile`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${creds.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ homes }),
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!res.ok) throw new Error(`The supervisor answered ${res.status}.`);
       },
-      body: JSON.stringify({ homes }),
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok) {
-      getLogger().warn("initial computer VPN reconcile failed", { status: res.status });
-    }
+      { attempts: RECONCILE_ATTEMPTS, retryable: () => true, ...(delay ? { delay } : {}) },
+    );
   } catch (error) {
-    getLogger().warn("initial computer VPN reconcile error", { error: String(error) });
+    getLogger().warn("initial computer VPN reconcile failed", { error: String(error) });
   }
 }
 

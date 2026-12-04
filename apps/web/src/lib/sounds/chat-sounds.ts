@@ -77,6 +77,10 @@ class ChatSounds {
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
+    // Switched off, the audio device is let go; the next gesture after switching on resumes it.
+    if (!enabled && this.ctx?.state === "running") {
+      void bestEffort("suspend chat sounds", this.ctx.suspend());
+    }
   }
 
   /** Browsers start audio only after a gesture, so the shell calls this from one. */

@@ -239,6 +239,7 @@ export function ShellSidebar({
             {onToggleMultiview ? (
               <Button
                 variant="floating"
+                size="icon-lg"
                 aria-label="Multiview"
                 aria-pressed={multiviewOpen}
                 data-testid="sidebar-multiview-pill"
@@ -246,12 +247,12 @@ export function ShellSidebar({
                   setMobileOpen(false);
                   onToggleMultiview();
                 }}
-                className="size-[37px] shrink-0 rounded-full p-0"
+                className="shrink-0 rounded-full"
               >
                 <LayoutGrid size={15} strokeWidth={1.75} aria-hidden="true" />
               </Button>
             ) : null}
-            <label className="flex h-[37px] min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-muted-foreground focus-within:border-ring dark:bg-input">
+            <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-muted-foreground focus-within:border-ring dark:bg-input">
               <Search size={15} strokeWidth={1.75} aria-hidden="true" />
               <input
                 data-testid="sidebar-search-pill"

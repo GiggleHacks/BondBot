@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -16,6 +17,25 @@ KEEPALIVE_SEC = 25
 OWNER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
 WG_KEY_RE = re.compile(r"^[A-Za-z0-9+/]{43}=\Z")
 HOOK_KEYS = {"preup", "postup", "predown", "postdown"}
+# Where a VPN hands out addresses: private ranges and the shared range providers use.
+TUNNEL_ADDRESS_RANGES = tuple(
+    ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+)
+PRIVATE_KEY_LINE_RE = re.compile(r"^\s*PrivateKey\s*=\s*(\S+)", re.IGNORECASE | re.MULTILINE)
+
+
+def tunnel_address_ok(address: str) -> bool:
+    """The tunnel takes this address on the host, so it must be one a VPN would hand out."""
+    try:
+        ip = ipaddress.ip_interface(address).ip
+    except ValueError:
+        return False
+    return ip.version == 4 and any(ip in net for net in TUNNEL_ADDRESS_RANGES)
+
+
+def private_key_of(text: str) -> str | None:
+    found = PRIVATE_KEY_LINE_RE.search(text)
+    return found.group(1) if found else None
 COUNTRY_NAMES = {
     "AU": "Australia",
     "BR": "Brazil",
@@ -221,6 +241,10 @@ def validate_config(text: object) -> str:
     addresses = [a.strip() for a in iface.get("address", "").split(",") if a.strip()]
     if not any(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?", a) for a in addresses):
         raise ValueError("This file has no IPv4 address (Address = ...), which bots need.")
+    # The server would answer for this address itself, so one that belongs to something else
+    # (a router, a website) would cut the server off from it.
+    if not all(tunnel_address_ok(a) for a in addresses if "." in a):
+        raise ValueError("This file's address (Address = ...) is not a VPN address. Download the file from your VPN again.")
     if not peers:
         raise ValueError("This file has no server ([Peer] section).")
     for peer in peers:

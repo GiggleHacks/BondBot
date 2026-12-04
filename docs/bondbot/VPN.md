@@ -45,8 +45,8 @@ restricted computer network.
 
 ### Without Docker for the VPN manager
 
-The manager is `infra/vpn-manager/rakazo-vpn-manager.py` and the two `rakazo_vpn_*.py` modules
-beside it. Copy all three to one folder. It can also run as root straight on the host (this is how
+The manager is `infra/vpn-manager/rakazo-vpn-manager.py` and the three `rakazo_vpn_*.py` modules
+beside it. Copy all four to one folder. It can also run as root straight on the host (this is how
 the original Unraid install runs it). It needs
 `python3`, `wg`, `wg-quick`, `ip`, `iptables`, `curl` and the `docker` CLI. Point it at a folder
 with `RAKAZO_VPN_PROFILES_DIR`, start it at boot, and mount `/var/run/rakazo-vpn` into the

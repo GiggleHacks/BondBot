@@ -47,7 +47,6 @@ import {
   probeFailureMessage,
   readProbeJson,
   resolveStartupTarget,
-  serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
@@ -124,15 +123,12 @@ import {
 } from "./this-computer/stop-local-stack.js";
 import type { ElectronAutoUpdater } from "./updates/auto-update.js";
 import { DesktopUpdateController } from "./updates/auto-update.js";
-import { installedBundleVersion } from "./updates/installed-version.js";
 import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js";
 import {
-  createServerWindowsAutoUpdater,
-  downloadServerWindowsInstaller,
-  fetchServerWindowsManifest,
-  isNewerWindowsVersion,
-  ServerUpdateAuthError,
-} from "./updates/server-windows-update.js";
+  promptServerWindowsUpdateOnLaunch,
+  serverWindowsAutoUpdater,
+} from "./updates/server-windows-launch.js";
+import { updaterEnvironment, usesServerWindowsUpdater } from "./updates/updater-environment.js";
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
@@ -148,7 +144,7 @@ import {
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
-import { defaultWindowsShortcutPaths, repairWindowsShortcuts } from "./windows/win-shortcuts.js";
+import { repairInstalledWindowsShortcuts } from "./windows/win-shortcut-repair.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
@@ -165,20 +161,6 @@ let monitoringTargetUrl: string | undefined;
 let stopMonitoringSession: (() => void) | undefined;
 const appOpener = createAppOpener(openAppOnce);
 const reportsErrors = desktopReportsErrors(app.isPackaged);
-const usesServerWindowsUpdater =
-  app.isPackaged &&
-  process.platform === "win32" &&
-  !existsSync(path.join(process.resourcesPath, "app-update.yml"));
-const updaterEnvironment = {
-  // Packaged Windows builds without an external feed read updates from their BondBot server.
-  packaged:
-    app.isPackaged &&
-    (existsSync(path.join(process.resourcesPath, "app-update.yml")) ||
-      process.platform === "win32"),
-  version: app.getVersion(),
-  disabled: process.env.RAKAZO_DISABLE_AUTO_UPDATE === "1",
-  installedVersion: process.platform === "darwin" ? installedBundleVersion : undefined,
-};
 let hostScreen: HostScreen | undefined;
 markOnce("rk:main:module-evaluated");
 chooseLinuxKeyring();
@@ -582,76 +564,18 @@ if (!hasSingleInstanceLock) app.quit();
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
-  if (process.platform === "win32" && app.isPackaged) {
-    repairWindowsShortcuts({
-      execPath: process.execPath,
-      shortcutPaths: defaultWindowsShortcutPaths({
-        appDataDir: app.getPath("appData"),
-        desktopDir: app.getPath("desktop"),
-      }),
-      tempDirs: [app.getPath("temp"), os.tmpdir()],
-      exists: existsSync,
-      readLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
-      writeLink: (shortcutPath, details) =>
-        shell.writeShortcutLink(shortcutPath, "replace", details),
-    });
-  }
+  repairInstalledWindowsShortcuts();
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
   startDesktopLocale(
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
-  const configuredRemoteOrigin = (): string | null => {
-    const active = remoteServerOrigin();
-    if (active) return active;
-    if (desktop.currentSetup?.mode === "new") return null;
-    try {
-      const candidate = resolveStartupTarget({
-        envUrl: process.env.RAKAZO_WEB_URL,
-        saved: desktop.currentSetup,
-      });
-      return candidate.kind === "app" ? new URL(candidate.url).origin : null;
-    } catch {
-      return null;
-    }
-  };
-  const launchWindowsInstaller = (installerPath: string) => {
-    desktop.quitting = true;
-    const child = spawn(installerPath, [], { detached: true, stdio: "ignore" });
-    child.unref();
-  };
-  const fetchOriginWithSession = async (
-    origin: string,
-    input: string,
-    init?: RequestInit,
-  ): Promise<Response> => {
-    const targetSession = await resolveSessionForTarget(origin);
-    const headers = new Headers(init?.headers);
-    if (desktop.currentSetup?.headers) {
-      for (const [key, value] of Object.entries(
-        serverHeadersFor(origin, desktop.currentSetup),
-      )) {
-        if (!headers.has(key)) headers.set(key, value);
-      }
-    }
-    return targetSession.value.fetch(input, { ...init, headers });
-  };
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.
     async () => {
-      if (usesServerWindowsUpdater) {
-        return createServerWindowsAutoUpdater({
-          currentVersion: app.getVersion(),
-          tempDir: app.getPath("temp"),
-          getServerOrigin: configuredRemoteOrigin,
-          fetchPublic: (input, init) => net.fetch(input, init),
-          fetchForOrigin: fetchOriginWithSession,
-          launchInstaller: launchWindowsInstaller,
-          quitApp: () => app.quit(),
-        });
-      }
+      if (usesServerWindowsUpdater) return serverWindowsAutoUpdater();
       const module = await import("electron-updater");
       return (module.default ?? module).autoUpdater as unknown as ElectronAutoUpdater;
     },
@@ -995,84 +919,13 @@ app.whenReady().then(async () => {
     onAppReady: () => deepLinks?.applyPending(),
   });
 
-  const promptServerWindowsUpdateOnLaunch = async (targetUrl: string) => {
-    if (!usesServerWindowsUpdater || updaterEnvironment.disabled) return;
-    let origin: string;
-    try {
-      origin = new URL(targetUrl).origin;
-    } catch {
-      return;
-    }
-    if (desktop.currentSetup?.mode === "new") return;
-    try {
-      const manifest = await fetchServerWindowsManifest(
-        origin,
-        (input, init) => net.fetch(input, init),
-        AbortSignal.timeout(4_000),
-      );
-      if (!isNewerWindowsVersion(app.getVersion(), manifest)) return;
-      const dialogParent = () =>
-        desktop.mainWindow && !desktop.mainWindow.isDestroyed() ? desktop.mainWindow : null;
-      const showBox = (options: Electron.MessageBoxOptions) => {
-        const win = dialogParent();
-        return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
-      };
-      const { response } = await showBox({
-        type: "info",
-        title: t("BondBot Update Available"),
-        message: t("BondBot {version} is available.", { version: manifest.version }),
-        detail: t("You are running version {current}. Update now to install the latest version.", {
-          current: app.getVersion(),
-        }),
-        buttons: [t("Update Now"), t("Later")],
-        defaultId: 0,
-        cancelId: 1,
-        noLink: true,
-      });
-      if (response !== 0) return;
-
-      const win = dialogParent();
-      try {
-        const installerPath = await downloadServerWindowsInstaller({
-          origin,
-          version: manifest.version,
-          expectedSha256: manifest.sha256,
-          tempDir: app.getPath("temp"),
-          fetchWithSession: (input, init) => fetchOriginWithSession(origin, input, init),
-          onProgress: (percent) => {
-            if (win && !win.isDestroyed()) win.setProgressBar(percent / 100);
-          },
-        });
-        if (win && !win.isDestroyed()) win.setProgressBar(-1);
-        launchWindowsInstaller(installerPath);
-        app.quit();
-      } catch (error) {
-        if (win && !win.isDestroyed()) win.setProgressBar(-1);
-        await showBox({
-          type: "warning",
-          title: t("Update Failed"),
-          message:
-            error instanceof ServerUpdateAuthError
-              ? t("Please sign in to BondBot first to download the update.")
-              : t("Could not download the BondBot update."),
-          detail:
-            error instanceof ServerUpdateAuthError
-              ? t("After signing in, open File → Check for Updates… or Settings → Desktop app.")
-              : error instanceof Error
-                ? error.message
-                : String(error),
-        });
-      }
-    } catch {
-      // Offline or reachable later; never block startup if the version check fails.
-    }
-  };
-
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;
     commitPendingAppSwitch();
     destroySetupWindow();
-    void promptServerWindowsUpdateOnLaunch(url);
+    if (usesServerWindowsUpdater && !updaterEnvironment.disabled) {
+      void promptServerWindowsUpdateOnLaunch(url);
+    }
   };
 
   // Register before startup awaits so macOS dock clicks during probe/open are handled.

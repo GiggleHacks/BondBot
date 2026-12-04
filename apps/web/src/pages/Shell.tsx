@@ -283,8 +283,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeBotId,
     openVoiceSettings: () => openSettings("voice"),
   });
-  const hiddenBotId = multiview.coveredBotId;
-  const read = useChatRead({ rpc, active, groupId, activeGroup, setBots, setGroups, hiddenBotId });
+  const covered = multiview.coveredBotId ?? (mobileSidebarOpen || undefined);
+  const read = useChatRead({ rpc, active, groupId, activeGroup, setBots, setGroups, covered });
   // A chat that wakes while it is open is already seen: read it, which ends the snooze.
   const openChatWoke = active
     ? chatWoke(active, snoozeNow)
@@ -412,7 +412,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     initialBotsLoaded,
     refreshActiveThread,
   });
-
   const openSpaceChat = useOpenSpaceChat({
     bootstrapSpaceId: bootstrapMe?.spaceId,
     userId,

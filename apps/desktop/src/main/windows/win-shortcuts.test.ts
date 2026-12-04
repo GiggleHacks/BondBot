@@ -31,7 +31,8 @@ describe("repairWindowsShortcuts", () => {
     const repaired = repairWindowsShortcuts({
       execPath: permanentExe,
       shortcutPaths: [startMenuLink, desktopLink],
-      exists: (file) => file === permanentExe || file === startMenuLink || file === desktopLink || file === tempExe,
+      exists: (file) =>
+        file === permanentExe || file === startMenuLink || file === desktopLink || file === tempExe,
       readLink: (shortcut) =>
         shortcut === startMenuLink
           ? { target: tempExe, icon: tempExe, iconIndex: 0 }
@@ -43,7 +44,7 @@ describe("repairWindowsShortcuts", () => {
     expect(writeLink).toHaveBeenCalledTimes(2);
     expect(writeLink).toHaveBeenNthCalledWith(1, startMenuLink, {
       target: permanentExe,
-      workingDirectory: "C:\\Users\\alice\\AppData\\Local\\Programs\\BondBot",
+      cwd: "C:\\Users\\alice\\AppData\\Local\\Programs\\BondBot",
       icon: permanentExe,
       iconIndex: 0,
       description: "BondBot",

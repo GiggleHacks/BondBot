@@ -55,14 +55,15 @@ export function useMobileSidebar(closeOverlay?: () => void) {
         return true;
       }
       const layer = document.querySelector(
-        '[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [aria-modal="true"], [data-radix-popper-content-wrapper], aside[data-panel]:not([data-panel="closed"])',
+        '[role="dialog"][data-open], [role="alertdialog"][data-open], [role="menu"][data-open], [role="listbox"][data-open], aside[data-panel]:not([data-panel="closed"])',
       );
       if (layer) {
         document.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
         );
         // Escape also closes the list; a dialog opened from the list should leave the list open.
-        if (mobileSidebarOpen) setTimeout(() => setMobileSidebarOpen(true), 0);
+        // The key was handled before dispatchEvent returned, so this is the update that stands.
+        if (mobileSidebarOpen) setMobileSidebarOpen(true);
         return true;
       }
       if (!mobileSidebarOpen) {

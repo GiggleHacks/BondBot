@@ -101,11 +101,8 @@ export function mountBondbotRoutes(
   app.get("/bondbot/status", (c) => c.json(withEta(job)));
 
   app.post("/bondbot/apply", async (c) => {
-    if (job.running) return c.json(job, 202);
-    if (deps.isUpdateLocked()) {
-      return c.json({ error: "Another update is already in progress." }, 409);
-    }
-
+    // The body is read before the checks: a wait between them and the claim below would let two
+    // requests both start an update.
     let expectedVersion: string | null = null;
     try {
       const body = (await c.req.json()) as { expectedVersion?: string } | null;
@@ -114,6 +111,11 @@ export function mountBondbotRoutes(
       }
     } catch {
       // Optional JSON body.
+    }
+
+    if (job.running) return c.json(job, 202);
+    if (deps.isUpdateLocked()) {
+      return c.json({ error: "Another update is already in progress." }, 409);
     }
 
     job = {
@@ -175,7 +177,7 @@ export function mountBondbotRoutes(
         };
 
         // Preserve the running image tag for manual rollback if build succeeds and something breaks later.
-        await bestEffort(
+        const backup = await bestEffort(
           "tag previous BondBot image",
           deps.run("docker", ["tag", imageRef, backupRef], {
             cwd: deps.config.deployDir,
@@ -240,6 +242,17 @@ export function mountBondbotRoutes(
           env: composeEnv,
         });
         if (!migrateResult.ok) {
+          // Nothing was restarted, so the tag goes back to the image still running. A restart then
+          // keeps the working build, and the next attempt backs that build up, not the failed one.
+          if (backup?.ok) {
+            await bestEffort(
+              "restore previous BondBot image tag",
+              deps.run("docker", ["tag", backupRef, imageRef], {
+                cwd: deps.config.deployDir,
+                timeoutMs: 30_000,
+              }),
+            );
+          }
           throw new UpdateFailure("Database migration failed.", migrateResult.output);
         }
 
@@ -323,6 +336,8 @@ export function mountBondbotRoutes(
         [
           "clone",
           "--progress",
+          "--depth",
+          "1",
           "--branch",
           BONDBOT_GITHUB_BRANCH,
           "--single-branch",
@@ -339,7 +354,7 @@ export function mountBondbotRoutes(
 
     const fetch = await deps.run(
       "git",
-      ["fetch", "--progress", BONDBOT_GIT_URL, BONDBOT_GITHUB_BRANCH],
+      ["fetch", "--progress", "--depth", "1", BONDBOT_GIT_URL, BONDBOT_GITHUB_BRANCH],
       { cwd: sourceDir, timeoutMs: CLONE_TIMEOUT_MS, onOutput },
     );
     if (!fetch.ok) {

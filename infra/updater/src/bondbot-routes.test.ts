@@ -86,4 +86,68 @@ describe("updater BondBot routes", () => {
     expect(upCall?.args).not.toContain("computer");
     expect(upCall?.args).not.toContain("updater");
   });
+
+  it("puts the running image's tag back when the migration fails", async () => {
+    const deployDir = makeDeployDir();
+    const token = "secret-updater-token-00000000000000";
+    const tags: string[][] = [];
+    const run = vi.fn(async (command: string, args: string[]) => {
+      if (command === "docker" && args[0] === "tag") tags.push(args.slice(1));
+      const migrating = command === "docker" && args.includes("migrate");
+      return { ok: !migrating, exitCode: migrating ? 1 : 0, stdout: "", output: "" };
+    });
+    const app = createUpdaterApp(
+      resolveUpdaterConfig({ RAKAZO_DEPLOY_DIR: deployDir, RAKAZO_UPDATER_TOKEN: token }),
+      { run },
+    );
+
+    await app.request("/bondbot/apply", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    await vi.waitFor(async () => {
+      const statusRes = await app.request("/bondbot/status", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(((await statusRes.json()) as BondbotUpdateJob).phase).toBe("failed");
+    });
+
+    expect(tags).toEqual([
+      ["rakazo-voice:local", "rakazo-voice:pre-bondbot-update"],
+      ["rakazo-voice:pre-bondbot-update", "rakazo-voice:local"],
+    ]);
+    expect(run.mock.calls.some(([, args]) => args.includes("up"))).toBe(false);
+  });
+
+  it("starts one update when two requests arrive together", async () => {
+    const deployDir = makeDeployDir();
+    const token = "secret-updater-token-00000000000000";
+    const run = vi.fn(async (_command: string, _args: string[]) => ({
+      ok: true,
+      exitCode: 0,
+      stdout: "",
+      output: "",
+    }));
+    const app = createUpdaterApp(
+      resolveUpdaterConfig({ RAKAZO_DEPLOY_DIR: deployDir, RAKAZO_UPDATER_TOKEN: token }),
+      { run },
+    );
+    const apply = () =>
+      app.request("/bondbot/apply", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ expectedVersion: "0.4.0" }),
+      });
+
+    const answers = await Promise.all([apply(), apply()]);
+    const jobs = (await Promise.all(answers.map((res) => res.json()))) as BondbotUpdateJob[];
+    expect(jobs[1]?.jobId).toBe(jobs[0]?.jobId);
+    await vi.waitFor(async () => {
+      const statusRes = await app.request("/bondbot/status", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(((await statusRes.json()) as BondbotUpdateJob).running).toBe(false);
+    });
+    expect(run.mock.calls.filter(([, args]) => args[0] === "build")).toHaveLength(1);
+  });
 });

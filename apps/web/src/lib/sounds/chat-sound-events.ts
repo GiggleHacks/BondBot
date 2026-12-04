@@ -17,8 +17,12 @@ function streamedChars(payload: Record<string, unknown>): StreamedChars {
   const thinking = typeof payload.reasoning === "string" ? payload.reasoning.length : 0;
   const typing = typeof payload.delta === "string" ? payload.delta.length : 0;
   if (thinking + typing > 0) return { thinking, typing };
-  // A whole step line replaced at once still moves the thinking a little.
-  return { thinking: typeof payload.text === "string" && payload.text.trim() ? 1 : 0, typing: 0 };
+  if (typeof payload.text !== "string" || !payload.text.trim()) return { thinking: 0, typing: 0 };
+  // A reply's first piece arrives whole, with no delta. A step line replaced at once still moves
+  // the thinking a little.
+  return payload.streaming === true
+    ? { thinking: 0, typing: payload.text.length }
+    : { thinking: 1, typing: 0 };
 }
 
 /** The sound an open chat's live event makes, if any. Replies finishing stay silent. */

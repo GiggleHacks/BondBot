@@ -1,115 +1,12 @@
 import { Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useEventListener } from "../../lib/use-event-listener";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 import type { SettingsNavItem } from "./settings-nav";
+import type { SettingsSearchEntry } from "./settings-search-entries";
+import { norm, SETTINGS_SEARCH_ENTRIES } from "./settings-search-entries";
 
-// Local addition (David, 2026-12-02): search across Settings. Names are listed by hand, so a new
-// setting needs a line here to be found. Keep the text equal to what the page shows.
-type Entry = { section: SettingsSection; label: string; group?: string; words?: string };
-
-const ENTRIES: Entry[] = [
-  { section: "general", label: "Photo", group: "Account", words: "avatar picture profile" },
-  { section: "general", label: "Appearance", group: "Preferences", words: "theme dark light mode" },
-  {
-    section: "general",
-    label: "Theme animation",
-    group: "Preferences",
-    words: "motion pixel backdrop",
-  },
-  { section: "general", label: "Font", group: "Preferences" },
-  {
-    section: "general",
-    label: "Text size",
-    group: "Preferences",
-    words: "font bigger smaller zoom",
-  },
-  { section: "general", label: "Chat colors", group: "Preferences", words: "colours bubbles" },
-  { section: "general", label: "Screen backdrop", group: "Preferences" },
-  { section: "general", label: "Bot style", group: "Preferences", words: "avatars" },
-  { section: "general", label: "Sidebar density", group: "Preferences", words: "compact list" },
-  { section: "general", label: "Language", group: "Preferences" },
-  { section: "general", label: "Timezone", group: "Preferences", words: "time zone clock" },
-  { section: "general", label: "Send with Enter", group: "Chat", words: "keyboard return" },
-  { section: "general", label: "Stream replies", group: "Chat" },
-  { section: "general", label: "Show tool activity", group: "Chat" },
-  { section: "general", label: "Show reasoning", group: "Chat", words: "thinking" },
-  { section: "general", label: "Typing effect", group: "Chat" },
-  {
-    section: "general",
-    label: "Notification sounds",
-    group: "Notifications",
-    words: "sound alert",
-  },
-  { section: "general", label: "Password", group: "Security", words: "change login" },
-  { section: "general", label: "Passkeys", group: "Security", words: "login fingerprint" },
-  {
-    section: "general",
-    label: "BondBot app",
-    group: "General",
-    words: "version check for updates apk",
-  },
-  {
-    section: "general",
-    label: "Check for updates",
-    group: "BondBot app",
-    words: "version update apk",
-  },
-  { section: "voice", label: "Voice notes", group: "Voice", words: "record audio" },
-  {
-    section: "voice",
-    label: "Microphone",
-    group: "Voice notes",
-    words: "mic headset bluetooth input",
-  },
-  { section: "voice", label: "Provider", group: "Voice", words: "speech" },
-  { section: "voice", label: "Speech model", group: "Voice", words: "transcription whisper" },
-  { section: "voice", label: "Detect call language automatically", group: "Voice", words: "calls" },
-  { section: "models", label: "Main model", group: "Models", words: "llm" },
-  { section: "models", label: "Approval model", group: "Models", words: "llm" },
-  { section: "models", label: "Computer-use model", group: "Models", words: "llm screen" },
-  {
-    section: "confirmations",
-    label: "Approvals",
-    group: "Approvals",
-    words: "confirm permission rules",
-  },
-  { section: "vault", label: "Vault", group: "Vault", words: "logins keys passwords secrets" },
-  { section: "memory", label: "Memory", group: "Memory", words: "remember" },
-  { section: "vpn", label: "WireGuard files", group: "VPN", words: "upload" },
-  { section: "usage", label: "Date range", group: "Usage", words: "cost spend" },
-];
-
-const norm = (text: string) => text.toLowerCase();
-
-/** Highlights `label` in the open page once it shows up (pages load their rows a moment late). */
-export function revealSetting(label: string) {
-  const want = norm(label);
-  let tries = 0;
-  const timer = window.setInterval(() => {
-    tries += 1;
-    const root = document.querySelector('[data-testid="settings-scroll"]');
-    if (root) {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      let node: Node | null = walker.nextNode();
-      while (node) {
-        const el = node.parentElement;
-        if (el && norm((node.textContent ?? "").trim()) === want) {
-          window.clearInterval(timer);
-          el.scrollIntoView({ block: "center", behavior: "smooth" });
-          const previous = el.style.cssText;
-          el.style.cssText +=
-            ";background:color-mix(in srgb,var(--primary) 28%,transparent);border-radius:6px;outline:2px solid color-mix(in srgb,var(--primary) 60%,transparent);outline-offset:2px;transition:background .6s,outline-color .6s";
-          window.setTimeout(() => {
-            el.style.cssText = previous;
-          }, 2200);
-          return;
-        }
-        node = walker.nextNode();
-      }
-    }
-    if (tries > 30) window.clearInterval(timer);
-  }, 100);
-}
+export { revealSetting } from "./settings-search-entries";
 
 export function SettingsSearch({
   items,
@@ -124,14 +21,27 @@ export function SettingsSearch({
   const results = useMemo(() => {
     const words = norm(query).split(/\s+/).filter(Boolean);
     if (!words.length) return [];
-    const pool: Entry[] = [
+    const inAndroidApp = "BondBotNative" in window;
+    // A setting named like its section is that section: one row, found by either's words.
+    const sameAsSection = (entry: SettingsSearchEntry) =>
+      items.some((item) => item.id === entry.section && item.label === entry.label);
+    const pool: SettingsSearchEntry[] = [
       ...items.map((item) => ({
         section: item.id,
         label: item.label,
         group: "Section",
-        words: item.description ?? "",
+        words: `${item.description ?? ""} ${
+          SETTINGS_SEARCH_ENTRIES.find(
+            (entry) => entry.section === item.id && entry.label === item.label,
+          )?.words ?? ""
+        }`,
       })),
-      ...ENTRIES.filter((entry) => available.has(entry.section)),
+      ...SETTINGS_SEARCH_ENTRIES.filter(
+        (entry) =>
+          available.has(entry.section) &&
+          !sameAsSection(entry) &&
+          (!entry.androidApp || inAndroidApp),
+      ),
     ];
     return pool
       .map((entry) => {
@@ -145,20 +55,19 @@ export function SettingsSearch({
             : 2;
         return { entry, score };
       })
-      .filter((hit): hit is { entry: Entry; score: number } => hit !== null)
+      .filter((hit): hit is { entry: SettingsSearchEntry; score: number } => hit !== null)
       .sort((a, b) => a.score - b.score)
       .slice(0, 8)
       .map((hit) => hit.entry);
   }, [query, items, available]);
 
-  useEffect(() => {
-    if (!query) return;
-    const close = (event: PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) setQuery("");
-    };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [query]);
+  useEventListener(query ? document : null, "pointerdown", (event) => {
+    if (!box.current?.contains(event.target as Node)) setQuery("");
+  });
+  const pick = (entry: SettingsSearchEntry) => {
+    setQuery("");
+    onPick(entry.section, entry.group === "Section" ? null : entry.label);
+  };
 
   return (
     <div
@@ -184,6 +93,9 @@ export function SettingsSearch({
             event.stopPropagation();
             event.nativeEvent.stopImmediatePropagation();
             setQuery("");
+          } else if (event.key === "Enter" && results[0]) {
+            event.preventDefault();
+            pick(results[0]);
           }
         }}
         className="h-9 w-full rounded-lg border border-border bg-background ps-9 pe-9 text-body text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
@@ -211,10 +123,7 @@ export function SettingsSearch({
                 role="option"
                 aria-selected={false}
                 data-testid="settings-search-result"
-                onClick={() => {
-                  setQuery("");
-                  onPick(entry.section, entry.group === "Section" ? null : entry.label);
-                }}
+                onClick={() => pick(entry)}
                 className="flex w-full flex-col items-start rounded-lg px-3 py-2 text-start hover:bg-accent"
               >
                 <span className="text-body text-foreground">{entry.label}</span>

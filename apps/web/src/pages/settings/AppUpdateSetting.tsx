@@ -1,3 +1,4 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { Button } from "@rakazo/ui-web";
 import { CircleAlert, CircleCheck, Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -20,25 +21,40 @@ export function AppUpdateSetting() {
   const [checking, setChecking] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const started = useRef(0);
-  const timers = useRef<number[]>([]);
+  // The app's answer, held until the spinner has been seen.
+  const [answer, setAnswer] = useState<{ outcome: Outcome; wait: number } | null>(null);
 
   useEffect(() => {
     const w = window as unknown as {
       bondbotUpdateResult?: (status: string, text: string) => void;
     };
-    w.bondbotUpdateResult = (status, text) => {
-      const finish = () => {
-        setChecking(false);
-        setOutcome({ status: status as Outcome["status"], text });
-      };
-      const wait = Math.max(0, MIN_SPIN_MS - (Date.now() - started.current));
-      timers.current.push(window.setTimeout(finish, wait));
-    };
+    w.bondbotUpdateResult = (status, text) =>
+      setAnswer({
+        outcome: { status: status as Outcome["status"], text },
+        wait: Math.max(0, MIN_SPIN_MS - (Date.now() - started.current)),
+      });
     return () => {
       delete w.bondbotUpdateResult;
-      for (const timer of timers.current) window.clearTimeout(timer);
     };
   }, []);
+  useTimeout(
+    () => {
+      setChecking(false);
+      setOutcome(answer?.outcome ?? null);
+      setAnswer(null);
+    },
+    answer ? answer.wait : null,
+    answer,
+  );
+  // An answer ends the wait, so an earlier check can never report silence over a later one.
+  useTimeout(
+    () => {
+      setChecking(false);
+      setOutcome({ status: "silent", text: "" });
+    },
+    checking && !answer ? GIVE_UP_MS : null,
+    started.current,
+  );
 
   if (!app?.checkUpdate) return null;
   const version = app.appVersion?.() ?? "";
@@ -50,14 +66,6 @@ export function AppUpdateSetting() {
     setOutcome(null);
     setChecking(true);
     app?.checkUpdate?.();
-    timers.current.push(
-      window.setTimeout(() => {
-        setChecking((still) => {
-          if (still) setOutcome({ status: "silent", text: "" });
-          return false;
-        });
-      }, GIVE_UP_MS),
-    );
   }
 
   return (

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { createWriteStream } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { bestEffort } from "@rakazo/logging";
 import type { ElectronAutoUpdater } from "./auto-update.js";
 
 export interface ServerWindowsManifest {
@@ -80,12 +81,41 @@ export async function fetchServerWindowsManifest(
   };
 }
 
+const INSTALLER_FILE = /^BondBot-Setup-(.+)\.exe(\.\d+\.part)?$/;
+
 function safeInstallerName(version: string): string {
   const clean = version.replace(/[^a-zA-Z0-9._-]/g, "_");
   return `BondBot-Setup-${clean}.exe`;
 }
 
-export async function downloadServerWindowsInstaller(options: {
+async function sha256OfFile(filePath: string): Promise<string | null> {
+  const hash = createHash("sha256");
+  try {
+    for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  return hash.digest("hex");
+}
+
+/** Removes installers this version no longer needs, and downloads a closed app left unfinished. */
+export function removeStaleWindowsInstallers(tempDir: string, currentVersion: string) {
+  void bestEffort(
+    "remove old update downloads",
+    (async () => {
+      for (const name of await readdir(tempDir)) {
+        const match = INSTALLER_FILE.exec(name);
+        if (!match?.[1]) continue;
+        if (match[2] || compareSemver(match[1], currentVersion) <= 0) {
+          await rm(path.join(tempDir, name), { force: true });
+        }
+      }
+    })(),
+  );
+}
+
+interface InstallerDownloadOptions {
   origin: string;
   version: string;
   expectedSha256: string | null;
@@ -93,7 +123,41 @@ export async function downloadServerWindowsInstaller(options: {
   fetchWithSession: (input: string, init?: RequestInit) => Promise<Response>;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
-}): Promise<string> {
+}
+
+/** The launch prompt and the background updater ask for the same file; one download serves both. */
+const downloads = new Map<
+  string,
+  { file: Promise<string>; watchers: Set<(percent: number) => void> }
+>();
+
+export function downloadServerWindowsInstaller(options: InstallerDownloadOptions): Promise<string> {
+  const finalPath = path.join(options.tempDir, safeInstallerName(options.version));
+  const key = `${options.origin} ${finalPath}`;
+  const running = downloads.get(key);
+  if (running) {
+    if (options.onProgress) running.watchers.add(options.onProgress);
+    return running.file;
+  }
+  const watchers = new Set(options.onProgress ? [options.onProgress] : []);
+  const file = fetchInstaller(options, finalPath, (percent) => {
+    for (const watcher of watchers) watcher(percent);
+  }).finally(() => downloads.delete(key));
+  downloads.set(key, { file, watchers });
+  return file;
+}
+
+async function fetchInstaller(
+  options: InstallerDownloadOptions,
+  finalPath: string,
+  onProgress: (percent: number) => void,
+): Promise<string> {
+  const expected = options.expectedSha256?.toLowerCase() ?? null;
+  // A verified download from an earlier launch is the same file; do not fetch it again.
+  if (expected && (await sha256OfFile(finalPath)) === expected) {
+    onProgress(100);
+    return finalPath;
+  }
   const url = `${options.origin.replace(/\/+$/, "")}/api/desktop/windows`;
   const response = await options.fetchWithSession(url, {
     method: "GET",
@@ -106,13 +170,16 @@ export async function downloadServerWindowsInstaller(options: {
   }
 
   await mkdir(options.tempDir, { recursive: true });
-  const finalPath = path.join(options.tempDir, safeInstallerName(options.version));
   const partPath = `${finalPath}.${Date.now()}.part`;
   const totalBytes = Number(response.headers.get("content-length") ?? 0);
   const hash = createHash("sha256");
   const writer = createWriteStream(partPath);
+  // A failed write rejects through its callback below; without a listener the stream's own
+  // error event would also end the main process.
+  writer.on("error", () => {});
   const reader = response.body.getReader();
   let receivedBytes = 0;
+  let lastPercent = -1;
 
   try {
     while (true) {
@@ -124,8 +191,12 @@ export async function downloadServerWindowsInstaller(options: {
           writer.write(value, (error) => (error ? reject(error) : resolve()));
         });
         receivedBytes += value.byteLength;
-        if (totalBytes > 0 && options.onProgress) {
-          options.onProgress(Math.min(100, Math.round((receivedBytes / totalBytes) * 100)));
+        if (totalBytes > 0) {
+          const percent = Math.min(100, Math.round((receivedBytes / totalBytes) * 100));
+          if (percent !== lastPercent) {
+            lastPercent = percent;
+            onProgress(percent);
+          }
         }
       }
     }
@@ -133,9 +204,10 @@ export async function downloadServerWindowsInstaller(options: {
       writer.end((error?: Error | null) => (error ? reject(error) : resolve()));
     });
 
-    const digest = hash.digest("hex").toLowerCase();
-    if (options.expectedSha256 && digest !== options.expectedSha256.toLowerCase()) {
-      throw new Error("This update could not be verified. Reinstall BondBot from a trusted download.");
+    if (expected && hash.digest("hex") !== expected) {
+      throw new Error(
+        "This update could not be verified. Reinstall BondBot from a trusted download.",
+      );
     }
 
     await rm(finalPath, { force: true });
@@ -143,7 +215,7 @@ export async function downloadServerWindowsInstaller(options: {
     return finalPath;
   } catch (error) {
     writer.destroy();
-    await rm(partPath, { force: true }).catch(() => undefined);
+    await bestEffort("remove a partial update download", rm(partPath, { force: true }));
     throw error;
   }
 }

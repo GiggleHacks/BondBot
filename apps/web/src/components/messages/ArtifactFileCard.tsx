@@ -4,6 +4,7 @@ import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import {
   ATTACHMENT_IN_MEMORY_MAX_BYTES,
+  ATTACHMENT_MAX_BYTES,
   artifactPreviewKind,
   isAttachmentAudioMimeType,
 } from "@rakazo/contracts";
@@ -76,7 +77,12 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   async function startDownload() {
     setDownloadError(null);
     try {
-      if (tooLargeToOpen) downloadArtifactLink(props.artifactId);
+      // Past the small limit the browser streams the file itself; fetching it as bytes would hold
+      // it in the server's memory and the page's several times over. The Android app's saver
+      // takes bytes, so it keeps that path.
+      const streamed =
+        tooLargeToOpen || (props.size > ATTACHMENT_MAX_BYTES && !("BondBotNative" in window));
+      if (streamed) downloadArtifactLink(props.artifactId);
       else await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
     } catch {
       setDownloadError(t`Could not download ${props.name}. Try again.`);

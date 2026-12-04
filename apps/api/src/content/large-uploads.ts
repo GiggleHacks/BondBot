@@ -126,6 +126,25 @@ async function reservedBytes(deps: LargeUploadDeps, except: string): Promise<num
   return reserved;
 }
 
+/**
+ * Drops uploads nobody came back to. Without it they wait for someone to start another upload,
+ * and a staging file whose details were already removed is never looked at.
+ */
+export function sweepLargeUploads(deps: LargeUploadDeps): Promise<void> {
+  return exclusive("start", async () => {
+    await mkdir(uploadsDir(deps), { recursive: true });
+    await reservedBytes(deps, "");
+    for (const entry of await readdir(uploadsDir(deps))) {
+      const id = entry.endsWith(".part") ? entry.slice(0, -".part".length) : "";
+      if (!UPLOAD_ID.test(id) || (await readMeta(deps, id))) continue;
+      const info = await partInfo(deps, id);
+      if (info && Date.now() - info.mtimeMs > STALE_UPLOAD_MS) {
+        await rm(partFile(deps, id), { force: true });
+      }
+    }
+  });
+}
+
 async function diskFreeBytes(deps: LargeUploadDeps) {
   if (deps.freeBytes) return deps.freeBytes();
   const disk = await statfs(uploadsDir(deps));
@@ -188,12 +207,15 @@ export async function startLargeUpload(
   return exclusive("start", async () => {
     const existing = await readMeta(deps, uploadId);
     const info = await partInfo(deps, uploadId);
-    const offset = existing?.size === meta.size && info ? info.size : 0;
+    // An upload with nothing received yet is still one to resume: creating its files again here,
+    // outside its own lock, could empty the file under a piece that is being written.
+    const resumable = existing?.size === meta.size && info !== undefined;
+    const offset = resumable ? info.size : 0;
     const reserved = await reservedBytes(deps, uploadId);
     const free = await diskFreeBytes(deps);
     if (free - reserved - (meta.size * 2 - offset) < deps.minFreeBytes)
       throw new ClientError("BAD_REQUEST", "Not enough free space on the server for this file.");
-    if (offset === 0) {
+    if (!resumable) {
       await writeFile(partFile(deps, uploadId), new Uint8Array(), { mode: 0o600 });
       await writeFile(metaFile(deps, uploadId), JSON.stringify(meta), { mode: 0o600 });
     }
@@ -237,7 +259,23 @@ export function appendLargeUpload(
   });
 }
 
+/** Uploads being sealed. A second request for one joins it instead of failing once it is gone. */
+const completing = new Map<string, Promise<{ artifactId: string }>>();
+
 export function completeLargeUpload(
+  deps: LargeUploadDeps,
+  actor: Actor,
+  uploadId: string,
+): Promise<{ artifactId: string }> {
+  const key = JSON.stringify([actor.spaceId, actor.userId, uploadId]);
+  const running = completing.get(key);
+  if (running) return running;
+  const work = sealLargeUpload(deps, actor, uploadId).finally(() => completing.delete(key));
+  completing.set(key, work);
+  return work;
+}
+
+function sealLargeUpload(
   deps: LargeUploadDeps,
   actor: Actor,
   uploadId: string,

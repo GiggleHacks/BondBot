@@ -18,6 +18,14 @@ describe("chatSoundFor", () => {
     });
   });
 
+  it("ticks a reply's first piece as typing and a replaced step line as thinking", () => {
+    const first = event("thread.progress", { text: "Hello", streaming: true });
+    expect(chatSoundFor(first, "me", NOW)).toEqual({ streamed: { thinking: 0, typing: 5 } });
+    expect(chatSoundFor(event("thread.progress", { text: "Reading" }), "me", NOW)).toEqual({
+      streamed: { thinking: 1, typing: 0 },
+    });
+  });
+
   it("stays silent for a progress event that moves no text", () => {
     expect(chatSoundFor(event("thread.progress", { reset: true }), "me", NOW)).toBeNull();
   });

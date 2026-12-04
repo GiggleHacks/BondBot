@@ -57,10 +57,14 @@ export function ThemeBackdrop() {
 
     function build() {
       if (!canvas || !create || !kind) return;
-      const { width, height } = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.ceil(width / PIXEL));
-      canvas.height = Math.max(1, Math.ceil(height / PIXEL));
-      effect = create(kind, canvas.width, canvas.height, glitch);
+      const box = canvas.getBoundingClientRect();
+      const width = Math.max(1, Math.ceil(box.width / PIXEL));
+      const height = Math.max(1, Math.ceil(box.height / PIXEL));
+      // A resize too small to add an art pixel keeps the scene instead of starting it over.
+      if (effect && width === canvas.width && height === canvas.height) return;
+      canvas.width = width;
+      canvas.height = height;
+      effect = create(kind, width, height, glitch);
       // A still theme keeps one frame; otherwise the first frame avoids a blank flash.
       effect(ctx as CanvasRenderingContext2D, 4000);
     }

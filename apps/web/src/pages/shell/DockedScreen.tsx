@@ -176,6 +176,11 @@ export function DockedScreen({
   // Local addition (David, 2026-11-21): pinch to zoom the screen like a photo, drag to pan, double-tap
   // to zoom in and out. The layer is moved with a CSS transform, so nothing reloads or reconnects.
   const viewRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<HTMLDivElement | null>(null);
+  const attachView = useCallback((element: HTMLDivElement | null) => {
+    viewRef.current = element;
+    setView(element);
+  }, []);
   const zoomLayer = useRef<HTMLDivElement>(null);
   const zoom = useRef({ s: 1, x: 0, y: 0 });
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -313,7 +318,7 @@ export function DockedScreen({
     if (zoom.current.s < 1.02) applyZoom(1, 0, 0);
     beginGesture();
   };
-  const onZoomWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+  const onZoomWheel = (event: WheelEvent) => {
     if (!showing) return;
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
@@ -330,6 +335,8 @@ export function DockedScreen({
       applyZoom(zoom.current.s, zoom.current.x - event.deltaX, zoom.current.y - event.deltaY);
     }
   };
+  // React listens for wheel passively, where preventDefault cannot stop the browser zooming the page.
+  useEventListener(view, "wheel", onZoomWheel, { passive: false });
   // A new bot, full screen or not, entering control mode, or a screen that went away starts at 1x again.
   useEffect(() => {
     pointers.current.clear();
@@ -348,14 +355,13 @@ export function DockedScreen({
       style={{ marginTop: HEADER_OFFSET, height: height + DIVIDER_HEIGHT }}
     >
       <div
-        ref={viewRef}
+        ref={attachView}
         data-testid="docked-screen-view"
         data-full={full ? "" : undefined}
         onPointerDown={onZoomDown}
         onPointerMove={onZoomMove}
         onPointerUp={onZoomUp}
         onPointerCancel={onZoomUp}
-        onWheel={onZoomWheel}
         className={
           full
             ? "fixed inset-0 z-[70] bg-black"
