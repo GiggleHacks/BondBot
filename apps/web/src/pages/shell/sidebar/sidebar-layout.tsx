@@ -40,8 +40,9 @@ export function BotsSidebarLayout({
     onCollapsedChange: sidebar.setCollapsedPref,
     onPreviewCollapsedChange: sidebar.setCollapsed,
   });
+  // Hidden, the sidebar takes no room beside the chat; its CSS width stays for coming back.
   return (
-    <SidebarWidthContext value={width}>
+    <SidebarWidthContext value={hidden ? 0 : width}>
       <SidebarHiddenContext value={{ hidden, setHidden: sidebar.setHiddenPref }}>
         <SidebarProvider
           {...props}
