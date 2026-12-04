@@ -152,7 +152,7 @@ export function ResizableSidePanel({
           aria-valuemin={MIN_WIDTH}
           aria-valuemax={maxWidth}
           aria-valuenow={Math.round(width)}
-          className={`absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 touch-none cursor-col-resize border-0 bg-transparent hover:bg-border focus-visible:bg-border focus-visible:outline-none ${overlay ? "" : "md:block"}`}
+          className={`absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 touch-none cursor-col-resize border-0 bg-transparent hover:bg-sidebar-border focus-visible:bg-sidebar-border focus-visible:outline-none ${overlay ? "" : "md:block"}`}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.preventDefault();
