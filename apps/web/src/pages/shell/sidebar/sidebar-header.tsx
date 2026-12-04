@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { LayoutGrid, PanelLeftClose, Plus, Search } from "lucide-react";
+import { LayoutGrid, Plus, Search } from "lucide-react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
@@ -22,7 +22,6 @@ export function SidebarHeader({
   onToggleMultiview,
   searchOpen = false,
   onSearch,
-  onHide,
   bots,
   setMobileSidebarOpen,
   setPanel,
@@ -38,7 +37,6 @@ export function SidebarHeader({
   onToggleMultiview?: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
-  onHide?: () => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
@@ -79,24 +77,6 @@ export function SidebarHeader({
               className="app-no-drag max-md:hidden"
             >
               <Search className={ICON} strokeWidth={STROKE} aria-hidden="true" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {onHide && !mini ? (
-          <IconTooltip label={t`Hide sidebar`} side={labelSide}>
-            <Button
-              variant="floating"
-              size="icon"
-              aria-label={t`Hide sidebar`}
-              data-testid="sidebar-hide"
-              onClick={onHide}
-              className="app-no-drag max-md:hidden"
-            >
-              <PanelLeftClose
-                className={`${ICON} rtl:-scale-x-100`}
-                strokeWidth={STROKE}
-                aria-hidden="true"
-              />
             </Button>
           </IconTooltip>
         ) : null}

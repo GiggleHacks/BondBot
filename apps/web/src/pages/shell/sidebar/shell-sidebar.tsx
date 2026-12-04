@@ -110,7 +110,7 @@ export function ShellSidebar({
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
-  const { hidden, setHidden } = useBotsSidebarHidden();
+  const { hidden } = useBotsSidebarHidden();
   const {
     query,
     setQuery,
@@ -169,7 +169,6 @@ export function ShellSidebar({
           onToggleMultiview={onToggleMultiview}
           searchOpen={searchOpen}
           onSearch={toggleSearch}
-          onHide={() => setHidden(true)}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
