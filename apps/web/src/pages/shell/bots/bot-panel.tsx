@@ -25,6 +25,7 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -37,6 +38,7 @@ import {
   resolveBotVpnDisplay,
 } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
@@ -504,6 +506,14 @@ export function BotSettings({
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const routineCount = routines?.routines.length ?? 0;
+  const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+  const vpnOutage =
+    vpn?.overview?.supported && isBotVpnBroken(botVpn) && botVpn
+      ? {
+          status: botVpn,
+          label: vpnOutageLabel(botVpn, vpn.overview),
+        }
+      : null;
   const headerButtons = (
     <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
@@ -605,6 +615,34 @@ export function BotSettings({
           ) : null}
         </div>
         <div className="space-y-6">
+          {vpnOutage && vpn ? (
+            <div data-testid="bot-panel-vpn-alert" className="space-y-2">
+              <Notice tone={vpnOutage.status.state === "blocked" ? "error" : "warning"}>
+                {vpnOutage.status.state === "blocked"
+                  ? `VPN stopped working${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Kill Switch blocked internet.`
+                  : `VPN dropped${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Traffic fell back to direct connection.`}
+              </Notice>
+              <div className="flex flex-wrap gap-2">
+                <ComputerVpnPopover
+                  botId={bot.id}
+                  botName={bot.name}
+                  vpn={vpn}
+                  side="left"
+                  align="start"
+                  trigger={
+                    <Button variant="outline" size="sm">
+                      Change VPN
+                    </Button>
+                  }
+                />
+                {vpn.openVpnSettings ? (
+                  <Button variant="ghost" size="sm" onClick={vpn.openVpnSettings}>
+                    VPN settings
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {computer ? (
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}

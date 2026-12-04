@@ -228,14 +228,16 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     docked: screenDockActive,
   });
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
+  const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
   const vpn = useComputerVpn({
     rpc,
     spaceId: bootstrapMe?.spaceId ?? selectedSpaceId() ?? undefined,
     refreshBots,
     openVpnSettings: () => openSettings("vpn"),
+    botNames,
+    onOpenBotVpn: openBot,
   });
   const [teamVpnChoice, setTeamVpnChoice] = useState<PendingVpnChoice | null>(null);
-  const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
   // On a phone, the Back gesture closes the newest open layer instead of leaving the app.
   useBackLayer(multiviewOpen, () => multiviewOpenPreference.set(false), isMobileSidebar);
   // The chat list is the phone's home screen, so it is not a Back layer (see useMobileSidebar).

@@ -40,12 +40,9 @@ import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-d
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
-import {
-  ComputerVpnFlagChip,
-  ComputerVpnPopover,
-  DedicatedComputerBadge,
-} from "../computer-vpn-control";
+import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { isBotVpnBroken } from "../use-computer-vpn";
 import type { RosterDropAction, RosterDropTarget } from "./roster-drop";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import { StopAllButton } from "./stop-all-button";
@@ -283,11 +280,21 @@ export function SidebarRoster({
                   item.kind === "bot" &&
                   (rosterHasUndismissedRunError(item.chat.runErrorId, dismissedRunErrorIds) ||
                     (active?.id === item.chat.id && Boolean(displayedRunError)));
+                const botVpn =
+                  item.kind === "bot" && vpn?.overview?.supported
+                    ? vpn.overview.bots[item.chat.id]
+                    : undefined;
+                const vpnBroken = isBotVpnBroken(botVpn);
+                const hasVpn = Boolean(botVpn);
                 const compactStatusLabel =
                   (compact || mini || tiles) && item.kind === "bot"
                     ? rowError
                       ? t`Error`
-                      : compactRosterStatusLabel(item.chat.status)
+                      : vpnBroken
+                        ? botVpn?.state === "blocked"
+                          ? "VPN blocked"
+                          : "VPN dropped"
+                        : compactRosterStatusLabel(item.chat.status)
                     : null;
                 const previewLine =
                   workStatusLabel ??
@@ -311,12 +318,6 @@ export function SidebarRoster({
                 const rowSameList =
                   Boolean(draggedBotId) && groupBotIds.includes(draggedBotId ?? "");
                 const rowDropKey = `row:${item.kind}:${item.chat.id}`;
-                const botVpn =
-                  item.kind === "bot" && vpn?.overview?.supported
-                    ? vpn.overview.bots[item.chat.id]
-                    : undefined;
-                const hasVpn = Boolean(botVpn);
-                const hasDedicatedComputer = botVpn?.computerMode === "dedicated";
                 const groupMembers =
                   item.kind === "group" && item.chat.id === activeSnapshot?.groupId
                     ? (activeSnapshot.members ?? item.chat.members)
@@ -420,8 +421,8 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[48px]" : "ps-2.5"}`
-                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 max-md:py-3 ${hasVpn ? "ps-[52px] max-md:ps-[62px]" : "ps-2.5"}`
+                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[40px]" : "ps-2.5"}`
+                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 max-md:py-3 ${hasVpn ? "ps-[44px] max-md:ps-[50px]" : "ps-2.5"}`
                     } text-start ${
                       selected || rosterDropKey === rowDropKey
                         ? "bg-sidebar-accent"
@@ -434,21 +435,9 @@ export function SidebarRoster({
                         {ASLEEP_LABEL}
                       </span>
                     ) : null}
-                    {!mini && !tiles && hasDedicatedComputer ? (
-                      <DedicatedComputerBadge
-                        botVpn={botVpn}
-                        asleep={item.kind === "bot" ? item.chat.computerAsleep : undefined}
-                        className="absolute start-1.5 top-1/2 w-10 -translate-y-[calc(50%+8px)]"
-                      />
-                    ) : null}
                     {mini || tiles ? (
                       <span className="relative shrink-0">
                         {avatar}
-                        <DedicatedComputerBadge
-                          botVpn={botVpn}
-                          asleep={item.kind === "bot" ? item.chat.computerAsleep : undefined}
-                          className="absolute -start-0.5 top-0 rounded bg-sidebar/90 p-px"
-                        />
                         {rowError ? (
                           <span
                             aria-hidden="true"
@@ -571,16 +560,27 @@ export function SidebarRoster({
                           <div className="mt-1 flex items-center gap-2">
                             <div
                               dir="auto"
-                              data-roster-preview={!workStatusLabel ? "true" : undefined}
+                              data-roster-preview={
+                                !workStatusLabel && !vpnBroken ? "true" : undefined
+                              }
+                              data-roster-vpn-alert={vpnBroken ? botVpn?.state : undefined}
                               className={`min-w-0 flex-1 truncate text-label max-md:text-body-sm ${
-                                workStatusLabel
-                                  ? "font-semibold text-status-working"
-                                  : item.chat.unread
-                                    ? "font-medium text-foreground/75"
-                                    : "text-muted-foreground"
+                                vpnBroken && !workStatusLabel
+                                  ? botVpn?.state === "blocked"
+                                    ? "font-medium text-destructive"
+                                    : "font-medium text-warning"
+                                  : workStatusLabel
+                                    ? "font-semibold text-status-working"
+                                    : item.chat.unread
+                                      ? "font-medium text-foreground/75"
+                                      : "text-muted-foreground"
                               }`}
                             >
-                              {rosterLine}
+                              {vpnBroken && !workStatusLabel
+                                ? botVpn?.state === "blocked"
+                                  ? "VPN stopped working"
+                                  : "VPN dropped"
+                                : rosterLine}
                             </div>
                             {item.chat.unread ? (
                               <UnreadBadge count={item.chat.unreadCount} />
@@ -668,10 +668,8 @@ export function SidebarRoster({
                             onClick={(event) => event.stopPropagation()}
                             className={`absolute z-10 opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               mini || tiles
-                                ? "bottom-0.5 start-0.5 rounded-md bg-sidebar"
-                                : hasDedicatedComputer
-                                  ? "start-1.5 top-1/2 -translate-y-[calc(50%-7px)] rounded-md"
-                                  : "start-1.5 top-1/2 -translate-y-1/2 rounded-md"
+                                ? "bottom-0.5 start-0.5 rounded-full bg-sidebar"
+                                : "start-2 top-1/2 -translate-y-1/2 rounded-full"
                             }`}
                           >
                             <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />

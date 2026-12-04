@@ -330,6 +330,7 @@ export function ShellChatArea({
               openChatSettings={openChatSettings}
               setPanel={setPanel}
               setModelFocusRequest={setModelFocusRequest}
+              vpn={vpn}
             />
           }
         >
