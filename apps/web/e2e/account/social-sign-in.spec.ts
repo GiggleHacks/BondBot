@@ -55,8 +55,9 @@ test("sign-in offers Google and Apple before email", async ({ page }, testInfo) 
   expect(emailBox && googleBox && Math.abs(emailBox.width - googleBox.width) < 2).toBeTruthy();
   expect(emailBox && googleBox && Math.abs(emailBox.height - googleBox.height) < 2).toBeTruthy();
 
+  // BondBot's appearances are all dark-based and ignore the OS colour scheme.
   await page.emulateMedia({ colorScheme: "light" });
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await captureScreenshot(page, testInfo, "sign-in-chooser");
 
   await page.emulateMedia({ colorScheme: "dark" });
