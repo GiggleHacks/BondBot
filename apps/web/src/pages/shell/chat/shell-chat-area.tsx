@@ -234,6 +234,8 @@ export function ShellChatArea({
         </Suspense>
       ) : (
         <ChatColumn
+          pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+          onJumpToMessage={jumpToReplyMessage}
           drawerOpen={mobileSidebarOpen}
           covered={panelCoversChat}
           findOpen={findOpen}

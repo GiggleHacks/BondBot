@@ -49,11 +49,15 @@ export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uin
   if (saveWithAndroidApp(name, mimeType, bytes)) return;
   const blob = new Blob([new Uint8Array(bytes)], { type: mimeType });
   const url = URL.createObjectURL(blob);
+  downloadArtifactUrl(name, url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function downloadArtifactUrl(name: string, url: string): void {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
   anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Lets the browser stream a file too large to hold in the page. */

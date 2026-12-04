@@ -186,7 +186,11 @@ export function ComputerOverlay({
               >
                 {takingControl ? (
                   <>
-                    <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                    <Loader2
+                      size={14}
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden
+                    />
                     Taking control…
                   </>
                 ) : (
@@ -271,7 +275,11 @@ export function ComputerOverlay({
                   className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
                 >
                   <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-white/20">
-                    <Loader2 size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
+                    <Loader2
+                      size={12}
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden
+                    />
                     Taking control…
                   </span>
                 </div>

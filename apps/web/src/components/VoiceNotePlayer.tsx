@@ -1,7 +1,7 @@
 // Local addition (David, 2026-11-20): Telegram-style voice note player for audio attachments.
 import { Spinner } from "@rakazo/ui-web";
 import { Download, Pause, Play } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../lib/pages/artifact-open";
 import {

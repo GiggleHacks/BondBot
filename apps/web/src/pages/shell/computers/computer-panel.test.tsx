@@ -293,9 +293,9 @@ it("lets a running preview take control on click while keeping full screen on it
   expect(container.querySelector('[data-testid="computer-preview-control"]')).toBeNull();
   expect(container.querySelector<HTMLIFrameElement>("iframe")?.style.pointerEvents).toBe("auto");
   expect(container.querySelector('[data-testid="computer-preview-control-ring"]')).not.toBeNull();
-  expect(container.querySelector('[data-testid="computer-preview-control-tag"]')?.textContent).toContain(
-    "You're in control",
-  );
+  expect(
+    container.querySelector('[data-testid="computer-preview-control-tag"]')?.textContent,
+  ).toContain("You're in control");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[data-testid="computer-preview-release"]')?.click(),
   );

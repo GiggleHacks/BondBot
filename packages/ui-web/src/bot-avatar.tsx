@@ -2,6 +2,7 @@ import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
 import {
   BOT_COLOR_LIST,
   BOT_COLORS,
+  isBotAvatarFileUrl,
   isOperatorBotAvatarSet,
   isPixelBotAvatarSet,
 } from "@rakazo/contracts";
@@ -26,7 +27,7 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo } from "react";
+import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
@@ -59,9 +60,8 @@ export function parseBotAvatar(
   imageUrl?: string;
 } {
   if (!rawColor) return { color: "#F97316", isImage: false };
-  // Only data: image URLs are rendered. Arbitrary http(s)/blob values in `color`
-  // must not become <img src> (SSRF / tracking when other members view the bot).
-  if (rawColor.startsWith("data:image/")) {
+  // Arbitrary URLs would let someone track other members viewing the bot.
+  if (rawColor.startsWith("data:image/") || isBotAvatarFileUrl(rawColor)) {
     return { color: "#F97316", isImage: true, imageUrl: rawColor };
   }
   if (rawColor.includes("::shape_")) {
@@ -106,16 +106,19 @@ export const BotAvatar = memo(function BotAvatar({
   className,
 }: BotAvatarProps) {
   const isWorking = isRunWorking(status);
+  const [failedImage, setFailedImage] = useState<string>();
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
-  const effectiveId = identity || parsed.color || "agent";
+  const { imageUrl, shapeIndex } = parsed;
+  const avatarColor = parsed.isImage ? DEFAULT_BOT_AVATAR_COLOR : parsed.color;
+  const effectiveId = identity || avatarColor || "agent";
 
   const colorDef = useMemo(
-    () => resolvePersonaColorDef(effectiveId, parsed.color),
-    [effectiveId, parsed.color],
+    () => resolvePersonaColorDef(effectiveId, avatarColor),
+    [effectiveId, avatarColor],
   );
 
-  if (parsed.isImage && parsed.imageUrl) {
+  if (imageUrl && imageUrl !== failedImage) {
     return (
       <div
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
@@ -123,7 +126,12 @@ export const BotAvatar = memo(function BotAvatar({
         style={{ width: size, height: size }}
       >
         <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
+          <img
+            src={imageUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            onError={() => setFailedImage(imageUrl)}
+          />
         </div>
         {isWorking ? (
           <svg
@@ -152,7 +160,7 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  if (parsed.shapeIndex === undefined && isPixelBotAvatarSet(avatarSet)) {
+  if (shapeIndex === undefined && isPixelBotAvatarSet(avatarSet)) {
     const props = {
       set: avatarSet,
       color: colorDef.hex,
@@ -167,7 +175,7 @@ export const BotAvatar = memo(function BotAvatar({
       <PixelAvatar key={effectiveId} {...props} activity={activity} />
     );
   }
-  if (parsed.shapeIndex === undefined && isOperatorBotAvatarSet(avatarSet)) {
+  if (shapeIndex === undefined && isOperatorBotAvatarSet(avatarSet)) {
     const props = {
       set: avatarSet,
       color: colorDef.hex,
@@ -181,7 +189,7 @@ export const BotAvatar = memo(function BotAvatar({
       <OperatorAvatar key={effectiveId} {...props} activity={activity} />
     );
   }
-  if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
+  if (shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
@@ -196,7 +204,7 @@ export const BotAvatar = memo(function BotAvatar({
       />
     );
   }
-  if (parsed.shapeIndex === undefined) {
+  if (shapeIndex === undefined) {
     return (
       <OrganicAvatar
         color={colorDef.hex}
@@ -212,7 +220,7 @@ export const BotAvatar = memo(function BotAvatar({
     <MascotAvatar
       color={colorDef.hex}
       seed={avatarIdentitySeed(effectiveId)}
-      body={shippedBotAvatarShapePath(parsed.shapeIndex)}
+      body={shippedBotAvatarShapePath(shapeIndex)}
       viewBox={VIEWBOX}
       eyes={SHIPPED_BOT_AVATAR_EYES}
       size={size}

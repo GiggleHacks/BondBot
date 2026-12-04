@@ -23,6 +23,8 @@ const { speak, activeCall } = vi.hoisted(() => ({
   speak: vi.fn(async () => undefined),
   activeCall: { current: null as { phase: string } | null },
 }));
+// The microphone picker reads devices; these tests cover the voice provider.
+vi.mock("./MicrophoneSetting", () => ({ MicrophoneSetting: () => null }));
 vi.mock("../../lib/calls/tts.js", () => ({ speaker: { speak, state: {} } }));
 vi.mock("../../lib/calls/call-session", () => ({ useCallSession: () => activeCall.current }));
 vi.mock("../../lib/query/rpc", () => ({
@@ -35,10 +37,13 @@ vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray) => parts.join("");
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, OptionSelect, Switch, useCopyText } = await importOriginal<typeof UiWeb>();
+  const { Disclosure, Label, OptionSelect, Switch, useCopyText } =
+    await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: ({
       variant: _variant,
@@ -57,6 +62,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Disclosure,
     OptionSelect,
     Switch,
+    Label,
     useCopyText,
   };
 });

@@ -9,7 +9,7 @@ import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Button, Popover, PopoverContent, PopoverTrigger, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Star } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { shortModelLabel } from "../lib/model-label";
 import { useSave, useSpaceQueries } from "../lib/query/query";
 import { ModelBrandIcon, modelBrandColor, modelBrandInfo, modelBrandKey } from "./ModelBrandIcon";

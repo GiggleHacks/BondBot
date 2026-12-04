@@ -45,10 +45,10 @@ Servers often have far more disk than the current upload path can use.
 
 ## Settings
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `MAX_LARGE_UPLOAD_SIZE_MB` | 10240 | Largest streamed upload. `0` turns the path off. |
-| `UPLOAD_MIN_FREE_GB` | 500 | Free space an upload must leave. |
+| Variable                   | Default | Meaning                                          |
+| -------------------------- | ------- | ------------------------------------------------ |
+| `MAX_LARGE_UPLOAD_SIZE_MB` | 10240   | Largest streamed upload. `0` turns the path off. |
+| `UPLOAD_MIN_FREE_GB`       | 500     | Free space an upload must leave.                 |
 
 ## Calls made by the builder
 

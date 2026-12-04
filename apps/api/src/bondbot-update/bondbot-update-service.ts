@@ -50,7 +50,7 @@ export class BondbotUpdateForbiddenError extends ClientError {
   }
 }
 
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 

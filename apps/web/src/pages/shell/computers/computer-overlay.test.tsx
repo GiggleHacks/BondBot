@@ -177,20 +177,20 @@ it("shows clear control transfer and active control indicators", async () => {
     takingControl: true,
     embeddedScreenUrl: "https://screen.example.test/",
   });
-  expect(container.querySelector('[data-testid="computer-overlay-taking-control"]')?.textContent).toContain(
-    "Taking control…",
-  );
+  expect(
+    container.querySelector('[data-testid="computer-overlay-taking-control"]')?.textContent,
+  ).toContain("Taking control…");
   await render("running", vi.fn(), {
     hasControl: true,
     embeddedScreenUrl: "https://screen.example.test/",
   });
-  expect(container.querySelector('[data-testid="computer-overlay-control-status"]')?.textContent).toContain(
-    "You're in control",
-  );
+  expect(
+    container.querySelector('[data-testid="computer-overlay-control-status"]')?.textContent,
+  ).toContain("You're in control");
   expect(container.querySelector('[data-testid="computer-overlay-control-ring"]')).not.toBeNull();
-  expect(container.querySelector('[data-testid="computer-overlay-control-badge"]')?.textContent).toContain(
-    "You're in control",
-  );
+  expect(
+    container.querySelector('[data-testid="computer-overlay-control-badge"]')?.textContent,
+  ).toContain("You're in control");
 });
 
 it("offers no screenshot of the user's own machine, which has no screen in the app", async () => {

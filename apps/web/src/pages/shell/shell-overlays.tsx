@@ -1,12 +1,6 @@
-import type {
-  Bot,
-  BotAvatarSet,
-  LabFeature,
-  Me,
-  Space,
-  SpaceMemoryConfig,
-} from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
 import { parseLabs } from "@rakazo/contracts";
+import type { connectedAppMarks } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
@@ -127,7 +121,6 @@ export function SettingsOverlays({
   bootstrapMe,
   setBootstrapMe,
   messagingEnabled,
-  memoryConfig,
   peerConversation,
   setPeerConversation,
   active,
@@ -135,6 +128,7 @@ export function SettingsOverlays({
   openNewSpace,
   vpn,
   botNames,
+  onOpenBot,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -153,7 +147,6 @@ export function SettingsOverlays({
   bootstrapMe: Me | null | undefined;
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
   messagingEnabled: boolean;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
   peerConversation: { peerBotId: string; peerBotName: string } | null;
   setPeerConversation: (peer: null) => void;
   active: Bot | undefined;
@@ -161,6 +154,7 @@ export function SettingsOverlays({
   openNewSpace: () => void;
   vpn: ComputerVpnController;
   botNames: ReadonlyMap<string, string>;
+  onOpenBot: (bot: Bot) => void;
 }) {
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
@@ -201,7 +195,6 @@ export function SettingsOverlays({
           billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
-          canConfigureComputers={bootstrapMe?.isAdmin === true}
           onSandboxProviderChange={(sandboxProvider) =>
             setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev))
           }
@@ -240,10 +233,7 @@ export function SettingsOverlays({
           }}
           onAccountImported={refreshSpaces}
           onImportAgent={() => setOverlay({ kind: "import" })}
-          memoryConfig={memoryConfig}
-          onMemoryConfigChange={(config) => {
-            void writeSaved(queryClient, queries.memory.providerConfig.queryKey(), () => config);
-          }}
+          onOpenBot={onOpenBot}
           onVoiceStatusMaybeChanged={async () => {
             invalidateVoiceConsent();
             try {

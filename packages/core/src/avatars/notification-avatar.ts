@@ -1,6 +1,7 @@
 import type { OperatorBotAvatarSet, PixelBotAvatarSet } from "@rakazo/contracts";
 import {
   BotAvatarValueSchema,
+  isBotAvatarFileUrl,
   isOperatorBotAvatarSet,
   isPixelBotAvatarSet,
   parseBotAvatarValue,
@@ -44,6 +45,7 @@ export function notificationAvatarSource(
   pixelDesigns?: Readonly<Record<PixelBotAvatarSet, PixelAvatarDesign>>,
   operatorSvg?: (set: OperatorBotAvatarSet, color: string) => string,
 ): string {
+  if (isBotAvatarFileUrl(bot.color)) return bot.color;
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;

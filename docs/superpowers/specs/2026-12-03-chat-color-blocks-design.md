@@ -38,19 +38,19 @@ The user picked tinted blocks over a louder look with coloured, glowing bubbles.
 
 A new choice, **Spectrum**, in Settings > General > Chat colors.
 
-| Kind                                              | Hue    | Dark value |
-| ------------------------------------------------- | ------ | ---------- |
-| Thinking                                          | violet | `#a78bfa`  |
-| Terminal                                          | green  | `#4ade80`  |
-| Web                                               | cyan   | `#22d3ee`  |
-| Computer (tool steps and the computer card)       | blue   | `#60a5fa`  |
-| Files (tool steps and file cards)                 | amber  | `#fbbf24`  |
-| Memory                                            | magenta | `#e879f9` |
-| Other tools                                       | slate  | `#94a3b8`  |
-| Needs you (questions, approvals, secrets, drafts) | pink   | `#f472b6`  |
-| Helpers and bot-to-bot messages                   | orange | `#fb923c`  |
-| Routine events                                    | teal   | `#2dd4bf`  |
-| Failed                                            | red    | theme `destructive` |
+| Kind                                              | Hue     | Dark value          |
+| ------------------------------------------------- | ------- | ------------------- |
+| Thinking                                          | violet  | `#a78bfa`           |
+| Terminal                                          | green   | `#4ade80`           |
+| Web                                               | cyan    | `#22d3ee`           |
+| Computer (tool steps and the computer card)       | blue    | `#60a5fa`           |
+| Files (tool steps and file cards)                 | amber   | `#fbbf24`           |
+| Memory                                            | magenta | `#e879f9`           |
+| Other tools                                       | slate   | `#94a3b8`           |
+| Needs you (questions, approvals, secrets, drafts) | pink    | `#f472b6`           |
+| Helpers and bot-to-bot messages                   | orange  | `#fb923c`           |
+| Routine events                                    | teal    | `#2dd4bf`           |
+| Failed                                            | red     | theme `destructive` |
 
 - Block: 3px left edge in the hue, fill at about 10% of the hue, square left corners.
 - Tool steps: each step row is its own slim block.

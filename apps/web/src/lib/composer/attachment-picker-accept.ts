@@ -13,6 +13,7 @@ export function attachmentPickerAccept(userAgent: string): string {
     ".rar",
     ".7z",
     ".csv",
+    ".log",
     ".xls",
     ".xlsx",
     ".docx",
@@ -20,5 +21,6 @@ export function attachmentPickerAccept(userAgent: string): string {
     // Windows often has no MIME type for these.
     ".mkv",
     ".avi",
+    ".epub",
   ].join(",");
 }

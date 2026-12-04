@@ -54,6 +54,7 @@
   const checkButton = document.getElementById("check");
   const continueButton = document.getElementById("continue");
   const quitButton = document.getElementById("quit");
+  document.querySelector('label[for="mode-new"]').hidden = bridge?.thisComputer === false;
 
   const STACK_POLL_MS = 1000;
   const RECONNECT_MS = 5000;

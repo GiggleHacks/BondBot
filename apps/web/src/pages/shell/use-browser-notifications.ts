@@ -18,7 +18,10 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
 import { chatSoundForAlert } from "../../lib/sounds/chat-sound-events";
 import { chatSounds } from "../../lib/sounds/chat-sounds";
-import { organizationsChanged } from "../../lib/spaces/organizations";
+import {
+  organizationsChanged,
+  organizationUnreadMayHaveChanged,
+} from "../../lib/spaces/organizations";
 import { useEventListener } from "../../lib/use-event-listener";
 import { voiceNotes } from "../../lib/voice-notes/voice-notes";
 
@@ -35,7 +38,10 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
-  openChat: (chat: Pick<ChatAlert, "botId" | "groupId">) => void;
+  openChat: (
+    chat: Pick<ChatAlert, "botId" | "groupId"> &
+      Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
+  ) => void;
   /** The signed-in person, whose own messages never notify them. */
   meId: string | undefined;
   notificationSounds?: boolean;
@@ -124,9 +130,12 @@ export function useBrowserNotifications(
       const cue = soundEnabled.current ? chatSoundForAlert(alert.kind) : null;
       if (cue) chatSounds.play(cue, alert.threadId);
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-      const isOpen = alert.groupId
-        ? alert.groupId === activeGroupId.current
-        : !activeGroupId.current && alert.botId === activeBotId.current;
+      // A team-chat conversation's thread is never the chat on screen.
+      const isOpen =
+        !alert.externalConversationId &&
+        (alert.groupId
+          ? alert.groupId === activeGroupId.current
+          : !activeGroupId.current && alert.botId === activeBotId.current);
       // A Multiview tile showing this chat in a focused window has already shown it.
       if (
         !alert.groupId &&
@@ -171,9 +180,12 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          void organizationUnreadMayHaveChanged();
+        } else if (frame.type === "organizations") {
+          void organizationsChanged();
+          // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
-        } else if (frame.type === "organizations") void organizationsChanged();
-        else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        } else if (frame.type === "computerUpdates") computerUpdates.signalled();
         else if (frame.type === "voiceNotes") voiceNotes.serverChanged();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);

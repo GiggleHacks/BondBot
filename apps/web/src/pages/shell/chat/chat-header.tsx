@@ -25,6 +25,7 @@ import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
 
@@ -94,7 +95,7 @@ export function ChatHeader({
       data-testid="chat-header"
       className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 pt-2 pb-3 md:grid-cols-[1fr_minmax(0,auto)_1fr] md:px-[22px] [&_button]:pointer-events-auto"
     >
-      <div className="flex items-center">
+      <div className="flex items-center gap-2">
         {macChrome ? <WindowChrome className="md:hidden" /> : null}
         <Button
           variant="floating"
@@ -106,6 +107,7 @@ export function ChatHeader({
         >
           <ChevronLeft strokeWidth={1.75} className="size-5" />
         </Button>
+        <MessagePinsMenu />
       </div>
       <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">
         {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (

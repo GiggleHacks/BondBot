@@ -591,7 +591,9 @@ export function MultiviewTile({
                       style={{ pointerEvents: controlling && !frame.held ? "auto" : "none" }}
                       className={cn(
                         "h-full w-full border-0 [color-scheme:normal]",
-                        frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent",
+                        frame.held
+                          ? "absolute inset-0 z-[2] bg-black"
+                          : "relative z-[1] bg-transparent",
                       )}
                     />
                   ),

@@ -16,6 +16,7 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
+import type { PluggableList } from "unified";
 import { unified } from "unified";
 import type { HastNode } from "./table-utils";
 import "./markdown.web.css";
@@ -53,11 +54,14 @@ import {
   RemoteImagesContext,
   remoteImageRenders,
   remoteMarkdownImage,
+  withBlockMentions as rewriteBlockMentions,
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
+import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
+import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
@@ -86,6 +90,16 @@ const NUMBER_PATTERN =
   /(?<![\p{L}\p{N}_]-?)\d+(?:[.,:/-]\d+)*%?(?=\p{L}{0,3}(?![\p{L}\p{N}_]))(?![.,:/-]\d)/gu;
 const NUMBER_SKIPPED_TAGS = new Set(["a", "code", "pre", "table", "svg"]);
 
+/** A formula keeps its digits: math nodes carry `data-math` or a `math-*` class. */
+function isMathNode(node: HastNode) {
+  if (node.properties?.["data-math"] !== undefined) return true;
+  const classes = node.properties?.className;
+  return (
+    Array.isArray(classes) &&
+    classes.some((name) => typeof name === "string" && name.startsWith("math-"))
+  );
+}
+
 /** Wraps numbers in prose in `rk-chat-number`, which the app's chat colours can tint. */
 function markNumbers() {
   const split = (value: string): HastNode[] => {
@@ -108,7 +122,7 @@ function markNumbers() {
   };
   return (tree: HastNode) => {
     const walk = (node: HastNode) => {
-      if (!node.children || NUMBER_SKIPPED_TAGS.has(node.tagName ?? "")) return;
+      if (!node.children || NUMBER_SKIPPED_TAGS.has(node.tagName ?? "") || isMathNode(node)) return;
       node.children = node.children.flatMap((child) => {
         if (child.type === "text") return split(child.value ?? "");
         walk(child);
@@ -717,6 +731,14 @@ const components: Components = {
     );
   },
   pre: MarkdownPre,
+  span({ node, children, ...props }) {
+    const display = node?.properties["data-math"];
+    const source = node?.properties["data-math-source"];
+    if ((display === "inline" || display === "block") && typeof source === "string") {
+      return <MarkdownMath tex={codeText(node)} source={source} display={display === "block"} />;
+    }
+    return <span {...props}>{children}</span>;
+  },
   table({ node, children, ...props }) {
     return (
       <MarkdownTable node={node} tableProps={props}>
@@ -781,8 +803,17 @@ export function LinkifiedText({
   );
 }
 
-const remarkPlugins = [remarkGfm, remarkBreaks];
-const rehypePlugins = [preserveSkippedTableText, markNumbers];
+const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
+const blockParser = unified().use(remarkParse).use(remarkPlugins);
+
+export function withBlockMentions(
+  blocks: Parameters<typeof rewriteBlockMentions>[0],
+  mentions: Parameters<typeof rewriteBlockMentions>[1],
+) {
+  return rewriteBlockMentions(blocks, mentions, blockParser);
+}
+
+const rehypePlugins = [preserveSkippedTableText, rehypeDisplayMath, markNumbers];
 
 // MarkdownImage decides what an image source may do, so it receives the source as written.
 function urlTransform(url: string, key: string) {
@@ -850,7 +881,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-const blockParser = unified().use(remarkParse).use(remarkGfm);
 // Link and footnote definitions apply to the whole document, so such text is never split.
 const definition = /\]:/;
 
@@ -947,9 +977,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  markRemoteImageLoaded,
   RemoteImagesContext,
+  remoteImageRenders,
   useLinkFavicon,
-  withBlockMentions,
 } from "./markdown";
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";

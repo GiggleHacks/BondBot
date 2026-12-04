@@ -36,6 +36,7 @@ export type SendItem = {
   imageHandling: "confirm" | "file";
   replyToMessageId?: string;
   replyQuote?: string;
+  replyQuotes?: { messageId: string; text: string; comment?: string }[];
   fromPage?: true;
   files: QueuedFile[];
   createdAt: number;
@@ -563,6 +564,7 @@ class SendQueue {
           ...(artifactIds.length ? { artifactIds } : {}),
           ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
           ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
+          ...(item.replyQuotes?.length ? { replyQuotes: item.replyQuotes } : {}),
           ...(item.fromPage ? { fromPage: true as const } : {}),
         } as never);
         await this.cancel(item.clientNonce);
