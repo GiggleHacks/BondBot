@@ -1,6 +1,6 @@
 // The web server's own middleware: what `vite preview` (and, where it applies, the dev server)
 // adds in front of the built app, and what the standalone server runs without Vite.
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import http from "node:http";
@@ -590,6 +590,29 @@ let hostStatsCache: {
 const HOST_STATS_CACHE_MS = 1500;
 const SESSION_COOKIE_RE = /(?:^|;\s*)(?:__Secure-)?[a-z0-9_.-]*session_token=[^;]+/i;
 
+/** Cookies the API has confirmed belong to a signed-in session, until when (ms). */
+const verifiedSessions = new Map<string, number>();
+const SESSION_TRUST_MS = 60_000;
+
+/** Whether the API knows this cookie's session; a look-alike cookie name alone is not enough. */
+async function hasLiveSession(api: string, cookie: string): Promise<boolean> {
+  const key = createHash("sha256").update(cookie).digest("hex");
+  if ((verifiedSessions.get(key) ?? 0) > Date.now()) return true;
+  try {
+    const res = await fetch(`${api}/api/auth/get-session`, {
+      headers: { cookie },
+      signal: AbortSignal.timeout(3_000),
+    });
+    const body = res.ok ? ((await res.json()) as { session?: unknown } | null) : null;
+    if (!body?.session) return false;
+    if (verifiedSessions.size > 1_000) verifiedSessions.clear();
+    verifiedSessions.set(key, Date.now() + SESSION_TRUST_MS);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readHostStats() {
   const now = Date.now();
   if (hostStatsCache && now - hostStatsCache.at < HOST_STATS_CACHE_MS) {
@@ -641,16 +664,16 @@ export function attachPreviewMiddleware(
     const pathname = req.url?.split("?", 1)[0] ?? "/";
     if (pathname !== "/host-stats") return next();
     const cookie = typeof req.headers.cookie === "string" ? req.headers.cookie : "";
-    if (!SESSION_COOKIE_RE.test(cookie)) {
-      res.statusCode = 401;
-      res.setHeader("content-type", "application/json; charset=utf-8");
-      res.setHeader("cache-control", "no-store");
-      res.end(JSON.stringify({ error: "Unauthorized" }));
-      return;
-    }
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(readHostStats()));
+    void (async () => {
+      if (!SESSION_COOKIE_RE.test(cookie) || !(await hasLiveSession(settings.api, cookie))) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
+      res.end(JSON.stringify(readHostStats()));
+    })();
   });
   middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";

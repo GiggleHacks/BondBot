@@ -145,10 +145,17 @@ export function sweepLargeUploads(deps: LargeUploadDeps): Promise<void> {
   });
 }
 
-async function diskFreeBytes(deps: LargeUploadDeps) {
-  if (deps.freeBytes) return deps.freeBytes();
+/**
+ * Free bytes, and the floor an upload must leave: the configured floor, but never more than a
+ * tenth of the disk, so a small server can still take large files.
+ */
+async function diskSpace(deps: LargeUploadDeps): Promise<{ free: number; floor: number }> {
+  if (deps.freeBytes) return { free: await deps.freeBytes(), floor: deps.minFreeBytes };
   const disk = await statfs(uploadsDir(deps));
-  return disk.bavail * disk.bsize;
+  return {
+    free: disk.bavail * disk.bsize,
+    floor: Math.min(deps.minFreeBytes, (disk.blocks * disk.bsize) / 10),
+  };
 }
 
 export async function startLargeUpload(
@@ -212,8 +219,8 @@ export async function startLargeUpload(
     const resumable = existing?.size === meta.size && info !== undefined;
     const offset = resumable ? info.size : 0;
     const reserved = await reservedBytes(deps, uploadId);
-    const free = await diskFreeBytes(deps);
-    if (free - reserved - (meta.size * 2 - offset) < deps.minFreeBytes)
+    const { free, floor } = await diskSpace(deps);
+    if (free - reserved - (meta.size * 2 - offset) < floor)
       throw new ClientError("BAD_REQUEST", "Not enough free space on the server for this file.");
     if (!resumable) {
       await writeFile(partFile(deps, uploadId), new Uint8Array(), { mode: 0o600 });

@@ -509,7 +509,7 @@ class SendQueue {
       this.again = true;
       return;
     }
-    this.draining = this.drain().finally(() => {
+    this.draining = this.drainAlone().finally(() => {
       this.draining = null;
       if (this.again) {
         this.again = false;
@@ -538,6 +538,19 @@ class SendQueue {
     }, delay);
   }
 
+  /**
+   * Every open tab shares one outbox, so one tab sends at a time; another waits its turn and then
+   * finds the messages already sent gone from the store.
+   */
+  private async drainAlone() {
+    const locks =
+      typeof navigator !== "undefined"
+        ? (navigator as Navigator & { locks?: LockManager }).locks
+        : undefined;
+    if (!locks) return this.drain();
+    await locks.request("rakazo-send-queue", () => this.drain());
+  }
+
   private async drain() {
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     for (const listed of await this.readSends()) {
@@ -553,7 +566,8 @@ class SendQueue {
       this.aborts.set(item.clientNonce, controller);
       try {
         const artifactIds = await this.uploadAll(item, controller.signal);
-        if (controller.signal.aborted) return;
+        // A cancelled message is left to its canceller; the rest of the queue still goes.
+        if (controller.signal.aborted) continue;
         const spaceRpc = createSpaceRpc(item.spaceId ?? selectedSpaceId());
         await spaceRpc.threads.send({
           ...item.target,

@@ -3,10 +3,11 @@ import type { BondbotUpdateAvailability, BondbotUpdateJob } from "@rakazo/contra
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
 import { bondbotSkippedVersionPreference } from "../../lib/preferences/bondbot-update-pref";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
+import { errorCode } from "../../lib/query/user-error";
 
 export interface BondbotUpdateContextValue {
   availability: BondbotUpdateAvailability | null;
@@ -35,6 +36,10 @@ export function useBondbotUpdate(): BondbotUpdateContextValue | null {
 }
 
 const PROGRESS_POLL_INTERVAL_MS = 1_000;
+/** While the API is away, each retry waits longer, up to this. */
+const RECONNECT_MAX_DELAY_MS = 15_000;
+/** About twenty minutes of retries before the screen stops waiting. */
+const RECONNECT_MAX_ATTEMPTS = 90;
 const RELOAD_DELAY_MS = 650;
 
 export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
@@ -52,6 +57,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const [reconnecting, setReconnecting] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [progressTick, setProgressTick] = useState<object | null>(null);
+  const reconnectAttempts = useRef(0);
 
   const statusQuery = useQuery({
     ...queries.bondbotUpdate.status.queryOptions({
@@ -112,7 +118,9 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     () => {
       void pollJobProgress();
     },
-    pollingProgress && progressTick ? PROGRESS_POLL_INTERVAL_MS : null,
+    pollingProgress && progressTick
+      ? Math.min(RECONNECT_MAX_DELAY_MS, PROGRESS_POLL_INTERVAL_MS * 2 ** reconnectAttempts.current)
+      : null,
     progressTick,
   );
 
@@ -136,9 +144,20 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     let next: BondbotUpdateJob;
     try {
       next = await readProgress();
-    } catch {
-      // The API drops while the services swap over. Keep asking until it answers: the update's
-      // own record then says whether it finished.
+    } catch (error) {
+      // The API drops while the services swap over. Keep asking, less often each time, until it
+      // answers: the update's own record then says whether it finished. A refusal will not change.
+      const code = errorCode(error);
+      reconnectAttempts.current += 1;
+      if (
+        code === "FORBIDDEN" ||
+        code === "UNAUTHORIZED" ||
+        reconnectAttempts.current > RECONNECT_MAX_ATTEMPTS
+      ) {
+        setPollingProgress(false);
+        setReconnecting(false);
+        return;
+      }
       setReconnecting(true);
       setJob((prev) =>
         prev
@@ -154,6 +173,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
       setProgressTick({});
       return;
     }
+    reconnectAttempts.current = 0;
     setReconnecting(false);
     // A restarted updater has no record of the job; the new version then speaks for itself.
     if (next.phase === "idle" && job) {
