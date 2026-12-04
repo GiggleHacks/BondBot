@@ -3,12 +3,20 @@ import { readStoredString, writeStoredString } from "../../../lib/preferences/st
 
 export type MultiviewCount = 2 | 3 | 4;
 export type MultiviewThreeLayout = "columns" | "featured";
+export type MultiviewFourLayout = "grid" | "columns";
+/** Large screens over chat drawers, chat columns with a small screen each, or chat columns alone. */
+export type MultiviewLayout = "screens" | "chats" | "text";
 
 export type MultiviewSpaceConfig = {
   tileBotIds: string[];
+  layout: MultiviewLayout;
   threeLayout: MultiviewThreeLayout;
+  /** Four large screens as a 2 by 2 grid, or as four columns with each screen above its chat. */
+  fourLayout: MultiviewFourLayout;
   /** Per-bot mini-chat height in px; 0 means collapsed. Missing entries use the default height. */
   chatHeights: Record<string, number>;
+  /** Bots whose screen was closed, leaving their tile to the chat. */
+  closedScreens: string[];
 };
 
 export const MULTIVIEW_MIN_TILES = 2;
@@ -16,7 +24,10 @@ export const MULTIVIEW_MAX_TILES = 4;
 export const MULTIVIEW_MOBILE_PAGE_SIZE = 2;
 export const MULTIVIEW_DEFAULT_CHAT_HEIGHT = 176;
 export const MULTIVIEW_MIN_CHAT_HEIGHT = 96;
-export const MULTIVIEW_MAX_CHAT_HEIGHT = 360;
+/** Only a bound on stored values: the tile itself keeps room for the screen. */
+export const MULTIVIEW_MAX_CHAT_HEIGHT = 1200;
+/** How close a moved divider has to come to a neighbour's to click into line with it. */
+export const MULTIVIEW_SNAP_DISTANCE = 12;
 
 export function multiviewStorageKey(spaceId: string): string {
   return `bondbot.multiview:${spaceId}`;
@@ -25,8 +36,11 @@ export function multiviewStorageKey(spaceId: string): string {
 export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
   const empty: MultiviewSpaceConfig = {
     tileBotIds: [],
+    layout: "screens",
     threeLayout: "columns",
+    fourLayout: "grid",
     chatHeights: {},
+    closedScreens: [],
   };
   const raw = readStoredString(multiviewStorageKey(spaceId));
   if (!raw) return empty;
@@ -34,11 +48,12 @@ export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return empty;
     const record = parsed as Record<string, unknown>;
-    const tileBotIds = Array.isArray(record.tileBotIds)
-      ? record.tileBotIds.filter((id): id is string => typeof id === "string" && id.length > 0)
-      : [];
+    const tileBotIds = storedIds(record.tileBotIds);
     const threeLayout: MultiviewThreeLayout =
       record.threeLayout === "featured" ? "featured" : "columns";
+    const fourLayout: MultiviewFourLayout = record.fourLayout === "columns" ? "columns" : "grid";
+    const layout: MultiviewLayout =
+      record.layout === "chats" || record.layout === "text" ? record.layout : "screens";
     const chatHeights: Record<string, number> = {};
     if (record.chatHeights && typeof record.chatHeights === "object") {
       for (const [id, value] of Object.entries(record.chatHeights)) {
@@ -47,14 +62,31 @@ export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
         }
       }
     }
-    return { tileBotIds, threeLayout, chatHeights };
+    const closedScreens = storedIds(record.closedScreens);
+    return { tileBotIds, layout, threeLayout, fourLayout, chatHeights, closedScreens };
   } catch {
     return empty;
   }
 }
 
+function storedIds(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+}
+
 export function writeMultiviewConfig(spaceId: string, config: MultiviewSpaceConfig): void {
   writeStoredString(multiviewStorageKey(spaceId), JSON.stringify(config));
+}
+
+/** The bots the sidebar highlights: every open tile in Multiview, otherwise the chat's bot. */
+export function multiviewHighlightedBotIds(
+  multiviewOpen: boolean,
+  tileIds: readonly string[],
+  activeBotId: string | undefined,
+): ReadonlySet<string> {
+  if (multiviewOpen) return new Set(tileIds);
+  return new Set(activeBotId ? [activeBotId] : []);
 }
 
 export function clampMultiviewChatHeight(height: number): number {
@@ -62,6 +94,29 @@ export function clampMultiviewChatHeight(height: number): number {
     MULTIVIEW_MAX_CHAT_HEIGHT,
     Math.max(MULTIVIEW_MIN_CHAT_HEIGHT, Math.round(height)),
   );
+}
+
+/** Per-bot chat heights with `botId` set, or left to the layout when `height` is undefined. */
+export function withChatHeight(
+  heights: Record<string, number>,
+  botId: string,
+  height: number | undefined,
+): Record<string, number> {
+  const others = Object.entries(heights).filter(([id]) => id !== botId);
+  return Object.fromEntries(height === undefined ? others : [...others, [botId, height]]);
+}
+
+/** The nearest of `targets` within the snap distance of `height`, otherwise `height`. */
+export function snapChatHeight(height: number, targets: readonly number[]): number {
+  let snapped = height;
+  let nearest = MULTIVIEW_SNAP_DISTANCE;
+  for (const target of targets) {
+    const distance = Math.abs(target - height);
+    if (distance > nearest) continue;
+    nearest = distance;
+    snapped = target;
+  }
+  return snapped;
 }
 
 /** Rank available bots so dedicated or active computers fill empty Multiview slots first. */
@@ -164,4 +219,19 @@ export function visibleMobileTileIds(tileIds: readonly string[], page: number): 
   const safePage = page > 0 && tileIds.length > MULTIVIEW_MOBILE_PAGE_SIZE ? 1 : 0;
   const start = safePage * MULTIVIEW_MOBILE_PAGE_SIZE;
   return tileIds.slice(start, start + MULTIVIEW_MOBILE_PAGE_SIZE);
+}
+
+/** A wheel step in pixels, whatever unit the browser reports it in. */
+export function wheelPixels(event: { deltaY: number; deltaMode: number }): number {
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 240 : 1;
+  return event.deltaY * unit;
+}
+
+/**
+ * The chat height after growing it by `delta`. `height` is what the drawer measures now, and a
+ * collapsed drawer (0) only reopens by growing.
+ */
+export function resizedChatHeight(height: number, delta: number): number {
+  if (height === 0 && delta <= 0) return 0;
+  return clampMultiviewChatHeight(height + delta);
 }

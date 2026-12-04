@@ -1,5 +1,6 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -16,6 +17,7 @@ import {
   cancelThreadRuns,
   STOPPED_BY_MESSAGE_NOTE,
   stoppedRoutineNote,
+  stopSpaceRuns,
   stopThreadRuns,
 } from "./thread-stop.js";
 import { resolveThreadTarget } from "./thread-target.js";
@@ -160,6 +162,80 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           run: null,
           activeRuns: [],
         });
+      });
+    } finally {
+      await runAsSystem("test fixture cleanup", async () => {
+        await prisma.organization.delete({ where: { id: identity.spaceId } });
+        await prisma.user.delete({ where: { id: identity.userId } });
+      });
+      await prisma.$disconnect();
+      await pool.end();
+    }
+  });
+
+  it("stops every working chat of the Space at once, groups and helpers included", async () => {
+    const { prisma, pool } = createDb(process.env.DATABASE_URL!);
+    const identity = await runAsSystem("test fixture", () =>
+      provisionMessagingIdentity(prisma, {
+        provider: "sendblue",
+        address: `stop-all-fixture-${crypto.randomUUID()}`,
+      }),
+    );
+    const actor: Actor = { ...identity, email: "fixture@example.test", isDeploymentOwner: false };
+    try {
+      await runAsTenant(actor, async () => {
+        const repos = createRepos(prisma);
+        const input = { title: "", description: "", instructions: "", notifyOnFinish: true };
+        const bot = await repos.createBot(actor, { ...input, name: "First Helper" });
+        const peer = await repos.createBot(actor, { ...input, name: "Second Helper" });
+        const group = await createGroupRepos(prisma).createGroup(actor, {
+          name: "Sample team",
+          botIds: [bot.id, peer.id],
+        });
+        const direct = await resolveThreadTarget(prisma, actor, { botId: bot.id });
+        const other = await resolveThreadTarget(prisma, actor, { botId: peer.id });
+        const team = await resolveThreadTarget(prisma, actor, { groupId: group.id });
+        const helperThread = await prisma.thread.create({
+          data: { spaceId: actor.spaceId, userId: actor.userId, helperBotId: bot.id },
+        });
+        const asked = await prisma.message.create({
+          data: { threadId: direct.threadId, seq: 1000, role: "user", blocks: [] },
+        });
+        const start = async (
+          botId: string,
+          threadId: string,
+          extra: { status?: string; trigger?: string; sourceMessageId?: string } = {},
+        ) => {
+          const scope = { spaceId: actor.spaceId, userId: actor.userId, botId, threadId };
+          const task = await prisma.task.create({
+            data: { ...scope, prompt: "Sample work", status: "running" },
+          });
+          return prisma.run.create({
+            data: { ...scope, taskId: task.id, status: "running", trigger: "user", ...extra },
+          });
+        };
+        const runs = [
+          await start(bot.id, direct.threadId),
+          await start(peer.id, other.threadId, { status: "waiting_input" }),
+          await start(peer.id, team.threadId, { status: "queued" }),
+          await start(bot.id, helperThread.id, {
+            trigger: BACKGROUND_HELPER_TRIGGER,
+            sourceMessageId: asked.id,
+          }),
+        ];
+        await stopSpaceRuns(
+          {
+            prisma,
+            sandbox: {} as SandboxProvider,
+            events: { notify: vi.fn().mockResolvedValue(undefined) } as unknown as ThreadEvents,
+          },
+          actor,
+        );
+        const after = await prisma.run.findMany({
+          where: { id: { in: runs.map((run) => run.id) } },
+          select: { status: true },
+        });
+        expect(after.map((run) => run.status)).toEqual(runs.map(() => "cancelled"));
       });
     } finally {
       await runAsSystem("test fixture cleanup", async () => {

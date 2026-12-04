@@ -30,6 +30,7 @@ export function ShellSidePanel({
   refreshGroupThread,
   computerOpen,
   computerPanel,
+  computerUsage,
   vpn,
   routineList,
   routineEditorProps,
@@ -54,6 +55,7 @@ export function ShellSidePanel({
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   computerOpen: boolean;
   computerPanel: ReactNode;
+  computerUsage?: ReactNode;
   vpn?: ComputerVpnController;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditor> | null;
@@ -88,7 +90,7 @@ export function ShellSidePanel({
       onEscape={panel === "settings" && !computerOpen ? () => setPanel(null) : undefined}
     >
       {open ? (
-        <div className="rk-scroll h-full w-full overflow-y-auto px-5 pt-3.5 pb-[17px]">
+        <div className="rk-scroll min-h-0 flex-1 w-full overflow-y-auto overscroll-contain px-5 pt-3.5 pb-[17px]">
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
@@ -159,6 +161,7 @@ export function ShellSidePanel({
               onViewChange={setPanel}
               onClose={() => setPanel(null)}
               computer={computerPanel}
+              usage={computerUsage}
               vpn={vpn}
               routines={routineList}
               focusModel={modelFocusRequest}

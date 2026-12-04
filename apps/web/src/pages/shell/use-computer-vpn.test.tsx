@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+
+import type { ComputerVpnOverview } from "@rakazo/contracts";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  toastError: vi.fn(),
+  toastWarning: vi.fn(),
+  toastDismiss: vi.fn(),
+  playVpnSound: vi.fn(),
+  primeVpnAudio: vi.fn(),
+}));
+
+vi.mock("@rakazo/ui-web", () => ({
+  toast: {
+    error: mocks.toastError,
+    warning: mocks.toastWarning,
+    dismiss: mocks.toastDismiss,
+  },
+}));
+vi.mock("../../lib/vpn-sounds", () => ({
+  playVpnSound: mocks.playVpnSound,
+  primeVpnAudio: mocks.primeVpnAudio,
+}));
+
+import { useComputerVpn } from "./use-computer-vpn";
+
+function overviewWith(state: "vpn" | "blocked" | "fallback"): ComputerVpnOverview {
+  return {
+    supported: true,
+    killSwitchAvailable: true,
+    hostIp: "198.51.100.1",
+    hostCountry: "US",
+    profiles: [
+      {
+        id: "wg-br-11",
+        name: "wg-BR-11",
+        countryCode: "BR",
+        countryName: "Brazil",
+        serverLabel: "BR#11",
+        up: true,
+        handshakeAgeSec: 12,
+        shared: true,
+      },
+    ],
+    bots: {
+      "bot-br": {
+        botId: "bot-br",
+        computerId: "comp-br",
+        computerMode: "dedicated",
+        vpnProfile: "wg-br-11",
+        vpnLocked: state !== "fallback",
+        state,
+        exitIp: state === "vpn" ? "188.241.177.226" : state === "fallback" ? "198.51.100.1" : null,
+        exitCountry: state === "vpn" ? "BR" : state === "fallback" ? "US" : null,
+      },
+    },
+  };
+}
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("useComputerVpn outage alerts", () => {
+  it("alerts with a toast and Fix VPN action when a bot VPN stops working, and dismisses when it recovers", async () => {
+    let current = overviewWith("vpn");
+    const vpnState = vi.fn(async () => current);
+    const onOpenBotVpn = vi.fn();
+    const botNames = new Map([["bot-br", "BrazilFriend"]]);
+    let controller: ReturnType<typeof useComputerVpn> | null = null;
+
+    function Harness() {
+      controller = useComputerVpn({
+        rpc: { computer: { vpnState, setVpn: vi.fn() } } as unknown as Parameters<
+          typeof useComputerVpn
+        >[0]["rpc"],
+        spaceId: "space-1",
+        refreshBots: async () => undefined,
+        openVpnSettings: vi.fn(),
+        botNames,
+        onOpenBotVpn,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.playVpnSound).not.toHaveBeenCalled();
+
+    current = overviewWith("blocked");
+    await act(async () => {
+      await controller?.refreshVpn();
+    });
+
+    expect(mocks.playVpnSound).toHaveBeenCalledWith("error");
+    expect(mocks.toastError).toHaveBeenCalledTimes(1);
+    const [message, options] = mocks.toastError.mock.calls[0] as [
+      string,
+      { id: string; action: { label: string; onClick: () => void } },
+    ];
+    expect(message).toContain("BrazilFriend's VPN (Brazil (BR#11)) stopped working.");
+    expect(options.id).toBe("vpn-down-bot-br");
+    expect(options.action.label).toBe("Fix VPN");
+    options.action.onClick();
+    expect(onOpenBotVpn).toHaveBeenCalledWith("bot-br");
+
+    // Repeated poll in the same outage does not re-toast or re-play sound.
+    await act(async () => {
+      await controller?.refreshVpn();
+    });
+    expect(mocks.toastError).toHaveBeenCalledTimes(1);
+    expect(mocks.playVpnSound).toHaveBeenCalledTimes(1);
+
+    // Recovering dismisses the outage toast.
+    current = overviewWith("vpn");
+    await act(async () => {
+      await controller?.refreshVpn();
+    });
+    expect(mocks.toastDismiss).toHaveBeenCalledWith("vpn-down-bot-br");
+  });
+
+  it("alerts with a warning toast when a bot falls back to direct connection", async () => {
+    const vpnState = vi.fn(async () => overviewWith("fallback"));
+    const botNames = new Map([["bot-br", "BrazilFriend"]]);
+
+    function Harness() {
+      useComputerVpn({
+        rpc: { computer: { vpnState, setVpn: vi.fn() } } as unknown as Parameters<
+          typeof useComputerVpn
+        >[0]["rpc"],
+        spaceId: "space-1",
+        refreshBots: async () => undefined,
+        botNames,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+
+    expect(mocks.toastWarning).toHaveBeenCalledTimes(1);
+    expect(mocks.toastWarning.mock.calls[0]?.[0]).toContain("fell back to direct connection");
+    // Initial poll on mount does not play a transition sound.
+    expect(mocks.playVpnSound).not.toHaveBeenCalled();
+  });
+});

@@ -16,6 +16,7 @@ import type {
   CodexLiveCatalog,
   ConnectorRegistry,
   createPageRevisions,
+  EncryptedSecretStore,
   FaviconResolver,
   IntegrationProviderSettings,
   McpConnector,
@@ -29,6 +30,7 @@ import type {
   PlanLimitsReader,
   PluginRepoFetcher,
   PluginTextReader,
+  ProtectedBrowserLauncher,
   ProviderCatalogCache,
   PushTokenStore,
   RemoteConnectorDependencies,
@@ -42,6 +44,8 @@ import type { Auth } from "@rakazo/auth";
 import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import type { BillingService } from "./billing/billing.js";
+import type { CreditCode } from "./billing/credit-codes.js";
+import { apiKeysRoutes } from "./bot-access/api-key-routes.js";
 import type { VoiceDeps } from "./calls/voice.js";
 import type { AppEnv } from "./env.js";
 import { meetingCalendarRoutes } from "./meetings/calendar/calendar-routes.js";
@@ -50,6 +54,7 @@ import { meetingRoutes } from "./meetings/meeting-routes.js";
 import { accountRoutes } from "./routes/account.js";
 import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
+import { bondbotUpdateRoutes } from "./routes/bondbot-update.js";
 import { botsRoutes } from "./routes/bots.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
 import { computerRoutes } from "./routes/computer.js";
@@ -60,6 +65,7 @@ import { createRouterContext } from "./routes/context.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { messagingRoutes } from "./routes/messaging.js";
+import { modelUsageRoutes } from "./routes/model-usage.js";
 import { modelsRoutes } from "./routes/models.js";
 import { onboardingRoutes } from "./routes/onboarding.js";
 import { organizationsRoutes } from "./routes/organizations.js";
@@ -67,7 +73,6 @@ import { pagesRoutes } from "./routes/pages.js";
 import { paymentWalletRoutes } from "./routes/payment-wallet.js";
 import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
-import { modelUsageRoutes } from "./routes/model-usage.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
 import { threadsRoutes } from "./routes/threads.js";
 
@@ -105,6 +110,10 @@ export interface RouterDeps {
   memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   secrets: SecretStore;
+  organizationLoginBrowser?: {
+    launch: ProtectedBrowserLauncher;
+    encryption: EncryptedSecretStore;
+  };
   oauthLogins: PiOAuthLogins<ModelCredential>;
   /** Live Codex catalog seam; defaults to the shared per-process cache. */
   codexCatalog?: CodexLiveCatalog;
@@ -156,11 +165,13 @@ export interface RouterDeps {
     publishedInboundOrigin?: string;
     navLinks?: NavLink[];
     adminEmails?: string[];
+    creditCodes?: Map<string, CreditCode>;
     /** Labs features this deployment turns on for every account. */
     deploymentLabs?: LabFeature[];
     phoneCallsEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
+    maxLargeUploadSizeBytes?: number;
     maxAttachmentsPerMessage?: number;
     agentRuntime: string;
     teamChatJudgeProvider?: string;
@@ -184,6 +195,9 @@ export interface RouterDeps {
     computerSettingsEnabled?: boolean;
     mcpStdioEnabled?: boolean;
     mcpStdioAllowedCommands?: string[];
+    bondbotUpdaterUrl?: string;
+    bondbotUpdaterToken?: string;
+    bondbotAnyMemberUpdate?: boolean;
   };
 }
 
@@ -193,6 +207,7 @@ export function createRouter(deps: RouterDeps) {
 
   return os.router({
     ...accountRoutes(ctx),
+    ...apiKeysRoutes(ctx),
     ...meetingRoutes(ctx),
     ...meetingCalendarRoutes(ctx),
     ...spacesRoutes(ctx),
@@ -216,6 +231,7 @@ export function createRouter(deps: RouterDeps) {
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
     ...modelUsageRoutes(ctx),
+    ...bondbotUpdateRoutes(ctx),
   });
 }
 
@@ -230,7 +246,9 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     navLinks: env.navLinks,
     adminEmails: env.adminEmails,
+    creditCodes: env.creditCodes,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    maxLargeUploadSizeBytes: env.maxLargeUploadSizeBytes,
     maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     agentRuntime: env.agentRuntime,
     defaultProvider: env.defaultProvider,
@@ -255,5 +273,8 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     computerSettingsEnabled: env.computerSettingsEnabled,
     mcpStdioEnabled: env.mcpStdioEnabled,
     mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
+    bondbotUpdaterUrl: env.bondbotUpdaterUrl,
+    bondbotUpdaterToken: env.bondbotUpdaterToken,
+    bondbotAnyMemberUpdate: env.bondbotAnyMemberUpdate,
   };
 }

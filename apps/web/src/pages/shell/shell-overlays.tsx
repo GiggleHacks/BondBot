@@ -7,7 +7,6 @@ import type {
   SpaceMemoryConfig,
 } from "@rakazo/contracts";
 import { parseLabs } from "@rakazo/contracts";
-import type { connectedAppMarks } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
@@ -18,6 +17,7 @@ import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
+import type { ComputerVpnController } from "./use-computer-vpn";
 
 const SettingsOverlay = lazyOverlay(() =>
   import("../settings/SettingsOverlay").then((module) => module.SettingsOverlay),
@@ -50,7 +50,6 @@ export function AppOverlays({
   activeBotId,
   stdioEnabled,
   messagingEnabled,
-  onConnectedAppsChange,
   onOpenBot,
 }: {
   overlay: ShellOverlay;
@@ -59,7 +58,6 @@ export function AppOverlays({
   stdioEnabled: boolean;
   /** Messaging settings can be opened; a link there is shown only then. */
   messagingEnabled: boolean;
-  onConnectedAppsChange: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
   const openTemplates = () => setOverlay({ kind: "templates" });
@@ -67,7 +65,6 @@ export function AppOverlays({
     <>
       {overlay?.kind === "integrations" ? (
         <PluginsOverlay
-          onConnectedAppsChange={onConnectedAppsChange}
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
@@ -136,6 +133,8 @@ export function SettingsOverlays({
   active,
   peerBot,
   openNewSpace,
+  vpn,
+  botNames,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -145,7 +144,7 @@ export function SettingsOverlays({
   showSettings: boolean;
   spaces: Space[];
   renameSpace: (spaceId: string, name: string, client: RpcClient) => Promise<void>;
-  removeSpace: (spaceId: string) => Promise<void>;
+  removeSpace: (spaceId: string) => Promise<boolean>;
   leftSpace: (spaceId: string, activeSpaceId: string) => Promise<void>;
   refreshSpaces: () => Promise<void>;
   alive: RefObject<boolean>;
@@ -160,6 +159,8 @@ export function SettingsOverlays({
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
   openNewSpace: () => void;
+  vpn: ComputerVpnController;
+  botNames: ReadonlyMap<string, string>;
 }) {
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
@@ -167,11 +168,14 @@ export function SettingsOverlays({
       {overlay?.kind === "settings" && showSettings ? (
         <SettingsOverlay
           shellRpc={rpc}
+          vpn={vpn}
+          botNames={botNames}
           space={settingsSpace}
           spaces={spaces}
           onRenameSpace={renameSpace}
           onDeleteSpace={async (spaceId) => {
-            await removeSpace(spaceId);
+            // Closing steps back in history, which would cancel a reload already under way.
+            if (await removeSpace(spaceId)) return;
             if (alive.current) setOverlay(null);
           }}
           onLeftSpace={(spaceId, activeSpaceId) => {
@@ -191,6 +195,9 @@ export function SettingsOverlays({
           email={user?.email}
           section={overlay.section}
           onSectionChange={(section) => setOverlay({ ...overlay, section })}
+          activeBotId={active?.id}
+          onOpenMcp={() => setOverlay({ kind: "mcp" })}
+          onOpenTemplates={() => setOverlay({ kind: "templates" })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}

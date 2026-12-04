@@ -145,6 +145,37 @@ it("shows a readable run error with raw details, while preserving send errors", 
   expect(error?.querySelector("details")).toBeNull();
 });
 
+it("offers to try a failed reply again only while it is retryable", () => {
+  const onRetryRun = vi.fn();
+  renderComposer(async () => true, {
+    runError: "terminated",
+    runErrorId: "failed-run",
+    onRetryRun,
+  });
+  const retry = () =>
+    container?.querySelector<HTMLButtonElement>('[data-testid="composer-error-retry"]');
+  expect(retry()?.textContent).toBe("Try again");
+  act(() => retry()?.click());
+  expect(onRetryRun).toHaveBeenCalledOnce();
+
+  rerenderComposer({ onRetryRun: undefined });
+  expect(retry()).toBeNull();
+  rerenderComposer({ onRetryRun, sendError: "Could not send the message." });
+  expect(retry()).toBeNull();
+});
+
+it("offers the fix instead of a retry when trying again would fail the same way", () => {
+  renderComposer(async () => true, {
+    runError: '401: {"message":"Invalid API key"}',
+    runErrorId: "failed-run",
+    onRetryRun: vi.fn(),
+  });
+  expect(container?.querySelector('[data-testid="composer-error-action"]')?.textContent).toBe(
+    "Replace key",
+  );
+  expect(container?.querySelector('[data-testid="composer-error-retry"]')).toBeNull();
+});
+
 it.each([
   ['402: {"message":"You have no credits remaining."}', "Choose a model", "models"],
   ['401: {"message":"Invalid API key"}', "Replace key", "connections"],
@@ -1580,12 +1611,12 @@ it("attaches files dropped anywhere on the chat column", () => {
 
 it("lets the composer's gaps catch drops only during file drags", () => {
   const { transcript } = renderInChatColumn({});
-  const fieldset = container!.querySelector("fieldset")!;
-  expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
+  const box = container!.querySelector('[aria-label="Message composer"]')!;
+  expect(box.classList.contains("pointer-events-none")).toBe(true);
   dispatchDrag(transcript, "dragenter", fileDrag);
-  expect(fieldset.classList.contains("pointer-events-auto")).toBe(true);
+  expect(box.classList.contains("pointer-events-auto")).toBe(true);
   dispatchDrag(transcript, "drop", fileDrag);
-  expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
+  expect(box.classList.contains("pointer-events-none")).toBe(true);
 });
 
 it("ignores files dragged from within the page", () => {

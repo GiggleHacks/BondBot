@@ -1,12 +1,95 @@
 import * as z from "zod";
 
+/** The pixel-art sets, drawn from `@rakazo/core/pixel-avatars`. */
+export const PIXEL_BOT_AVATAR_SETS = [
+  "monolith",
+  "glyph",
+  "sentinel",
+  "lattice",
+  "sheet",
+  "wisp",
+  "wraith",
+  "echo",
+  "glitch",
+  "daemon",
+] as const;
+export type PixelBotAvatarSet = (typeof PIXEL_BOT_AVATAR_SETS)[number];
+
+/** The high frame rate figures, drawn from `@rakazo/core/operator-avatars`. */
+export const OPERATOR_BOT_AVATAR_SETS = ["nullface", "grin", "deadair", "mute"] as const;
+export type OperatorBotAvatarSet = (typeof OPERATOR_BOT_AVATAR_SETS)[number];
+
 /** Per-bot set. Missing values belong to the original renderer. */
-export const BotAvatarSetSchema = z.enum(["organic", "rakazo"]);
+export const BotAvatarSetSchema = z.enum([
+  "organic",
+  "rakazo",
+  ...PIXEL_BOT_AVATAR_SETS,
+  ...OPERATOR_BOT_AVATAR_SETS,
+]);
 export type BotAvatarSet = z.infer<typeof BotAvatarSetSchema>;
 export const DEFAULT_NEW_BOT_AVATAR_SET: BotAvatarSet = "organic";
 
+export type BotAvatarFamily = "classic" | "aliens" | "ghosts" | "operators";
+
+/** Every set a picker offers, grouped as pickers show them. Names are the sets' own names. */
+export const BOT_AVATAR_SET_LIST: readonly {
+  id: BotAvatarSet;
+  name: string;
+  family: BotAvatarFamily;
+}[] = [
+  { id: "organic", name: "Original", family: "classic" },
+  { id: "rakazo", name: "BondBot", family: "classic" },
+  { id: "monolith", name: "Monolith", family: "aliens" },
+  { id: "glyph", name: "Glyph", family: "aliens" },
+  { id: "sentinel", name: "Sentinel", family: "aliens" },
+  { id: "lattice", name: "Lattice", family: "aliens" },
+  { id: "sheet", name: "Sheet", family: "ghosts" },
+  { id: "wisp", name: "Wisp", family: "ghosts" },
+  { id: "wraith", name: "Wraith", family: "ghosts" },
+  { id: "echo", name: "Echo", family: "ghosts" },
+  { id: "glitch", name: "Glitch", family: "ghosts" },
+  { id: "daemon", name: "Daemon", family: "ghosts" },
+  { id: "nullface", name: "Null", family: "operators" },
+  { id: "grin", name: "Grin", family: "operators" },
+  { id: "deadair", name: "Dead Air", family: "operators" },
+  { id: "mute", name: "Mute", family: "operators" },
+];
+
+export const BOT_AVATAR_FAMILIES: readonly BotAvatarFamily[] = [
+  "classic",
+  "aliens",
+  "ghosts",
+  "operators",
+];
+
+/** Retired robot and construct sets, which bots saved with them now show as an Operator. */
+const RETIRED_BOT_AVATAR_SETS: ReadonlyMap<string, OperatorBotAvatarSet> = new Map([
+  ["warden", "mute"],
+  ["reaper", "nullface"],
+  ["hex", "grin"],
+  ["mandible", "grin"],
+  ["prism", "deadair"],
+  ["oracle", "nullface"],
+  ["cortex", "mute"],
+  ["orrery", "deadair"],
+]);
+
 export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
-  return value === "rakazo" ? "rakazo" : "organic";
+  const parsed = BotAvatarSetSchema.safeParse(RETIRED_BOT_AVATAR_SETS.get(value ?? "") ?? value);
+  return parsed.success ? parsed.data : "organic";
+}
+
+export function isPixelBotAvatarSet(value?: string | null): value is PixelBotAvatarSet {
+  return (PIXEL_BOT_AVATAR_SETS as readonly string[]).includes(value ?? "");
+}
+
+export function isOperatorBotAvatarSet(value?: string | null): value is OperatorBotAvatarSet {
+  return (OPERATOR_BOT_AVATAR_SETS as readonly string[]).includes(value ?? "");
+}
+
+/** Sets that follow a bot's live activity: the Rakazo logo, pixel sets and Operators. */
+export function isAnimatedBotAvatarSet(value?: string | null): boolean {
+  return value === "rakazo" || isPixelBotAvatarSet(value) || isOperatorBotAvatarSet(value);
 }
 
 export interface BotColorDef {

@@ -1,4 +1,11 @@
-import { BotAvatarValueSchema, parseBotAvatarValue } from "@rakazo/contracts";
+import type { OperatorBotAvatarSet, PixelBotAvatarSet } from "@rakazo/contracts";
+import {
+  BotAvatarValueSchema,
+  isOperatorBotAvatarSet,
+  isPixelBotAvatarSet,
+  parseBotAvatarValue,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import {
@@ -23,13 +30,20 @@ import {
   logoAvatarEyeInk,
 } from "./logo-avatar-art.js";
 import { logoAvatarTraits } from "./logo-avatar-traits.js";
+import type { PixelAvatarDesign } from "./pixel/pixel-avatar.js";
+import { pixelAvatarSvg } from "./pixel/pixel-avatar.js";
 
-/** A static notification portrait, with the same identity, saved photo and silhouette as chat. */
-export function notificationAvatarSource(bot: {
-  id: string;
-  color: string;
-  avatarSet?: string | null;
-}): string {
+/**
+ * A static notification portrait, with the same identity, saved photo and silhouette as chat.
+ * Pixel sets need their designs passed in (`@rakazo/core/pixel-avatars`), and Operators their
+ * drawing (`operatorAvatarSvg` from `@rakazo/core/operator-avatars`); without them they fall
+ * back to the organic body.
+ */
+export function notificationAvatarSource(
+  bot: { id: string; color: string; avatarSet?: string | null },
+  pixelDesigns?: Readonly<Record<PixelBotAvatarSet, PixelAvatarDesign>>,
+  operatorSvg?: (set: OperatorBotAvatarSet, color: string) => string,
+): string {
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;
@@ -38,13 +52,19 @@ export function notificationAvatarSource(bot: {
     bot.id,
     parsed && "color" in parsed ? parsed.color : bot.color,
   ).hex;
+  // A bot saved with a retired set shows the set it became, as it does in chat.
+  const set = resolveBotAvatarSet(bot.avatarSet);
   // The push is flattened onto white, so the eyes are inked for a light page.
   let viewBox: string;
   let body: string;
   if (parsed?.kind === "shape") {
     viewBox = SHIPPED_BOT_AVATAR_VIEWBOX;
     body = `<path d="${shippedBotAvatarShapePath(parsed.shapeIndex)}" fill="${color}"/>${barEyes(SHIPPED_BOT_AVATAR_EYES, botEyeInk(color, lightTokens))}`;
-  } else if (bot.avatarSet === "rakazo") {
+  } else if (isPixelBotAvatarSet(set) && pixelDesigns) {
+    return `data:image/svg+xml,${encodeURIComponent(pixelAvatarSvg(pixelDesigns[set], color))}`;
+  } else if (isOperatorBotAvatarSet(set) && operatorSvg) {
+    return `data:image/svg+xml,${encodeURIComponent(operatorSvg(set, color))}`;
+  } else if (set === "rakazo") {
     const fill = logoAvatarTraits(bot.id, color).color;
     const { width, height, leftCx, rightCx, cy } = LOGO_AVATAR_EYES;
     const eyes = [leftCx, rightCx]

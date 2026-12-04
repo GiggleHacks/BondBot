@@ -1,3 +1,5 @@
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { microphonePreference } from "./microphone-preference";
 import type { LocalVoiceNote, VoiceNoteStore, VoiceNoteTarget } from "./store";
 
 /** A slice of audio reaches storage this often, so a crash loses at most this much. */
@@ -19,6 +21,86 @@ export function recordingMimeType(
     typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type),
 ): string | undefined {
   return PREFERRED_TYPES.find((type) => supported(type));
+}
+
+type AndroidAudioBridge = {
+  resetAudio?: () => void;
+  prepareRecording?: () => void;
+  toast?: (message: string) => void;
+};
+
+function androidApp(): AndroidAudioBridge | undefined {
+  return typeof window === "undefined"
+    ? undefined
+    : (window as unknown as { BondBotNative?: AndroidAudioBridge }).BondBotNative;
+}
+
+/**
+ * In the Android app, voice processing makes the phone treat the recording as a call: it picks a
+ * Bluetooth headset's microphone over the phone's and leaves the speaker route in call mode. A
+ * plain recording keeps the phone's own microphone and normal playback.
+ */
+export function microphoneConstraints(): MediaTrackConstraints {
+  return androidApp()
+    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+}
+
+const HEADSET_LABEL = /bluetooth|headset|hands-?free|buds|airpods|sco/i;
+
+/**
+ * Opens the microphone. In the Android app it first takes the phone out of call mode, and if the
+ * microphone it got is a headset's, it opens the phone's own one instead. A short message names
+ * the microphone in use, so a wrong one is easy to spot.
+ */
+async function openMicrophone(): Promise<MediaStream> {
+  const app = androidApp();
+  try {
+    app?.prepareRecording?.();
+  } catch {
+    // Older app versions have no such call.
+  }
+  const chosen = microphonePreference.get();
+  if (chosen) {
+    try {
+      const picked = await navigator.mediaDevices.getUserMedia({
+        audio: { ...microphoneConstraints(), deviceId: { exact: chosen } },
+      });
+      return picked;
+    } catch (error) {
+      // A refusal is the answer; asking again for another microphone would only prompt twice.
+      if (error instanceof DOMException && error.name === "NotAllowedError") throw error;
+      // The chosen microphone is gone: fall back to the automatic choice.
+    }
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+  if (!app) return stream;
+  let own: MediaDeviceInfo | undefined;
+  try {
+    const label = stream.getAudioTracks()[0]?.label ?? "";
+    if (HEADSET_LABEL.test(label)) {
+      own = (await navigator.mediaDevices.enumerateDevices()).find(
+        (device) =>
+          device.kind === "audioinput" &&
+          device.deviceId &&
+          device.deviceId !== "default" &&
+          device.deviceId !== "communications" &&
+          !HEADSET_LABEL.test(device.label),
+      );
+    }
+  } catch {
+    // The microphone already works; only the check failed.
+  }
+  if (!own) return stream;
+  for (const track of stream.getTracks()) track.stop();
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { ...microphoneConstraints(), deviceId: { exact: own.deviceId } },
+    });
+  } catch {
+    // The headset's stream is stopped by now, so open the automatic one again.
+    return navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints() });
+  }
 }
 
 export function voiceNotesSupported(): boolean {
@@ -84,15 +166,13 @@ export class VoiceNoteRecorder {
   /** Asks for the microphone and starts writing slices. Throws when the microphone is refused. */
   async start(input: { clientId: string; spaceId: string | null; target: VoiceNoteTarget }) {
     if (this.note) throw new Error("Already recording.");
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    const stream = await openMicrophone();
     try {
       return await this.begin(stream, input);
     } catch (error) {
       // The microphone is open but nothing can record or store: do not leave it running.
       this.release(stream);
-      await this.store.deleteNote(input.clientId).catch(() => undefined);
+      await bestEffort("delete the voice note", this.store.deleteNote(input.clientId));
       throw error;
     }
   }
@@ -179,8 +259,7 @@ export class VoiceNoteRecorder {
     return note;
   }
 
-  private readonly onTrackEnded = () =>
-    this.interrupt(INTERRUPTED);
+  private readonly onTrackEnded = () => this.interrupt(INTERRUPTED);
 
   /** Hidden pages (a call, the screen locking) may never fire the next slice: store it now. */
   private readonly onVisibility = () => {
@@ -213,6 +292,18 @@ export class VoiceNoteRecorder {
       } catch {
         // Already gone.
       }
+    }
+    // Back to normal playback, so the voice note is heard on the headphones that are connected.
+    try {
+      androidApp()?.resetAudio?.();
+    } catch {
+      // Older app versions have no such call.
+    }
+    // A slice the browser delivers after this would write the note back as recording, and a
+    // discarded note would then be recovered and sent.
+    if (this.media) {
+      this.media.ondataavailable = null;
+      this.media.onerror = null;
     }
     this.media = null;
     this.stream = null;
@@ -283,7 +374,7 @@ export class VoiceNoteRecorder {
   private async releaseScreen() {
     const lock = this.wakeLock;
     this.wakeLock = null;
-    if (lock) await lock.release().catch(() => undefined);
+    if (lock) await bestEffort("release the screen wake lock", lock.release());
   }
 }
 

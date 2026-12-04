@@ -1,21 +1,29 @@
-// Which desktop build to offer on the settings screen. The download routes answer 404 when the
-// operator never dropped that build on the server, so this only decides what is worth showing.
+import { useQuery } from "@tanstack/react-query";
 
-export type DesktopPlatform = "mac" | "windows" | "linux";
+export type DesktopBuild = {
+  platform: "windows" | "mac";
+  href: string;
+  fileName: string;
+};
 
-/**
- * The visitor's platform, from the user agent alone. iPadOS reports a desktop Safari agent, but a
- * tablet runs neither the Mac nor the Windows build, so it answers linux and shows both.
- */
-export function desktopPlatformFrom(agent: string): DesktopPlatform {
-  // Phones and tablets run neither build; iOS also says "like Mac OS X", so check it first.
-  if (/iphone|ipod|ipad|android/i.test(agent)) return "linux";
-  if (/windows/i.test(agent)) return "windows";
-  if (/macintosh|mac os x/i.test(agent)) return "mac";
-  return "linux";
+const WINDOWS: DesktopBuild = {
+  platform: "windows",
+  href: "/api/desktop/windows",
+  fileName: "BondBot.exe",
+};
+const MAC: DesktopBuild = { platform: "mac", href: "/api/desktop/mac", fileName: "BondBot.dmg" };
+
+/** True on a Mac only: an iPad sends the same desktop Safari agent, but has a touch screen. */
+export function isMac(agent: string, touchPoints: number): boolean {
+  return /macintosh/i.test(agent) && touchPoints <= 1;
 }
 
-export function currentDesktopPlatform(): DesktopPlatform {
-  if (typeof navigator === "undefined" || typeof navigator.userAgent !== "string") return "linux";
-  return desktopPlatformFrom(navigator.userAgent);
+/** The builds to offer, this visitor's first. The Mac one appears only when the server has it. */
+export function useDesktopBuilds(): DesktopBuild[] {
+  const { data: hasMacBuild } = useQuery({
+    queryKey: ["desktop-download", "mac"],
+    queryFn: async ({ signal }) => (await fetch(MAC.href, { method: "HEAD", signal })).ok,
+  });
+  if (!hasMacBuild) return [WINDOWS];
+  return isMac(navigator.userAgent, navigator.maxTouchPoints) ? [MAC, WINDOWS] : [WINDOWS, MAC];
 }

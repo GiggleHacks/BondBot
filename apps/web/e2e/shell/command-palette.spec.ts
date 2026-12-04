@@ -64,13 +64,14 @@ test("command palette switches bots and runs actions", async ({ page }, testInfo
   expect(activeBotId(page)).toBe(chiefId);
 
   await page.keyboard.press("ControlOrMeta+K");
-  const lightTheme = page.getByTestId("command-palette-action-appearance-light");
-  await lightTheme.scrollIntoViewIfNeeded();
-  await expect(lightTheme).toBeVisible();
+  const neonTheme = page.getByTestId("command-palette-action-appearance-neon");
+  await neonTheme.scrollIntoViewIfNeeded();
+  await expect(neonTheme).toBeVisible();
   await captureScreenshot(page, testInfo, "command-palette-actions");
-  await lightTheme.click();
+  await neonTheme.click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "neon");
 
   await page.keyboard.press("ControlOrMeta+K");
   await search.fill("models");

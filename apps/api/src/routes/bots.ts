@@ -66,6 +66,7 @@ import type { AgentImportServices } from "../bots/agent-import.js";
 import {
   agentImportSetupState,
   createImportedBot,
+  createImportedBots,
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
@@ -77,6 +78,7 @@ import {
   botEmailAddresses,
   claimBotEmailAddress,
 } from "../email/bot-email-address.js";
+import { recordModelSwitch } from "../model-switch-note.js";
 import type { RouterDeps } from "../router.js";
 import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
@@ -84,7 +86,6 @@ import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
-import { recordModelSwitch } from "../model-switch-note.js";
 
 function vaultScope(actor: Actor, vault?: SettingsScope) {
   return { userId: actor.userId, spaceId: actor.spaceId, vault };
@@ -347,8 +348,11 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
-        const { avatarSet: _ignored, ...request } = input;
-        const bot = await repos.createBot(context.actor, request);
+        const { avatarSet: _ignored, chosenAvatarSet, ...request } = input;
+        const bot = await repos.createBot(context.actor, {
+          ...request,
+          avatarSet: chosenAvatarSet,
+        });
         await enqueueBotIntroRun(deps, context.actor, bot).catch((error) => {
           getLogger().error("bot intro run enqueue", error);
         });
@@ -360,6 +364,9 @@ export function botsRoutes(ctx: RouterContext) {
       // An imported bot starts inert: no intro run, paused routines, unapproved servers.
       importCreate: authed.bots.importCreate.handler(async ({ context, input }) =>
         createImportedBot(agentImportServices, context.actor, input, context.signal),
+      ),
+      importMany: authed.bots.importMany.handler(async ({ context, input }) =>
+        createImportedBots(agentImportServices, context.actor, input, context.signal),
       ),
       importSetupState: authed.bots.importSetupState.handler(async ({ context, input }) =>
         agentImportSetupState(agentImportServices as AgentImportServices, context.actor, input),

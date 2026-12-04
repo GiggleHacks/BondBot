@@ -197,7 +197,7 @@ describe("Pi agent thinking level", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses medium reasoning for a reasoning model", async () => {
+  it("uses medium reasoning by default for a reasoning model", async () => {
     // Regression for OpenRouter mandatory-reasoning models (#114): forcing
     // thinkingLevel "off" becomes effort "none" and the provider returns 400.
     const levels = await runWithModel("reasoning-model");
@@ -212,8 +212,11 @@ describe("Pi agent thinking level", () => {
   });
 
   it("honors a per-bot thinking level on reasoning models", async () => {
-    const levels = await runWithModel("grok-4.6", "xai", new AbortController().signal, "high");
-    expect(levels).toEqual(["high"]);
+    const low = await runWithModel("grok-4.6", "xai", new AbortController().signal, "low");
+    expect(low).toEqual(["low"]);
+    fakeAgentState.thinkingLevels = [];
+    const high = await runWithModel("grok-4.6", "xai", new AbortController().signal, "high");
+    expect(high).toEqual(["high"]);
   });
 
   it("passes an explicit subagent model to the executor without starting it inline", async () => {

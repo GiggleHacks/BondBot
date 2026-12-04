@@ -1,16 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ChatPreferencesPatch } from "@rakazo/contracts";
+import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
+import { resolveBotAvatarSet } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS } from "@rakazo/core";
-import { normalizeAppearancePreference } from "@rakazo/ui-tokens";
+import { appIconLabel } from "@rakazo/i18n/app-icon";
+import {
+  APPEARANCE_PREFERENCES,
+  namedTheme,
+  normalizeAppearancePreference,
+} from "@rakazo/ui-tokens";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, AppState, Platform, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
+import { supportsComposerHardwareEnter } from "../../components/composer/composer-keyboard";
 import {
   SettingsGroup,
-  SettingsLabel,
   SettingsRow,
   SettingsSwitch,
   useStackedSettings,
@@ -21,11 +26,17 @@ import type { MobileMe } from "../../lib/api/mobile-types";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { loadSessionToken } from "../../lib/api/session";
 import { errorText } from "../../lib/api/user-error";
+import { appIconRead } from "../../lib/appearance/app-icon";
 import {
   getCachedAppearancePreference,
   setAppearancePreference,
   subscribeAppearance,
 } from "../../lib/appearance/appearance";
+import { useBotAvatarSetChoices } from "../../lib/bots/bot-avatar-sets";
+import {
+  setComposerEnterToSendPreference,
+  useComposerHardwareEnterPreference,
+} from "../../lib/composer/composer-enter-to-send-preference";
 import {
   getCachedComposerModelPicker,
   setComposerModelPicker,
@@ -80,6 +91,7 @@ export default function General() {
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
   useLiveStream(useIsFocused());
+  const botStyleChoices = useBotAvatarSetChoices();
   const botStyle = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (botAvatarSet: NonNullable<MobileMe["botAvatarSet"]>, send) => {
@@ -91,7 +103,7 @@ export default function General() {
   });
   const chatSave = useSave({
     target: ACCOUNT_SETTINGS,
-    save: async (chatPreferences: ChatPreferencesPatch, send) => {
+    save: async (chatPreferences: AccountChatPreferencesPatch, send) => {
       queryClient.setQueryData(
         meRead.queryKey,
         await send("preferences/update", { chatPreferences }),
@@ -100,11 +112,13 @@ export default function General() {
     stale: [meRead.queryKey],
     onFailed: () => Alert.alert(t`Could not save`),
   });
+  const { data: appIcon } = useScreenQuery(appIconRead);
   const appearance = useSyncExternalStore(
     subscribeAppearance,
     getCachedAppearancePreference,
     getCachedAppearancePreference,
   );
+  const enterToSend = useComposerHardwareEnterPreference();
   const chatSaveDisabled = loadingAccount || chatSave.pending;
   const deviceStreamReplies = useSyncExternalStore(
     subscribeResponseStreaming,
@@ -220,8 +234,18 @@ export default function General() {
     notificationQueue.current.update(next);
   }
 
-  function updateBotStyle(botAvatarSet: MobileMe["botAvatarSet"] | "") {
-    if (me && botAvatarSet) botStyle.run(botAvatarSet);
+  const soundSwitch =
+    me?.chatPreferences?.notificationSounds === undefined ? null : (
+      <SettingsSwitch
+        label={t`Sound for alerts that need attention`}
+        value={me.chatPreferences.notificationSounds}
+        disabled={chatSaveDisabled}
+        onChange={(notificationSounds) => chatSave.run({ notificationSounds })}
+      />
+    );
+
+  function updateBotStyle(botAvatarSet: MobileMe["botAvatarSet"]) {
+    if (me && botAvatarSet && botAvatarSet !== me.botAvatarSet) botStyle.run(botAvatarSet);
   }
 
   return (
@@ -234,32 +258,25 @@ export default function General() {
         <SettingsGroup>
           <MenuPicker
             label={t`Appearance`}
-            choices={[
-              { key: "system", label: t`System` },
-              { key: "light", label: t`Light` },
-              { key: "dark", label: t`Dark` },
-              { key: "dark-blue", label: "Dark blue" },
-              { key: "dark-purple", label: "Dark purple" },
-            ]}
+            choices={APPEARANCE_PREFERENCES.map((key) => ({
+              key,
+              label: key === "dark" ? t`Dark` : (namedTheme(key)?.name ?? key),
+            }))}
             onChange={(value) => void setAppearancePreference(normalizeAppearancePreference(value))}
             value={appearance}
           />
         </SettingsGroup>
 
         {me ? (
-          <View accessibilityLabel={t`Bot style`} style={styles.section}>
-            <SettingsLabel>{t`Bot style`}</SettingsLabel>
-            <NativeSegmentedControl
-              accessibilityLabel={t`Bot style`}
+          <SettingsGroup>
+            <MenuPicker
+              label={t`Bot style`}
               disabled={botStyle.pending}
-              onChange={updateBotStyle}
-              options={[
-                { value: "organic", label: t`Original` },
-                { value: "rakazo", label: t`Rakazo` },
-              ]}
-              value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? ""}
+              choices={botStyleChoices}
+              onChange={(next) => updateBotStyle(resolveBotAvatarSet(next))}
+              value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? "organic"}
             />
-          </View>
+          </SettingsGroup>
         ) : null}
 
         <SettingsGroup>
@@ -272,6 +289,17 @@ export default function General() {
             title={t`Language`}
             value={APP_LOCALE_LABELS[locale]}
           />
+          {appIcon?.supported ? (
+            <SettingsRow
+              accessibilityRole="button"
+              accessibilityLabel={t`App icon`}
+              accessibilityValue={{ text: appIconLabel(appIcon.icon) }}
+              chevron="right"
+              onPress={() => router.push("/app-icon")}
+              title={t`App icon`}
+              value={appIconLabel(appIcon.icon)}
+            />
+          ) : null}
           <SettingsSwitch label={t`Haptics`} value={hapticsEnabled} onChange={updateHaptics} />
         </SettingsGroup>
 
@@ -317,6 +345,7 @@ export default function General() {
                 void updateNotifications({ ...notifications, needsAttention })
               }
             />
+            {soundSwitch}
             {hasLiveUpdateSettings() ? (
               <SettingsRow
                 accessibilityRole="button"
@@ -330,6 +359,10 @@ export default function General() {
               title={t`Notification settings`}
             />
             {notificationError ? <Text style={styles.error}>{notificationError}</Text> : null}
+          </SettingsGroup>
+        ) : soundSwitch ? (
+          <SettingsGroup accessibilityLabel={t`Notifications`} label={t`Notifications`}>
+            {soundSwitch}
           </SettingsGroup>
         ) : null}
 
@@ -352,6 +385,14 @@ export default function General() {
               else void setComposerModelPicker(checked);
             }}
           />
+          {supportsComposerHardwareEnter ? (
+            <SettingsSwitch
+              label={t`Send with Enter`}
+              detail={t`Hardware keyboard`}
+              value={enterToSend}
+              onChange={(checked) => void setComposerEnterToSendPreference(checked)}
+            />
+          ) : null}
           <SettingsSwitch
             label={t`Load web images automatically`}
             value={loadRemoteImages}

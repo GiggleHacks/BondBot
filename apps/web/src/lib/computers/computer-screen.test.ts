@@ -9,6 +9,7 @@ import {
   probeScreen,
   probeScreenStatus,
   screenFrameError,
+  screenFrameFps,
   screenFrameMessage,
   screenFrameStarted,
   screenIframeSandbox,
@@ -270,6 +271,13 @@ describe("screen frame reports", () => {
     expect(screenFrameMessage({ rakazoScreen: "exploded" })).toBeNull();
     expect(screenFrameMessage("connected")).toBeNull();
     expect(screenFrameMessage(null)).toBeNull();
+  });
+
+  it("reads a frame rate report and nothing else", () => {
+    expect(screenFrameFps({ rakazoScreenFps: 14 })).toBe(14);
+    expect(screenFrameFps({ rakazoScreenFps: 9000 })).toBe(240);
+    expect(screenFrameFps({ rakazoScreenFps: "14" })).toBeNull();
+    expect(screenFrameFps({ rakazoScreen: "connected" })).toBeNull();
   });
 
   it("counts only reports past loading as a started page", () => {

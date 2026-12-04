@@ -27,6 +27,7 @@ import { computersAreUnavailable } from "../../components/computers/ComputersUna
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
+import { VpnSettingsPanel } from "../../components/vpn/VpnSettingsPanel";
 import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { CLIENT_BUILD } from "../../lib/platform/client-build";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -35,25 +36,31 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
+import { PluginsOverlay } from "../plugins/PluginsOverlay";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import type { SettingsSection } from "../shell/shell-overlay-url";
+import type { ComputerVpnController } from "../shell/use-computer-vpn";
 import {
   ComputerSettingsPanel,
   GeneralSettingsPanels,
   UpdatesSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { BondBotSettingsPanel } from "./BondBotSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import type { OrganizationPage } from "./OrganizationSettingsPanel";
 import { OrganizationOptionsMenu, OrganizationSettingsPanel } from "./OrganizationSettingsPanel";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
+import { revealSetting, SettingsSearch } from "./SettingsSearch";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
+
+const NO_BOT_NAMES: ReadonlyMap<string, string> = new Map();
 
 export function SettingsOverlay({
   space,
@@ -67,6 +74,9 @@ export function SettingsOverlay({
   image,
   section: requestedSection,
   onSectionChange,
+  activeBotId,
+  onOpenMcp,
+  onOpenTemplates,
   onNameSaved,
   timezone,
   onTimezoneChange,
@@ -90,6 +100,8 @@ export function SettingsOverlay({
   onVoiceStatusMaybeChanged,
   onLeftSpace,
   shellRpc,
+  vpn,
+  botNames,
 }: {
   /** The space the Space page edits; it need not be the selected space. */
   space?: SettingsSpace | null;
@@ -103,6 +115,10 @@ export function SettingsOverlay({
   image?: string | null;
   section: SettingsSection;
   onSectionChange: (section: SettingsSection) => void;
+  /** The chat Integrations acts for, and the dialogs it can hand over to. */
+  activeBotId?: string;
+  onOpenMcp?: () => void;
+  onOpenTemplates?: () => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
   onTimezoneChange: (timezone: string, client: RpcClient) => Promise<void>;
@@ -131,6 +147,9 @@ export function SettingsOverlay({
   onLeftSpace?: (spaceId: string, activeSpaceId: string) => void;
   /** Pinned to the space this window shows; billing acts on it. */
   shellRpc: RpcClient;
+  /** The shown Space's VPNs; VPN settings appear only where the server has a VPN manager. */
+  vpn?: ComputerVpnController;
+  botNames?: ReadonlyMap<string, string>;
 }) {
   const { t, i18n } = useLingui();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -162,9 +181,11 @@ export function SettingsOverlay({
     thisComputer !== null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
+  const showVpn = Boolean(vpn?.overview?.supported);
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
     (requestedSection === "computer" && !showComputer) ||
+    (requestedSection === "vpn" && !showVpn) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
     (requestedSection === "wallet" && !paymentWalletProvider) ||
@@ -196,6 +217,7 @@ export function SettingsOverlay({
     messaging: messagingEnabled,
     wallet: Boolean(paymentWalletProvider),
     computer: showComputer,
+    vpn: showVpn,
     billing: billingEnabled,
     updates: showUpdates,
     labs: labsAvailable.length > 0,
@@ -296,7 +318,7 @@ export function SettingsOverlay({
         initialFocus={() =>
           section === "usage" ? (usageRef.current ?? panelRef.current) : panelRef.current
         }
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(1080px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[1080px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
@@ -403,12 +425,21 @@ export function SettingsOverlay({
               </div>
             </div>
 
+            <SettingsSearch
+              items={navItems}
+              onPick={(next, label) => {
+                if (panelBusy) return;
+                onSectionChange(next);
+                if (label) revealSetting(label);
+              }}
+            />
+
             <SpaceRpcProvider spaceId={spaceId}>
               <div
                 key={spaceId ?? "selected"}
                 data-testid="settings-scroll"
                 className={`min-h-0 flex-1 ${
-                  section === "memory"
+                  section === "memory" || section === "integrations"
                     ? "flex flex-col overflow-hidden"
                     : "rk-scroll overflow-y-auto overscroll-contain px-6 pb-6 pt-6 sm:px-8 sm:pb-8"
                 }`}
@@ -416,7 +447,7 @@ export function SettingsOverlay({
                 {/* Memory scrolls its own body and applies the same width there; Usage's table needs the room. */}
                 <div
                   className={
-                    section === "memory" || section === "usage"
+                    section === "memory" || section === "integrations" || section === "usage"
                       ? "contents"
                       : SETTINGS_CONTENT_WIDTH
                   }
@@ -434,6 +465,9 @@ export function SettingsOverlay({
                       onAccountImported={onAccountImported}
                       onImportAgent={onImportAgent}
                     />
+                  ) : null}
+                  {section === "bondbot" ? (
+                    <BondBotSettingsPanel showVpn={showVpn} onOpenSection={onSectionChange} />
                   ) : null}
                   {section === "spaces" ? (
                     <SpacesSettingsPanel
@@ -495,6 +529,9 @@ export function SettingsOverlay({
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}
+                  {section === "vpn" && vpn && showVpn ? (
+                    <VpnSettingsPanel vpn={vpn} botNames={botNames ?? NO_BOT_NAMES} />
+                  ) : null}
                   {section === "labs" ? (
                     <LabsSettingsPanel
                       labs={labs}
@@ -508,6 +545,18 @@ export function SettingsOverlay({
                   {section === "updates" && showUpdates ? <UpdatesSettingsPanel /> : null}
                   {section === "models" ? (
                     <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
+                  ) : null}
+                  {section === "integrations" ? (
+                    <PluginsOverlay
+                      embedded
+                      onClose={requestClose}
+                      activeBotId={activeBotId}
+                      onOpenMcp={onOpenMcp}
+                      onOpenTemplates={onOpenTemplates}
+                      onOpenMessaging={
+                        messagingEnabled ? () => onSectionChange("messaging") : undefined
+                      }
+                    />
                   ) : null}
                   {section === "memory" ? (
                     <MemorySettingsOverlay

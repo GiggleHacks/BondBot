@@ -1,7 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Me } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
-import { Columns3, LayoutGrid, Menu, PanelLeft, Plus, X } from "lucide-react";
+import {
+  Columns3,
+  Columns4,
+  LayoutGrid,
+  Menu,
+  MessageSquareText,
+  PanelLeft,
+  PanelTop,
+  PictureInPicture2,
+  Plus,
+  X,
+} from "lucide-react";
 import type { TouchEvent as ReactTouchEvent, RefObject } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionBars } from "../../../components/ConnectionBars";
@@ -10,20 +21,24 @@ import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { MultiviewDropTarget, useRosterDraggedBotId } from "./MultiviewDropTarget";
 import { MultiviewTile } from "./MultiviewTile";
-import type { MultiviewCount, MultiviewSpaceConfig } from "./multiview-state";
+import type { MultiviewCount } from "./multiview-state";
 import {
   MULTIVIEW_MAX_TILES,
   mobileMultiviewPageCount,
-  readMultiviewConfig,
   removeMultiviewTile,
   resizeMultiviewTiles,
-  resolveMultiviewTileIds,
   swapMultiviewTile,
   visibleMobileTileIds,
-  writeMultiviewConfig,
+  withChatHeight,
 } from "./multiview-state";
+import type { MultiviewTiles } from "./use-multiview-tiles";
 import "./multiview.css";
+
+/** Four tiles in a row once the workspace is wide enough, two by two below that. */
+const FOUR_COLUMNS =
+  "md:grid-cols-2 md:grid-rows-2 @min-[60rem]/multiview:grid-cols-4 @min-[60rem]/multiview:grid-rows-1";
 
 /**
  * Workspace mode showing 2-4 bot computers simultaneously on desktop (and max 2 at once on mobile)
@@ -55,7 +70,9 @@ export function MultiviewWorkspace({
   refreshBots,
   onBotUpdated,
   onUpgrade,
-  onSendError,
+  onSeen,
+  tiles,
+  modelPicker,
 }: {
   spaceId: string;
   isMobile: boolean;
@@ -82,33 +99,27 @@ export function MultiviewWorkspace({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   onBotUpdated: (updated: Bot) => void;
   onUpgrade: () => void;
-  onSendError: (message: string) => void;
+  /** A tile's chat showed an unread reply. */
+  onSeen: (botId: string) => void;
+  tiles: MultiviewTiles;
+  /** The model and effort picker each tile shows; null when the chat picker setting is off. */
+  modelPicker: { onConnect: () => void } | null;
 }) {
   const { t } = useLingui();
-  const [config, setConfig] = useState<MultiviewSpaceConfig>(() => readMultiviewConfig(spaceId));
+  const { config, tileIds, updateConfig } = tiles;
   const [mobilePage, setMobilePage] = useState(0);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    setConfig(readMultiviewConfig(spaceId));
     setMobilePage(0);
   }, [spaceId]);
 
-  const tileIds = useMemo(
-    () => resolveMultiviewTileIds(config.tileBotIds, bots, activeBotId),
-    [config.tileBotIds, bots, activeBotId],
-  );
-
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const liveBotCount = useMemo(() => bots.filter((bot) => !bot.archivedAt).length, [bots]);
-
-  function updateConfig(updater: (prev: MultiviewSpaceConfig) => MultiviewSpaceConfig) {
-    setConfig((prev) => {
-      const next = updater(prev);
-      writeMultiviewConfig(spaceId, next);
-      return next;
-    });
-  }
+  const draggedBotId = useRosterDraggedBotId();
+  // The sidebar also lists other Spaces' bots, which have no tile here.
+  const droppedBot = draggedBotId ? botsById.get(draggedBotId) : undefined;
+  const droppableBotId = droppedBot && !droppedBot.archivedAt ? droppedBot.id : null;
 
   const mobilePages = mobileMultiviewPageCount(tileIds.length);
   const clampedMobilePage = mobilePage >= mobilePages ? 0 : mobilePage;
@@ -137,8 +148,17 @@ export function MultiviewWorkspace({
     setMobilePage((page) => (dx < 0 ? Math.min(mobilePages - 1, page + 1) : Math.max(0, page - 1)));
   }
 
-  const desktopGridClass =
-    visibleBots.length <= 1
+  const chats = config.layout !== "screens";
+  // A container query, not a viewport breakpoint: crossing one restyles the whole app mid-resize.
+  const desktopGridClass = chats
+    ? visibleBots.length >= 4
+      ? FOUR_COLUMNS
+      : visibleBots.length === 3
+        ? "md:grid-cols-3"
+        : visibleBots.length === 2
+          ? "md:grid-cols-2"
+          : "md:grid-cols-1"
+    : visibleBots.length <= 1
       ? "md:grid-cols-1"
       : visibleBots.length === 2
         ? "md:grid-cols-2"
@@ -146,7 +166,15 @@ export function MultiviewWorkspace({
           ? config.threeLayout === "featured"
             ? "md:grid-cols-2 md:grid-rows-2"
             : "md:grid-cols-3"
-          : "md:grid-cols-2 md:grid-rows-2";
+          : config.fourLayout === "columns"
+            ? FOUR_COLUMNS
+            : "md:grid-cols-2 md:grid-rows-2";
+  // Tiles side by side in columns: each screen sits at the top at its own shape, chat below.
+  const screensInColumns =
+    !chats &&
+    !isMobile &&
+    ((visibleBots.length === 3 && config.threeLayout === "columns") ||
+      (visibleBots.length === 4 && config.fourLayout === "columns"));
 
   return (
     <main
@@ -155,7 +183,7 @@ export function MultiviewWorkspace({
       inert={drawerOpen || covered}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className="@container/multiview relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
       <header className="app-drag flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-2 md:px-4">
         <div className="flex min-w-0 items-center gap-2">
@@ -204,7 +232,7 @@ export function MultiviewWorkspace({
                   </Button>
                 );
               })}
-              {tileIds.length === 3 ? (
+              {tileIds.length === 3 && !chats ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -226,6 +254,29 @@ export function MultiviewWorkspace({
                     <PanelLeft size={13} aria-hidden="true" />
                   ) : (
                     <Columns3 size={13} aria-hidden="true" />
+                  )}
+                </Button>
+              ) : null}
+              {tileIds.length === 4 && !chats ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={
+                    config.fourLayout === "columns" ? t`Switch to 2 by 2` : t`Switch to 4 columns`
+                  }
+                  onClick={() =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      fourLayout: prev.fourLayout === "columns" ? "grid" : "columns",
+                    }))
+                  }
+                  className="rounded-full text-muted-foreground"
+                >
+                  {config.fourLayout === "columns" ? (
+                    <LayoutGrid size={13} aria-hidden="true" />
+                  ) : (
+                    <Columns4 size={13} aria-hidden="true" />
                   )}
                 </Button>
               ) : null}
@@ -262,6 +313,32 @@ export function MultiviewWorkspace({
         </div>
 
         <div className="app-no-drag flex items-center gap-1.5">
+          <fieldset
+            aria-label={t`Layout`}
+            className="m-0 inline-flex items-center gap-0.5 rounded-full border-0 bg-muted/70 p-0.5"
+          >
+            {(
+              [
+                ["screens", t`Large screens`, PanelTop],
+                ["chats", t`Large chats`, PictureInPicture2],
+                ["text", t`Text only`, MessageSquareText],
+              ] as const
+            ).map(([layout, label, Icon]) => (
+              <Button
+                key={layout}
+                type="button"
+                variant={config.layout === layout ? "secondary" : "ghost"}
+                size="icon-xs"
+                aria-label={label}
+                title={label}
+                aria-pressed={config.layout === layout}
+                onClick={() => updateConfig((prev) => ({ ...prev, layout }))}
+                className="rounded-full"
+              >
+                <Icon size={13} aria-hidden="true" />
+              </Button>
+            ))}
+          </fieldset>
           <ConnectionBars />
           {!isMobile && tileIds.length < MULTIVIEW_MAX_TILES && liveBotCount > tileIds.length ? (
             <Button
@@ -324,10 +401,18 @@ export function MultiviewWorkspace({
               visibleBots.length === 3 &&
               config.threeLayout === "featured" &&
               visibleIndex === 0;
+            const showInSlot = (nextBotId: string) =>
+              updateConfig((prev) => ({
+                ...prev,
+                tileBotIds: swapMultiviewTile(tileIds, slotIndex, nextBotId),
+              }));
             return (
               <div
                 key={bot.id}
-                className={cn("flex min-h-0 min-w-0 flex-col", featured && "md:row-span-2")}
+                className={cn(
+                  "relative flex min-h-0 min-w-0 flex-col",
+                  featured && "md:row-span-2",
+                )}
               >
                 <MultiviewTile
                   bot={bot}
@@ -343,20 +428,29 @@ export function MultiviewWorkspace({
                   vpn={vpn}
                   maximizedHere={maximizedBotId === bot.id}
                   isMobile={isMobile}
+                  layout={config.layout}
+                  screenOnTop={screensInColumns}
+                  screenClosed={config.closedScreens.includes(bot.id)}
+                  onToggleScreen={
+                    config.layout === "text"
+                      ? undefined
+                      : () =>
+                          updateConfig((prev) => ({
+                            ...prev,
+                            closedScreens: prev.closedScreens.includes(bot.id)
+                              ? prev.closedScreens.filter((id) => id !== bot.id)
+                              : [...prev.closedScreens, bot.id],
+                          }))
+                  }
                   chatHeight={config.chatHeights[bot.id]}
                   canRemove={tileIds.length > 2}
                   onChangeChatHeight={(height) =>
                     updateConfig((prev) => ({
                       ...prev,
-                      chatHeights: { ...prev.chatHeights, [bot.id]: height },
+                      chatHeights: withChatHeight(prev.chatHeights, bot.id, height),
                     }))
                   }
-                  onSwapBot={(nextBotId) =>
-                    updateConfig((prev) => ({
-                      ...prev,
-                      tileBotIds: swapMultiviewTile(tileIds, slotIndex, nextBotId),
-                    }))
-                  }
+                  onSwapBot={showInSlot}
                   onRemoveTile={() =>
                     updateConfig((prev) => ({
                       ...prev,
@@ -369,8 +463,13 @@ export function MultiviewWorkspace({
                   refreshBots={refreshBots}
                   onBotUpdated={onBotUpdated}
                   onUpgrade={onUpgrade}
-                  onSendError={onSendError}
+                  onSeen={onSeen}
+                  outOfSight={drawerOpen || covered || maximizedBotId !== null}
+                  modelPicker={modelPicker}
                 />
+                {droppableBotId ? (
+                  <MultiviewDropTarget onDrop={() => showInSlot(droppableBotId)} />
+                ) : null}
               </div>
             );
           })}

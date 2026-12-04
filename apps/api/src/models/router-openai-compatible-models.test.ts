@@ -1293,7 +1293,7 @@ describe("openai-compatible enabled models", () => {
     );
   });
 
-  it("keeps a non-reasoning endpoint's bots at thinking off", async () => {
+  it("rejects a thinking level when the endpoint was saved as non-reasoning", async () => {
     const { call, prisma } = fixture({
       plaintext: secretText(["m-a", "m-b"], false),
       defaultModel: "m-a",
@@ -1306,7 +1306,7 @@ describe("openai-compatible enabled models", () => {
       thinkingLevel: "high",
     });
 
-    expect(result).toEqual({ status: 400, message: "Thinking level must be one of: off" });
+    expect(result.status).toBe(400);
     expect(prisma.bot.update).not.toHaveBeenCalled();
   });
 

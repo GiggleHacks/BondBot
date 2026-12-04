@@ -1,22 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Me } from "@rakazo/contracts";
+import { APPEARANCE_PREFERENCES } from "@rakazo/ui-tokens";
 import {
   Import,
   Keyboard,
   LayoutTemplate,
   Lock,
-  Monitor,
   Moon,
   Plug,
   Plus,
   ScrollText,
-  Sun,
   Users,
 } from "lucide-react";
 import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
-import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
 import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
+import { useAppearanceLabel } from "../settings/appearance-pickers";
 import { useSettingsNavItems } from "../settings/settings-nav";
 import type { CommandPaletteAction } from "./command-palette";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
@@ -42,10 +41,12 @@ export function usePaletteActions({
   openSettings: (section: SettingsSection) => void;
 }): CommandPaletteAction[] {
   const { t } = useLingui();
+  const appearanceLabel = useAppearanceLabel();
   const settingsNavItems = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
     computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
+    vpn: false,
     billing: me?.billingEnabled === true,
     updates: Boolean(desktopBridge()?.update),
     labs: Boolean(me?.labsAvailable.length),
@@ -105,15 +106,11 @@ export function usePaletteActions({
       icon,
       onSelect: () => openSettings(id),
     })),
-    ...(
-      [
-        { value: "system", label: t`System`, icon: Monitor },
-        { value: "light", label: t`Light`, icon: Sun },
-        { value: "dark", label: t`Dark`, icon: Moon },
-        { value: "dark-blue", label: "Dark blue", icon: Moon },
-        { value: "dark-purple", label: "Dark purple", icon: Moon },
-      ] satisfies { value: AppearancePreference; label: string; icon: typeof Sun }[]
-    ).map(({ value, label, icon }) => ({
+    ...APPEARANCE_PREFERENCES.map((value) => ({
+      value,
+      label: appearanceLabel(value),
+      icon: Moon,
+    })).map(({ value, label, icon }) => ({
       id: `appearance-${value}`,
       label: t`Appearance: ${label}`,
       icon,

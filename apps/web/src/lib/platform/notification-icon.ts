@@ -1,4 +1,6 @@
+import { isOperatorBotAvatarSet, isPixelBotAvatarSet } from "@rakazo/contracts";
 import { notificationAvatarSource } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 
 type AvatarBot = { id: string; color: string; avatarSet?: string | null };
 
@@ -38,14 +40,36 @@ export function prepareNotificationIcons(bots: readonly AvatarBot[]) {
     if (icons.get(bot.id)?.key === key) continue;
     const entry: { key: string; icon?: string } = { key };
     icons.set(bot.id, entry);
-    const source = notificationAvatarSource(bot);
-    if (source.startsWith("data:image/svg+xml,")) {
+    const settle = (source: string) => {
+      if (!source.startsWith("data:image/svg+xml,")) {
+        entry.icon = source;
+        return;
+      }
       void rasterize(source).then((icon) => {
         entry.icon = icon;
       });
-    } else {
-      entry.icon = source;
+    };
+    if (isOperatorBotAvatarSet(bot.avatarSet)) {
+      // The Operator drawings load only once a bot wears one.
+      void bestEffort(
+        "load operator avatars",
+        import("@rakazo/core/operator-avatars").then(({ operatorAvatarSvg }) =>
+          settle(notificationAvatarSource(bot, undefined, operatorAvatarSvg)),
+        ),
+      );
+      continue;
     }
+    if (!isPixelBotAvatarSet(bot.avatarSet)) {
+      settle(notificationAvatarSource(bot));
+      continue;
+    }
+    // Pixel designs load only once a bot wears one.
+    void bestEffort(
+      "load pixel avatar designs",
+      import("@rakazo/core/pixel-avatars").then(({ PIXEL_AVATAR_DESIGNS }) =>
+        settle(notificationAvatarSource(bot, PIXEL_AVATAR_DESIGNS)),
+      ),
+    );
   }
 }
 

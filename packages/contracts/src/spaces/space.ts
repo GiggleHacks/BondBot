@@ -22,6 +22,7 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   pinned: true,
   sectionId: true,
   unread: true,
+  unreadCount: true,
   snoozedUntil: true,
   parentBotId: true,
   preview: true,
@@ -30,6 +31,7 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   runErrorId: true,
   modelProvider: true,
   modelId: true,
+  computerAsleep: true,
   updatedAt: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
@@ -43,6 +45,7 @@ export const SpaceGroupSchema = GroupSchema.pick({
   members: true,
   preview: true,
   unread: true,
+  unreadCount: true,
   snoozedUntil: true,
   updatedAt: true,
 });
@@ -142,6 +145,7 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
+  "capabilities",
   "deploymentModel",
   "runs",
   "routines",
@@ -152,5 +156,14 @@ export const SpaceChangeKind = z.enum([
   "nativeCalendar",
   "preferences",
   "voiceNotes",
+  "integrations",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
+
+/** RPC reads affected by a capabilities signal on every client. */
+export const CAPABILITY_READ_PATHS = [
+  "capabilities/list",
+  "agentSkills/list",
+  "agentSkills/get",
+  "mcp/servers/list",
+] as const;

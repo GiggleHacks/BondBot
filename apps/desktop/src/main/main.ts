@@ -12,9 +12,10 @@ import type {
   RakazoDesktopDevice,
 } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
-import type { BrowserWindow, Session } from "electron";
+import type { Session } from "electron";
 import {
   app,
+  BrowserWindow,
   clipboard,
   desktopCapturer,
   dialog,
@@ -34,6 +35,7 @@ import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js"
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -53,7 +55,12 @@ import {
   writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
-import { destroySetupWindow, registerSetupIpc, showSetupWindow } from "./setup/setup-window.js";
+import {
+  destroySetupWindow,
+  isSetupSaveInProgress,
+  registerSetupIpc,
+  showSetupWindow,
+} from "./setup/setup-window.js";
 import { createBadgeHandler } from "./system/badge.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import {
@@ -109,19 +116,20 @@ import {
 } from "./this-computer/local-stack.js";
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
-import { NativeStackController } from "./this-computer/native-stack.js";
+import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
 import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
 } from "./this-computer/stop-local-stack.js";
-import type { ElectronAutoUpdater } from "./updates/auto-update.js";
-import { DesktopUpdateController } from "./updates/auto-update.js";
-import { verifyDownloadedLinuxUpdate } from "./updates/linux-update-signature.js";
+import {
+  createDesktopUpdateController,
+  promptServerWindowsUpdateOnLaunch,
+} from "./updates/server-windows-launch.js";
+import { updaterEnvironment, usesServerWindowsUpdater } from "./updates/updater-environment.js";
 import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   createWindow,
-  developmentIcon,
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
@@ -129,8 +137,11 @@ import {
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
+  startAppIcon,
 } from "./windows/app-window.js";
-import { revealSecondInstanceWindow, secondInstanceWindow } from "./windows/second-instance.js";
+import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
+import { registerDeepLinkHandlers } from "./windows/second-instance.js";
+import { repairInstalledWindowsShortcuts } from "./windows/win-shortcut-repair.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
 
@@ -147,12 +158,6 @@ let monitoringTargetUrl: string | undefined;
 let stopMonitoringSession: (() => void) | undefined;
 const appOpener = createAppOpener(openAppOnce);
 const reportsErrors = desktopReportsErrors(app.isPackaged);
-const updaterEnvironment = {
-  // A `--dir` build has no update feed to read.
-  packaged: app.isPackaged && existsSync(path.join(process.resourcesPath, "app-update.yml")),
-  version: app.getVersion(),
-  disabled: process.env.RAKAZO_DISABLE_AUTO_UPDATE === "1",
-};
 let hostScreen: HostScreen | undefined;
 markOnce("rk:main:module-evaluated");
 chooseLinuxKeyring();
@@ -239,11 +244,7 @@ async function probeServer(
         error: t("That address did not respond like a Rakazo server."),
       };
     }
-    return {
-      ok: true,
-      status: response.status,
-      url,
-    };
+    return { ok: true, status: response.status, url };
   } catch (error) {
     return { ok: false, url, error: probeFailureMessage(error) };
   }
@@ -534,42 +535,45 @@ async function recoverFromCrashedSave(
   showSetupWindow(message);
   return message;
 }
+function reopenAppWindow() {
+  if (desktop.currentTargetUrl === null) {
+    showSetupWindow(desktop.setupError);
+    return;
+  }
+  void appOpener.open(desktop.currentTargetUrl).then((opened) => {
+    if (!opened) return;
+    commitPendingAppSwitch();
+    deepLinks?.applyPending();
+  });
+}
+
 // A second launch on Linux/Windows would rerun host-computer setup, overwrite
 // the saved token and restart the local stack under the running instance.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) {
-  app.quit();
-} else {
-  app.on("second-instance", () => {
-    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
-    if (win === null) return;
-    revealSecondInstanceWindow(win);
-  });
-}
+const deepLinks = hasSingleInstanceLock
+  ? registerDeepLinkHandlers(app, {
+      initialArgv: process.argv,
+      isOpening: () => appOpener.busy() || isSetupSaveInProgress(),
+      reopen: reopenAppWindow,
+    })
+  : undefined;
+if (!hasSingleInstanceLock) app.quit();
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
+  if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+  repairInstalledWindowsShortcuts();
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
   startDesktopLocale(
     await readUiLocale(userDataDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
-  desktop.desktopUpdater = new DesktopUpdateController(
+  desktop.desktopUpdater = createDesktopUpdateController(
     updaterEnvironment,
-    // Loaded only when a packaged build actually checks for updates.
-    async () => {
-      const module = await import("electron-updater");
-      return (module.default ?? module).autoUpdater as unknown as ElectronAutoUpdater;
-    },
-    undefined,
-    () => {
-      desktop.quitting = false;
-    },
-    process.platform === "linux"
-      ? (update) => verifyDownloadedLinuxUpdate(update, (url, signal) => net.fetch(url, { signal }))
-      : undefined,
+    usesServerWindowsUpdater,
   );
   followUpdateState(() => installApplicationMenu());
+  desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
   const screenDriver = screenDriverRelease(process.platform);
   const screenPermissions: ScreenPermissionApi = {
     isTrustedAccessibilityClient: (prompt) =>
@@ -765,6 +769,7 @@ app.whenReady().then(async () => {
       prepareHostComputer(userDataDir, bundle === null ? "docker" : "native", hostScreen),
     );
     desktop.localStack = bundle === null ? dockerStack() : nativeStack(bundle, moving);
+    prefetchForUpdate(desktop.localStack, desktop.desktopUpdater.state());
   };
   // Setup can read the Docker controller's idle state while the move choice is pending.
   // Opening or starting the local stack waits for that choice before preparing the bridge.
@@ -795,8 +800,7 @@ app.whenReady().then(async () => {
     markOnce("rk:main:caches-cleared");
   }
 
-  const icon = developmentIcon();
-  if (process.platform === "darwin" && icon) app.dock?.setIcon(icon);
+  await startAppIcon(userDataDir);
   installApplicationMenu();
   const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
   app.on("before-quit", browserAuth.cancelAll);
@@ -868,6 +872,7 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   handleIpc("desktop.server.change", () => {
     showSetupWindow();
@@ -896,28 +901,20 @@ app.whenReady().then(async () => {
         rebuildMenu: () => installApplicationMenu(),
       }),
     settleLocalStack,
+    onAppReady: () => deepLinks?.applyPending(),
   });
 
+  const openInitialServer = async (url: string) => {
+    if (!(await appOpener.open(url))) return;
+    commitPendingAppSwitch();
+    destroySetupWindow();
+    if (usesServerWindowsUpdater && !updaterEnvironment.disabled) {
+      void promptServerWindowsUpdateOnLaunch(url);
+    }
+  };
+
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
-  app.on("activate", () => {
-    if (desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed()) {
-      desktop.setupWindow.show();
-      desktop.setupWindow.focus();
-      return;
-    }
-    if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed()) {
-      clearTimeout(desktop.warmWindowTimer);
-      desktop.mainWindow.show();
-      desktop.mainWindow.focus();
-      return;
-    }
-    if (appOpener.busy()) return;
-    if (desktop.currentTargetUrl === null) showSetupWindow(desktop.setupError);
-    else
-      void appOpener.open(desktop.currentTargetUrl).then((opened) => {
-        if (opened) commitPendingAppSwitch();
-      });
-  });
+  deepLinks?.registerActivate();
 
   if (target.kind === "setup") {
     showSetupWindow();
@@ -926,10 +923,7 @@ app.whenReady().then(async () => {
     const managedStackReady =
       managedUrl !== null ? await desktop.localStack.matchesDesiredStack() : false;
     if (managedStackReady && managedUrl !== null) {
-      if (await appOpener.open(managedUrl)) {
-        commitPendingAppSwitch();
-        destroySetupWindow();
-      }
+      await openInitialServer(managedUrl);
     } else {
       // Missing, stale, foreign, or owned by another process: reconcile the
       // app-managed stack before any API or computer traffic is allowed.
@@ -939,10 +933,7 @@ app.whenReady().then(async () => {
   } else if (target.source !== "env") {
     const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
     if (reachability.ok) {
-      if (await appOpener.open(target.url)) {
-        commitPendingAppSwitch();
-        destroySetupWindow();
-      }
+      await openInitialServer(target.url);
     } else {
       // An unreachable first-launch Cloud lands in setup, where the other servers are.
       showSetupWindow(
@@ -954,11 +945,9 @@ app.whenReady().then(async () => {
       );
     }
   } else {
-    if (await appOpener.open(target.url)) {
-      commitPendingAppSwitch();
-      destroySetupWindow();
-    }
+    await openInitialServer(target.url);
   }
+  deepLinks?.finishStartup();
 });
 app.on("window-all-closed", () => {
   // A hidden session probe (defaultSessionHasOriginData) can be the only window
@@ -971,6 +960,15 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
+  // A ready update is staged before quitting; the updater quits again once it is.
+  const installing = desktop.desktopUpdater?.installBeforeQuit();
+  if (installing) {
+    event.preventDefault();
+    // Staging takes a few seconds; the app should look closed meanwhile.
+    for (const window of BrowserWindow.getAllWindows()) window.hide();
+    void installing.then(() => app.quit());
+    return;
+  }
   // Server processes this app runs itself stop with it; quit again once they have.
   if (desktop.localStack instanceof NativeStackController && desktop.localStack.hasProcesses()) {
     event.preventDefault();

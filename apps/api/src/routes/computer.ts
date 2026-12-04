@@ -49,6 +49,16 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
+  addVpnProfiles,
+  assembleVpnOverview,
+  assertVpnProfileVisible,
+  buildBotVpnStatus,
+  fetchSupervisorVpnStatus,
+  removeVpnProfile,
+  setSupervisorHomeVpn,
+  testVpnProfile,
+} from "../computer-vpn.js";
+import {
   acquireBootLease,
   answerComputerRequest,
   assertNotAnotherPersonsControl,
@@ -66,12 +76,6 @@ import {
   withViewOnly,
 } from "../computers/computer-control.js";
 import { scrollPoint } from "../computers/computer-input.js";
-import {
-  assembleVpnOverview,
-  buildBotVpnStatus,
-  fetchSupervisorVpnStatus,
-  setSupervisorHomeVpn,
-} from "../computer-vpn.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -115,6 +119,22 @@ export function computerRoutes(ctx: RouterContext) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
+      // A reading only: it never wakes the computer, delays its idle sleep, or marks it gone.
+      stats: authed.computer.stats.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        const computer = bot.computer;
+        if (computer?.state !== "running" || !computer.providerRef) return null;
+        try {
+          const reading = await deps.sandbox.stats?.(
+            toComputerRef(computer),
+            computerContext(context.actor, bot.id, "stats"),
+          );
+          return reading ?? null;
+        } catch (error) {
+          getLogger().warn("computer.stats_failed", { "computer.id": computer.id, error });
+          return null;
+        }
+      }),
       vpnState: authed.computer.vpnState.handler(async ({ context }) => {
         const [bots, supervisorStatus] = await Promise.all([
           deps.prisma.bot.findMany({
@@ -135,8 +155,18 @@ export function computerRoutes(ctx: RouterContext) {
           }),
           fetchSupervisorVpnStatus(deps.env),
         ]);
-        return assembleVpnOverview(bots, supervisorStatus);
+        return assembleVpnOverview(bots, supervisorStatus, context.actor.spaceId);
       }),
+      addVpnProfiles: authed.computer.addVpnProfiles.handler(({ context, input }) =>
+        addVpnProfiles(deps.env, context.actor.spaceId, input),
+      ),
+      removeVpnProfile: authed.computer.removeVpnProfile.handler(async ({ context, input }) => {
+        await removeVpnProfile(deps.prisma, deps.env, context.actor.spaceId, input.id);
+        return { ok: true as const };
+      }),
+      testVpnProfile: authed.computer.testVpnProfile.handler(({ context, input }) =>
+        testVpnProfile(deps.env, context.actor.spaceId, input.id),
+      ),
       setVpn: authed.computer.setVpn.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
@@ -161,6 +191,10 @@ export function computerRoutes(ctx: RouterContext) {
             });
           bot = await repos.getBot(context.actor, input.botId);
           if (!bot.computer) throw new IsolationError();
+        }
+
+        if (input.profile !== null && input.profile !== bot.computer.vpnProfile) {
+          await assertVpnProfileVisible(deps.env, context.actor.spaceId, input.profile);
         }
 
         if (bot.computer.vpnLocked && input.profile === null) {
@@ -190,13 +224,7 @@ export function computerRoutes(ctx: RouterContext) {
           },
         });
 
-        return buildBotVpnStatus(
-          bot.id,
-          updatedComputer,
-          bridgeState,
-          null,
-          null,
-        );
+        return buildBotVpnStatus(bot.id, updatedComputer, bridgeState, null, null);
       }),
       boot: authed.computer.boot.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);

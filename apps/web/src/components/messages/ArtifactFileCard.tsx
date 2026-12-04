@@ -2,7 +2,12 @@ import { i18n } from "@lingui/core";
 import { t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import {
+  ATTACHMENT_IN_MEMORY_MAX_BYTES,
+  ATTACHMENT_MAX_BYTES,
+  artifactPreviewKind,
+  isAttachmentAudioMimeType,
+} from "@rakazo/contracts";
 import { fileSizeParts } from "@rakazo/core";
 import {
   Button,
@@ -13,7 +18,7 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Check, Code2, Copy, Download, FileText, Play, Share2, X } from "lucide-react";
+import { Check, Code2, Copy, Download, FileText, Share2, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -22,6 +27,7 @@ import {
   canShareArtifacts,
   downloadArtifact,
   downloadArtifactBytes,
+  downloadArtifactLink,
   fetchArtifactBytes,
   shareArtifact,
   shareArtifactBytes,
@@ -30,6 +36,7 @@ import { selectFilePreviewContents } from "../../lib/pages/file-preview-selectio
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
 import { IconTooltip } from "../IconTooltip";
+import { Notice } from "../Notice";
 import { VoiceNotePlayer } from "../VoiceNotePlayer";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
@@ -59,7 +66,9 @@ function isPreviewable(mimeType: string) {
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
-  const previewable = isPreviewable(props.mimeType);
+  // Too large to load into the page: it only downloads.
+  const tooLargeToOpen = props.size > ATTACHMENT_IN_MEMORY_MAX_BYTES;
+  const previewable = isPreviewable(props.mimeType) && !tooLargeToOpen;
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -68,7 +77,13 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   async function startDownload() {
     setDownloadError(null);
     try {
-      await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
+      // Past the small limit the browser streams the file itself; fetching it as bytes would hold
+      // it in the server's memory and the page's several times over. The Android app's saver
+      // takes bytes, so it keeps that path.
+      const streamed =
+        tooLargeToOpen || (props.size > ATTACHMENT_MAX_BYTES && !("BondBotNative" in window));
+      if (streamed) downloadArtifactLink(props.artifactId);
+      else await downloadArtifact(props.target, props.artifactId, props.name, props.mimeType);
     } catch {
       setDownloadError(t`Could not download ${props.name}. Try again.`);
     }
@@ -83,7 +98,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     }
   }
 
-  if (isAttachmentAudioMimeType(props.mimeType)) {
+  if (isAttachmentAudioMimeType(props.mimeType) && !tooLargeToOpen) {
     return (
       <div>
         <VoiceNotePlayer
@@ -107,6 +122,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
         <button
           type="button"
           onClick={() => void startDownload()}
+          data-chat-block="files"
           className="rounded-2xl bg-card px-4 py-3 text-start text-body text-foreground hover:bg-accent"
         >
           <div className="font-medium">{props.name}</div>
@@ -123,7 +139,10 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   return (
     <>
       <div>
-        <BuiCard className="flex min-w-[280px] overflow-hidden text-start text-foreground">
+        <BuiCard
+          data-chat-block="files"
+          className="flex min-w-[280px] overflow-hidden text-start text-foreground"
+        >
           <button
             ref={previewButton}
             type="button"
@@ -332,9 +351,9 @@ function FilePreview({
             <Spinner aria-label={t`Loading preview…`} />
           </div>
         ) : state.status === "error" ? (
-          <div className="m-5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive">
+          <Notice tone="error" className="m-5">
             {state.message}
-          </div>
+          </Notice>
         ) : kind === "html" && state.text !== undefined ? (
           <SandboxedHtmlViewer html={state.text} title={name} />
         ) : kind === "video" ? (
@@ -357,100 +376,6 @@ function FilePreview({
           </article>
         ) : null}
       </div>
-    </>
-  );
-}
-
-function AudioArtifactPreview({
-  target,
-  artifactId,
-  name,
-  mimeType,
-  onDownload,
-}: ArtifactFileCardProps & { onDownload: () => Promise<void> }) {
-  const { t } = useLingui();
-  const [state, setState] = useState<
-    { status: "idle" | "loading" } | { status: "ready"; src: string } | { status: "error" }
-  >({ status: "idle" });
-  const lifetime = useRef<{ cancelled: boolean; started: boolean; url?: string }>(null);
-  const audio = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const current = { cancelled: false, started: false, url: undefined as string | undefined };
-    lifetime.current = current;
-    return () => {
-      current.cancelled = true;
-      if (current.url) URL.revokeObjectURL(current.url);
-    };
-  }, []);
-  useEffect(() => {
-    if (state.status !== "ready") return;
-    const player = audio.current;
-    void player?.play().catch(() => {});
-    return () => player?.pause();
-  }, [state]);
-
-  async function startPlayback() {
-    const current = lifetime.current;
-    if (!current || current.cancelled || current.started) return;
-    current.started = true;
-    setState({ status: "loading" });
-    try {
-      const bytes = await fetchArtifactBytes(target, artifactId);
-      if (current.cancelled) return;
-      if (!isAttachmentAudioMimeType(mimeType)) throw new Error("Unsupported audio type");
-      current.url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
-      setState({ status: "ready", src: current.url });
-    } catch {
-      if (!current.cancelled) {
-        current.started = false;
-        setState({ status: "error" });
-      }
-    }
-  }
-
-  return (
-    <>
-      <div className="flex items-center gap-3">
-        {state.status !== "ready" ? (
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={t`Play ${name}`}
-            aria-busy={state.status === "loading"}
-            disabled={state.status === "loading"}
-            onClick={() => void startPlayback()}
-          >
-            <Play />
-          </Button>
-        ) : null}
-        <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label={t`Download ${name}`}
-          onClick={() => void onDownload()}
-          className="text-muted-foreground"
-        >
-          <Download strokeWidth={1.8} className="size-[19px]" />
-        </Button>
-      </div>
-      {state.status === "loading" ? (
-        <span className="text-body text-muted-foreground">
-          <Spinner aria-label={t`Loading preview…`} />
-        </span>
-      ) : state.status === "error" ? (
-        <DownloadError message={t`Could not load this file.`} />
-      ) : state.status === "ready" ? (
-        // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
-        <audio
-          ref={audio}
-          src={state.src}
-          controls
-          preload="metadata"
-          aria-label={name}
-          className="mt-3 w-full"
-        />
-      ) : null}
     </>
   );
 }

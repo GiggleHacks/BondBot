@@ -207,6 +207,32 @@ export async function storeOwnedArtifact(
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
+  return recordOwnedArtifact(deps, actor, {
+    ...input,
+    size: bytes.byteLength,
+    hash,
+    storageKey: stored.id,
+  });
+}
+
+/** Saves the row for bytes already in the store; on failure or replay the bytes are removed. */
+export async function recordOwnedArtifact(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: ArtifactOwner,
+  input: {
+    botId: string;
+    groupId?: string;
+    name: string;
+    description?: string;
+    mimeType: string;
+    clientNonce?: string;
+    standalone?: boolean;
+    size: number;
+    hash: string;
+    storageKey: string;
+  },
+) {
+  const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const { row, replay } = await withResolvedArtifactVersion(
     deps.prisma,
     {
@@ -227,10 +253,10 @@ export async function storeOwnedArtifact(
           groupId: input.groupId,
           name: input.name,
           description: input.description?.trim() || null,
-          mimeType,
-          size: bytes.byteLength,
-          hash,
-          storageKey: stored.id,
+          mimeType: input.mimeType,
+          size: input.size,
+          hash: input.hash,
+          storageKey: input.storageKey,
           ...(input.standalone
             ? { rootArtifactId: null, version: 1, standalone: true }
             : { rootArtifactId, version }),
@@ -240,15 +266,15 @@ export async function storeOwnedArtifact(
       return { row: created, replay: false };
     },
   ).catch(async (error) => {
-    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+    await deps.artifacts.remove(input.storageKey, context).catch(() => undefined);
     throw error;
   });
-  if (replay) await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+  if (replay) await deps.artifacts.remove(input.storageKey, context).catch(() => undefined);
   return createdArtifact(row);
 }
 
 /** The artifact an earlier upload with this nonce created; a nonce reused for another chat is refused. */
-async function findReplayedArtifact(
+export async function findReplayedArtifact(
   db: Pick<Prisma.TransactionClient, "artifact">,
   actor: ArtifactOwner,
   input: { botId: string; groupId?: string; clientNonce?: string },
@@ -266,7 +292,7 @@ async function findReplayedArtifact(
   return row;
 }
 
-function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) {
+export function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) {
   return {
     id: row.id,
     botId: row.botId,

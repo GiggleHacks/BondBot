@@ -111,6 +111,7 @@ export function modelMark(model: {
     model.modelId?.includes("/") ? model.modelId.split("/")[0] : undefined,
     model.modelLabel?.match(/^([^:]+): /)?.[1],
     model.provider,
+    model.modelId?.includes("-") ? model.modelId.split("-")[0] : undefined,
   ];
   for (const name of names) {
     const maker = name ? MAKERS[fold(name)] : undefined;

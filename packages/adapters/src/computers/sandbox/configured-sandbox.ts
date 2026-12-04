@@ -355,6 +355,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).isRunning?.(computer, context) ?? false;
   }
 
+  async stats(computer: ComputerRef, context: AdapterContext) {
+    return (await this.route(computer)).stats?.(computer, context) ?? null;
+  }
+
   async isStopped(computer: ComputerRef, context: AdapterContext) {
     return (await this.route(computer)).isStopped?.(computer, context) ?? false;
   }
@@ -474,6 +478,16 @@ export class ConfiguredSandbox implements SandboxProvider {
 
   async writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
     return (await this.route(computer)).writeFile(computer, file, context);
+  }
+
+  async writeFileStream(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ) {
+    const sandbox = await this.route(computer);
+    if (!sandbox.writeFileStream) throw new Error("This computer cannot receive files this large");
+    await sandbox.writeFileStream(computer, file, context);
   }
 
   async *exportWorkspace(

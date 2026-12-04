@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import type Docker from "dockerode";
 import type { Context } from "hono";
@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
+import { computerUsage } from "./computer-limits.js";
 import {
   computerLocaleFields,
   computerLocaleMatches,
@@ -60,6 +61,7 @@ import {
   observeContainer,
   runContainerCommand,
   writeContainerFile,
+  writeContainerFilePart,
 } from "./exec.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
 import {
@@ -70,7 +72,7 @@ import {
   isRakazoContainer,
   managedContainer,
 } from "./identity.js";
-import { withBotLifecycleLock, withComputerScreenLock, withSpaceComputerLock } from "./locks.js";
+import { withBotLifecycleLock, withSpaceComputerLock } from "./locks.js";
 import {
   computerNetworkName,
   ensureBotNetwork,
@@ -81,6 +83,7 @@ import {
   removeUnusedComputerNetwork,
 } from "./networks.js";
 import { publishedScreenUrl } from "./readiness.js";
+import { logRequestFailure } from "./request-failures.js";
 import { limitSupervisorRequestBody, supervisorFileWriteSchema } from "./request-limits.js";
 import {
   computerScreenBoots,
@@ -88,6 +91,7 @@ import {
   ensureManagedScreen,
   managedScreen,
   setInteractiveScreen,
+  withComputerScreenLock,
 } from "./screens.js";
 import {
   assertRequestIdentity,
@@ -117,9 +121,13 @@ import {
   workspaceTarget,
 } from "./supervisor-logic.js";
 import {
+  addHostVpnProfile,
   fetchHostVpnStatus,
+  HostVpnError,
   reconcileHomeVpnPolicies,
+  removeHostVpnProfile,
   setHomeVpnPolicy,
+  testHostVpnProfile,
   vpnSocketPath,
 } from "./vpn-manager.js";
 
@@ -157,10 +165,65 @@ app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
 app.get("/vpn/status", async (c) => {
   try {
-    return c.json(await fetchHostVpnStatus());
+    return c.json({ ...(await fetchHostVpnStatus()), killSwitchAvailable: Boolean(computerDns) });
   } catch (error) {
     getLogger().error("vpn status lookup failed", error);
     return c.json({ error: error instanceof Error ? error.message : "vpn status failed" }, 502);
+  }
+});
+
+const vpnProfileId = /^[a-z0-9_-]{1,64}$/;
+
+/** The request's JSON body, or undefined when it is not JSON (the schema then refuses it). */
+async function jsonBody(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+}
+const vpnOwner = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+function hostVpnFailure(c: Context, error: unknown, what: string) {
+  if (error instanceof HostVpnError && error.status >= 400 && error.status < 500) {
+    return c.json({ error: error.message }, error.status === 409 ? 409 : 400);
+  }
+  getLogger().error(`vpn ${what} failed`, error);
+  return c.json({ error: error instanceof Error ? error.message : `vpn ${what} failed` }, 502);
+}
+
+app.post("/vpn/profiles", async (c) => {
+  const body = z
+    .object({ name: z.string().max(200), config: z.string().min(1).max(8192), owner: vpnOwner })
+    .safeParse(await jsonBody(c));
+  if (!body.success) return c.json({ error: "invalid VPN profile payload" }, 400);
+  try {
+    return c.json(await addHostVpnProfile(body.data), 201);
+  } catch (error) {
+    return hostVpnFailure(c, error, "profile upload");
+  }
+});
+
+app.delete("/vpn/profiles/:id", async (c) => {
+  const id = c.req.param("id");
+  const body = z.object({ owner: vpnOwner }).safeParse(await jsonBody(c));
+  if (!vpnProfileId.test(id) || !body.success) return c.json({ error: "invalid VPN profile" }, 400);
+  try {
+    await removeHostVpnProfile(id, body.data.owner);
+    return c.json({ ok: true });
+  } catch (error) {
+    return hostVpnFailure(c, error, "profile removal");
+  }
+});
+
+app.post("/vpn/profiles/:id/test", async (c) => {
+  const id = c.req.param("id");
+  if (!vpnProfileId.test(id)) return c.json({ error: "invalid VPN profile" }, 400);
+  try {
+    return c.json(await testHostVpnProfile(id));
+  } catch (error) {
+    return hostVpnFailure(c, error, "profile test");
   }
 });
 
@@ -174,7 +237,7 @@ app.put("/vpn/homes/:homeKey", async (c) => {
       profile: z.string().trim().min(1).max(64).nullable(),
       locked: z.boolean(),
     })
-    .safeParse(await c.req.json().catch(() => undefined));
+    .safeParse(await jsonBody(c));
   if (!body.success) {
     return c.json({ error: "invalid VPN policy payload" }, 400);
   }
@@ -184,7 +247,7 @@ app.put("/vpn/homes/:homeKey", async (c) => {
   // SANDBOX_COMPUTER_DNS, Docker 28+ forwards from the host namespace, past the Kill Switch.
   if (body.data.profile !== null || body.data.locked) {
     if (computerEgressSetting === "auto") {
-      await ensureComputerEgress().catch(() => undefined);
+      await bestEffort("set up computer egress for a VPN", ensureComputerEgress());
     }
     if (computerEgressMode !== "restricted") {
       return c.json(
@@ -216,7 +279,7 @@ app.post("/vpn/reconcile", async (c) => {
         }),
       ),
     })
-    .safeParse(await c.req.json().catch(() => undefined));
+    .safeParse(await jsonBody(c));
   if (!body.success) {
     return c.json({ error: "invalid reconcile payload" }, 400);
   }
@@ -468,6 +531,7 @@ app.post("/computers", async (c) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 500);
   }
 });
@@ -484,6 +548,26 @@ app.get("/computers/:id", async (c) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
+    return c.json({ error: message }, 404);
+  }
+});
+
+app.get("/computers/:id/stats", async (c) => {
+  const headers = identityHeaders(c);
+  try {
+    const { container, info } = await managedContainer(
+      c.req.param("id"),
+      headers.botId,
+      headers.spaceId,
+    );
+    if (!info.State.Running) return c.json({ stats: null });
+    // Not one-shot: Docker then samples twice, which the processor figure needs.
+    const reading = await container.stats({ stream: false });
+    return c.json({ stats: computerUsage(reading, info.HostConfig?.NanoCpus) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 404);
   }
 });
@@ -503,17 +587,19 @@ app.post("/computers/:id/exec", async (c) => {
     .parse(await c.req.json());
   const timeoutMs = boundedSandboxCommandTimeoutMs(body.timeoutMs);
   let container: Docker.Container;
-  let layout: ReturnType<typeof screenPorts>;
+  let layout: ReturnType<typeof screenPorts> | undefined;
   try {
     const managed = await managedContainer(id, headers.botId, headers.spaceId);
     // Docker would fail the exec inside the stream; answer up front so the caller can boot it.
     if (!managed.info.State.Running) return c.json({ error: "computer is not running" }, 409);
     container = managed.container;
     const screenId = headers.screenId || headers.botId || id;
-    const screenIndex = computerScreens.get(id)?.get(screenId)?.index ?? 0;
-    layout = screenPorts(screenIndex);
+    // Only the bot's own screen: without one, a graphical command fails instead of using another's.
+    const screenIndex = computerScreens.get(id)?.get(screenId)?.index;
+    layout = screenIndex === undefined ? undefined : screenPorts(screenIndex);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ stdout: "", stderr: message, code: 1 }, 200);
   }
   const encoder = new TextEncoder();
@@ -787,6 +873,7 @@ app.post("/computers/:id/browser", async (c) => {
     return c.json(JSON.parse(result.stdout));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({
       ok: false,
       fallback: "computer_act",
@@ -830,6 +917,7 @@ app.post("/computers/:id/observe", async (c) => {
     return c.json(observation);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 500);
   }
 });
@@ -884,6 +972,7 @@ app.post("/computers/:id/actions", async (c) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 500);
   }
 });
@@ -943,6 +1032,7 @@ app.get("/computers/:id/files", async (c) => {
     return c.json(JSON.parse(result.stdout));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 400);
   }
 });
@@ -962,6 +1052,24 @@ app.post("/computers/:id/files", async (c) => {
     return c.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
+    return c.json({ error: message }, 400);
+  }
+});
+
+app.put("/computers/:id/files/parts", async (c) => {
+  const headers = identityHeaders(c);
+  const offset = Number(c.req.query("offset") ?? "");
+  if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: "invalid offset" }, 400);
+  const content = Buffer.from(await c.req.arrayBuffer());
+  try {
+    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
+    const target = workspaceTarget(normalizeWorkspaceRelative(c.req.query("path") ?? ""));
+    await writeContainerFilePart(container, target, content, offset, c.req.query("final") === "1");
+    return c.json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 400);
   }
 });
@@ -980,7 +1088,8 @@ app.get("/computers/:id/screen", async (c) => {
     );
     const screenUrl = await publishedScreenUrl(container, info, layout.viewPort);
     return c.redirect(screenUrlWithToken(screenUrl, viewToken));
-  } catch {
+  } catch (error) {
+    logRequestFailure(error);
     return c.json({ error: "computer not found" }, 404);
   }
 });
@@ -1027,6 +1136,7 @@ app.post("/computers/:id/screen-mode", async (c) => {
           } else {
             delete slot.controlled;
             delete slot.controlToken;
+            if (slot.idleAt !== undefined) slot.idleAt = Date.now();
           }
         }
       }
@@ -1042,6 +1152,7 @@ app.post("/computers/:id/screen-mode", async (c) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 400);
   }
 });
@@ -1088,6 +1199,7 @@ app.post("/computers/:id/terminal", async (c) => {
       return c.json({ error: "screen control is not active" }, 409);
     }
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message }, 400);
   }
 });
@@ -1132,6 +1244,7 @@ app.post("/computers/:id/input", async (c) => {
     return c.json({ ok: true, leaseId: body.leaseId ?? null });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ ok: false, error: message }, 500);
   }
 });
@@ -1220,6 +1333,7 @@ app.delete("/computers/:id/screen", async (c) => {
     )
       return c.json({ error: "computer not found" }, 404);
     const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
     return c.json({ error: message || "computer screen failed to stop" }, 500);
   }
 });
@@ -1285,6 +1399,7 @@ app.post("/computers/:id/stop", async (c) => {
       return c.json({ error: "invalid computer identity" }, 403);
     if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 404)
       return c.json({ error: "computer not found" }, 404);
+    logRequestFailure(error);
     return c.json({ error: "computer failed to stop" }, 500);
   }
 });
@@ -1306,11 +1421,8 @@ app.delete("/computers/:id", async (c) => {
       if (screenNetworkMode !== "internal") {
         await removeBotNetwork(botId);
       }
-      if (vpnSocketPath()) {
-        await setHomeVpnPolicy(botId, { profile: null, locked: false }).catch((error) => {
-          getLogger().warn("vpn cleanup on computer delete failed", { botId, error: String(error) });
-        });
-      }
+      // The VPN policy stays: a replaced computer comes back on the same home's bridge and must
+      // keep its kill switch. Removing the bot clears it (apps/api/src/bots/bot-removal.ts).
       return c.json({ ok: true });
     });
   } catch (error) {
@@ -1318,6 +1430,7 @@ app.delete("/computers/:id", async (c) => {
       return c.json({ error: "invalid computer identity" }, 403);
     if ((error as { statusCode?: number })?.statusCode === 404)
       return c.json({ error: "computer not found" }, 404);
+    logRequestFailure(error);
     return c.json({ error: "computer failed to delete" }, 500);
   }
 });

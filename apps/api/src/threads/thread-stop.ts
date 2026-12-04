@@ -53,6 +53,69 @@ export async function stopThreadRuns(
   await finishThreadStop(deps, actor, target, stop);
 }
 
+/** Stop on every chat of the actor's Space with a run going. One failure never spares the rest. */
+export async function stopSpaceRuns(deps: Parameters<typeof stopThreadRuns>[0], actor: Actor) {
+  const chat = {
+    select: { id: true, group: { select: { members: { select: { botId: true } } } } },
+  } as const;
+  const runs = await deps.prisma.run.findMany({
+    where: { spaceId: actor.spaceId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+    select: {
+      botId: true,
+      trigger: true,
+      thread: chat,
+      sourceMessage: { select: { thread: chat } },
+    },
+  });
+  const targets = new Map<string, Parameters<typeof cancelThreadRuns>[1]>();
+  for (const run of runs) {
+    // A background helper works in a thread of its own; Stop reaches it from the chat it left.
+    const thread =
+      (run.trigger === BACKGROUND_HELPER_TRIGGER ? run.sourceMessage?.thread : undefined) ??
+      run.thread;
+    targets.set(
+      thread.id,
+      thread.group
+        ? {
+            kind: "group",
+            threadId: thread.id,
+            memberBotIds: thread.group.members.map((member) => member.botId),
+          }
+        : { kind: "bot", threadId: thread.id, botId: run.botId },
+    );
+  }
+  // One chat's transaction at a time, so a Space with many busy chats never holds the whole
+  // connection pool; teardown runs in parallel after, under one "runs" signal for the Space.
+  const failures: unknown[] = [];
+  const stops: Array<[Parameters<typeof cancelThreadRuns>[1], ThreadStop]> = [];
+  for (const target of targets.values()) {
+    try {
+      stops.push([
+        target,
+        await deps.prisma.$transaction(
+          cancelThreadRuns(actor, target),
+          THREAD_LOCK_TRANSACTION_OPTIONS,
+        ),
+      ]);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  const quietEvents = { notify: deps.events.notify.bind(deps.events) };
+  const results = await Promise.allSettled(
+    stops.map(([target, stop]) =>
+      finishThreadStop({ ...deps, events: quietEvents }, actor, target, stop),
+    ),
+  );
+  if (stops.some(([, stop]) => stop.runIds.length > 0)) {
+    await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
+  }
+  for (const result of results) if (result.status === "rejected") failures.push(result.reason);
+  if (failures.length) throw failures[0];
+}
+
+type ThreadStop = Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>;
+
 /**
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
  * the background helpers it started, and clears its pending steering under the thread lock.
@@ -200,20 +263,13 @@ export async function finishThreadStop(
   },
   actor: Pick<Actor, "spaceId" | "userId">,
   target: { threadId: string },
-  {
-    runIds,
-    computers,
-    leases,
-    eventSeq,
-    stoppedHelpers,
-  }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
+  { runIds, computers, leases, eventSeq, stoppedHelpers }: ThreadStop,
 ) {
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.
     await deps.events.notify(target.threadId, eventSeq);
   }
   if (runIds.length > 0) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
-  // Settle each stopped helper's card now rather than at the next reconciliation.
   for (const helper of stoppedHelpers) {
     await returnHelperOutcome(deps, helper, { status: "stopped", text: "" }).catch((error) => {
       getLogger().error("stopped helper card", error);

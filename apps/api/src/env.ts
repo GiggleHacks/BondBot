@@ -30,9 +30,11 @@ import { isPrivateNetworkHost, parseMinimumClientBuilds, parseNavLinks } from "@
 import { parseCrispWebsiteId } from "@rakazo/contracts/content-security-policy";
 import {
   attachmentCountFromEnv,
+  largeUploadSizeFromEnv,
   parseEnvFlag,
   phoneCallSettings,
   SIGNUPS_ENABLED_VALUES,
+  uploadMinFreeFromEnv,
   uploadSizeFromEnv,
 } from "@rakazo/core";
 import {
@@ -47,6 +49,8 @@ import {
   resolveSupervisorToken,
 } from "@rakazo/core/node/secrets-guard";
 import { getLogger, monitoringPseudonymSecret } from "@rakazo/logging";
+import type { CreditCode } from "./billing/credit-codes.js";
+import { parseCreditCodes } from "./billing/credit-codes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
@@ -101,10 +105,16 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** Verified accounts that review plugin submissions, add stdio MCP servers, and grant access
    * (RAKAZO_ADMIN_EMAILS), lowercased. */
   adminEmails: string[];
+  /** Codes an account owner redeems once for free credits (CREDIT_CODES), keyed by code. */
+  creditCodes: Map<string, CreditCode>;
   phoneCallsEnabled: boolean;
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  /** Largest streamed upload; 0 turns the streamed path off. */
+  maxLargeUploadSizeBytes?: number;
+  /** Free disk space a streamed upload must leave behind. */
+  uploadMinFreeBytes?: number;
   /** What one computer save may copy; the worker reads the same setting. */
   workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
@@ -184,6 +194,9 @@ export interface AppEnv extends MessagingEnvironmentValues {
   crispWebsiteId?: string | null;
   /** DEMO_ACCOUNT_EMAIL and DEMO_ACCOUNT_PASSWORD, published to sign-in; only for throwaway demo servers. */
   demoAccount?: { email: string; password: string } | null;
+  bondbotUpdaterUrl?: string;
+  bondbotUpdaterToken?: string;
+  bondbotAnyMemberUpdate?: boolean;
 }
 
 /** Overrides win key by key inside `sandboxOptions`, so a partial one keeps the rest of the environment's. */
@@ -311,8 +324,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     computerSettingsEnabled: source.COMPUTER_SETTINGS_ENABLED === "true",
     navLinks: parseNavLinks(source.RAKAZO_NAV_LINKS),
     adminEmails: list(source.RAKAZO_ADMIN_EMAILS).map((email) => email.toLowerCase()),
+    creditCodes: parseCreditCodes(source.CREDIT_CODES),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    maxLargeUploadSizeBytes: largeUploadSizeFromEnv(source),
+    uploadMinFreeBytes: uploadMinFreeFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
     deploymentVoice: deploymentVoiceFromEnv(
@@ -385,6 +401,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     browserMonitoring: browserMonitoringFromEnv(source),
     crispWebsiteId: parseCrispWebsiteId(source.CRISP_WEBSITE_ID),
     demoAccount: demoAccountFromEnv(source),
+    bondbotUpdaterUrl: optional(source.BONDBOT_UPDATER_URL),
+    bondbotUpdaterToken: optional(source.BONDBOT_UPDATER_TOKEN),
+    bondbotAnyMemberUpdate: source.BONDBOT_ANY_MEMBER_UPDATE === "true",
   };
 }
 

@@ -1,8 +1,4 @@
 import { createHmac } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import path from "node:path";
-import { Readable } from "node:stream";
 import type {
   AgentContextStrategy,
   AgentRuntime,
@@ -102,7 +98,6 @@ import {
 } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { MarkdownMemoryStore } from "@rakazo/memory";
-import type { Context } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
@@ -123,6 +118,7 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
+import { mountBotAccess } from "./bot-access/public-api-routes.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
 import { mountVoiceHttpRoutes } from "./calls/voice.js";
 import { reconcileAllComputerVpns } from "./computer-vpn.js";
@@ -130,7 +126,9 @@ import { homeRetentionSweep } from "./computers/home-retention.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
+import { mountPageAppRoutes } from "./content/page-app-routes.js";
 import { mountSharedPages } from "./content/shared-pages.js";
+import { mountDevEmails } from "./email/dev-emails.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
 import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
@@ -139,6 +137,7 @@ import { sendReferralEmails } from "./email/referral-email.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv, withEnvOverrides } from "./env.js";
 import { mountAppAssociation } from "./http/app-association.js";
+import type { AppLifecycle } from "./http/app-lifecycle.js";
 import {
   clientIpMiddleware,
   createClientIpResolver,
@@ -146,13 +145,15 @@ import {
   requestClientIp,
   withClientIp,
 } from "./http/client-ip.js";
-import { databaseProbe, healthRoutes } from "./http/health.js";
+import { databaseProbe, healthRoutes, QUIET_HEALTH_PATHS } from "./http/health.js";
 import { startHourlySweep } from "./http/hourly-sweep.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
+import { mountNoStoreReplies } from "./http/no-store-replies.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
 import { mountScriptAssets } from "./http/script-assets.js";
 import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
+import { mountFileRoutes } from "./http/upload-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import { pluginSubmissionRoutes } from "./integrations/plugin-submissions.js";
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
@@ -161,19 +162,21 @@ import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
 import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
+import type { RouterDeps } from "./router.js";
 import { createRouter, routerEnv } from "./router.js";
 import { handleHttpError } from "./rpc-errors.js";
+import { organizationLoginBrowser } from "./spaces/organization-login-browser.js";
 import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
-import { createVoiceNotes, mountVoiceNoteRoutes } from "./voice-notes.js";
+import { mountVoiceNotes } from "./voice/mount-voice-notes.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
 
-export interface AppHandles {
+export interface AppHandles extends AppLifecycle {
   app: Hono;
   prisma: PrismaClient;
   jobs: JobPublisher;
@@ -185,17 +188,6 @@ export interface AppHandles {
   notifications: NotificationProvider;
   executor: ReturnType<typeof createRunExecutor>;
   runtime: AgentRuntime;
-  awaitIdle?: () => Promise<void>;
-  backgroundFailures?: () => Array<{ name: string; count: number }>;
-  /** Node `upgrade` listener for desktop device sockets; absent when the feature is off. */
-  handleUpgrade?: UserDeviceHub["handleUpgrade"];
-  /**
-   * Stops this process. With `letRunsFinish`, the runs it is executing first end their turn, for
-   * up to RUN_DRAIN_MS, while it claims nothing new; otherwise, or when a later stop arrives
-   * without it, they are handed back at once. Either way, new runs stop at once; the rest waits
-   * for `connectionsClosed`, which settles once the server has stopped taking requests.
-   */
-  stop: (options?: { letRunsFinish?: boolean; connectionsClosed?: Promise<void> }) => Promise<void>;
 }
 
 // Startup and everything it schedules (pollers, team chat, the in-memory job
@@ -592,6 +584,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       cloudAgent,
       userDevices: botUserDevices,
       paymentWallet,
+      realtime,
       web,
       browser,
       stoppingSignal: shutdown.signal,
@@ -638,6 +631,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       : undefined;
 
   // Self-hosted deployments without billing keep every saved home.
+  const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
     email && billing && home instanceof ObjectAgentHomeStore
       ? startHourlySweep(
@@ -646,20 +640,22 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
             email,
             appUrl: new URL("/app", env.webOrigin).href,
             syncBilling: (customerId) => billing.sync(customerId),
-            onError: (error) => getLogger().error("saved home retention failed", error),
+            onError: onRetentionError,
           }),
-          (error) => getLogger().error("saved home retention failed", error),
+          onRetentionError,
         )
       : undefined;
 
   const stopOrganizationDeletions = startHourlySweep(
-    finishStalledOrganizationDeletions({ ...spaceDeletionDeps, billing }),
+    finishStalledOrganizationDeletions({
+      ...spaceDeletionDeps,
+      billing,
+      connectors: stack.connector,
+    }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
 
   void reconcileAllComputerVpns(prisma, env);
-
-  // Meeting requests use a runtime with no persistent session recording.
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -676,7 +672,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
 
-  const router = createRouter({
+  const routerDeps: RouterDeps = {
+    organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // Only computers people paired: nothing clears a routine's "Use my computer" when this
     // server's own screen is turned off and on again.
     userDevices: userDevicesOverride ?? userDevices,
@@ -748,15 +745,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       openSignup: env.messagingOpenSignup,
     },
     env: routerEnv(env),
-  });
+  };
+  const router = createRouter(routerDeps);
   const app = new Hono();
   app.onError(handleHttpError);
   const inFlight = trackInFlightRequests();
   app.use("*", inFlight.middleware);
-  app.use(
-    "*",
-    requestLogging(logger, { quietWhenOk: ["/health", "/internal/health", "/api/auth/ok"] }),
-  );
+  app.use("*", requestLogging(logger, { quietWhenOk: QUIET_HEALTH_PATHS }));
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.use(
     "*",
@@ -776,24 +771,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
   });
   app.use("*", sendRenewedCookies);
-  // Session and account replies must never be stored by a client or an HTTP cache.
-  for (const path of ["/api/auth/*", "/rpc/*"]) {
-    app.use(path, async (c, next) => {
-      await next();
-      c.header("cache-control", "no-store");
-    });
-  }
+  mountNoStoreReplies(app);
   mountAuthCapabilities(app, { env, auth, email, billing });
   mountAppAssociation(app, env);
-  if (localEmailEmulator && env.nodeEnv === "development") {
-    app.get(
-      "/api/dev/emails",
-      () =>
-        new Response(JSON.stringify(localEmailEmulator.sent), {
-          headers: { "cache-control": "no-store", "content-type": "application/json" },
-        }),
-    );
-  }
+  if (env.nodeEnv === "development") mountDevEmails(app, localEmailEmulator);
   app.route(
     "/",
     monitoringRoutes(
@@ -818,7 +799,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountApiRequestBodyLimits(app);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
-  mountSharedPages(app, prisma, requestClientIp);
+  mountSharedPages(app, { prisma, artifacts }, requestClientIp);
+  mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));
@@ -878,61 +860,17 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     });
   }
   mountRpcRoute(app, router, requestSession, env);
+  mountBotAccess(app, { prisma, auth, router, jobs, encryptionKey: env.encryptionKey });
   mountAccountExportRoute(app, { prisma, auth, artifacts, home });
   mountAuditExportRoute(app, { prisma, sessionActor });
-  mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw));
-  const voiceNoteDeps = {
-    prisma,
-    secrets,
-    artifacts,
-    events,
-    jobs,
-    sandbox,
-    env: {
-      dataDir: env.dataDir,
-      mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
-      maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
-      sttFallback: process.env.VOICE_NOTES_STT_URL?.trim()
-        ? {
-            baseUrl: process.env.VOICE_NOTES_STT_URL.trim(),
-            model: process.env.VOICE_NOTES_STT_MODEL?.trim() || "whisper-1",
-          }
-        : undefined,
-    },
-  };
-  const voiceNotes = createVoiceNotes(voiceNoteDeps);
-  mountVoiceNoteRoutes(app, voiceNoteDeps, voiceNotes, (c) => sessionActor(c.req.raw));
-  voiceNotes.start();
-  // Desktop builds are dropped into /data/downloads by the operator; an absent one answers 404 so
-  // the UI can offer the other platform instead.
-  const desktopDownload =
-    (file: string, label: string, contentType: string) => async (c: Context) => {
-      const actor = await sessionActor(c.req.raw);
-      if (!actor) return c.json({ error: "Unauthorized" }, 401);
-      const downloadPath = path.join(env.dataDir, "downloads", file);
-      const info = await stat(downloadPath).catch(() => null);
-      if (!info?.isFile()) {
-        return c.json({ error: `${label} desktop build is not available yet.` }, 404);
-      }
-      const stream = Readable.toWeb(createReadStream(downloadPath)) as ReadableStream;
-      return new Response(stream, {
-        status: 200,
-        headers: {
-          "content-type": contentType,
-          "content-disposition": `attachment; filename="${file}"`,
-          "content-length": String(info.size),
-          "cache-control": "no-store",
-        },
-      });
-    };
-  app.get(
-    "/api/desktop/windows",
-    desktopDownload("BondBot.exe", "Windows", "application/vnd.microsoft.portable-executable"),
+  mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
+  const voiceNotes = mountVoiceNotes(
+    app,
+    { prisma, secrets, artifacts, events, jobs, sandbox },
+    env,
+    (c) => sessionActor(c.req.raw),
   );
-  app.get(
-    "/api/desktop/mac",
-    desktopDownload("BondBot.dmg", "macOS", "application/x-apple-diskimage"),
-  );
+  mountFileRoutes(app, { prisma, artifacts, events, env }, sessionActor);
   mountAccountImportRoute(
     app,
     { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes },

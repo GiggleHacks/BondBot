@@ -7,6 +7,7 @@ import {
   cssVariableName,
   darkTokens,
   lightTokens,
+  NAMED_THEMES,
   normalizeAppearancePreference,
   paletteForPreference,
   persistAppearancePreference,
@@ -23,27 +24,39 @@ import {
 } from "./index.js";
 
 describe("appearance preference", () => {
-  it("defaults unknown values to system", () => {
-    expect(normalizeAppearancePreference(null)).toBe("system");
-    expect(normalizeAppearancePreference("nope")).toBe("system");
-    expect(normalizeAppearancePreference("light")).toBe("light");
+  it("defaults unknown or retired values to dark", () => {
+    expect(normalizeAppearancePreference(null)).toBe("dark");
+    expect(normalizeAppearancePreference("nope")).toBe("dark");
+    expect(normalizeAppearancePreference("system")).toBe("dark");
+    expect(normalizeAppearancePreference("light")).toBe("dark");
+    expect(normalizeAppearancePreference("dark")).toBe("dark");
   });
 
-  it("resolves system from the platform scheme", () => {
-    expect(resolveAppearance("system", "light")).toBe("light");
-    expect(resolveAppearance("system", "dark")).toBe("dark");
-    expect(resolveAppearance("dark", "light")).toBe("dark");
-  });
-
-  it("resolves the tinted dark themes to dark with their palette", () => {
-    expect(normalizeAppearancePreference("dark-purple")).toBe("dark-purple");
-    expect(resolveAppearance("dark-blue", "light")).toBe("dark");
-    expect(paletteForPreference("dark-blue")).toBe("blue");
-    expect(paletteForPreference("dark-purple")).toBe("purple");
+  it("resolves a named theme to its base with its palette", () => {
+    expect(normalizeAppearancePreference("corrupted")).toBe("corrupted");
+    expect(normalizeAppearancePreference("void")).toBe("void");
+    expect(normalizeAppearancePreference("abyss")).toBe("abyss");
+    expect(normalizeAppearancePreference("neon")).toBe("neon");
+    expect(resolveAppearance("dark")).toBe("dark");
+    expect(resolveAppearance("abyss", "light")).toBe("dark");
+    expect(paletteForPreference("abyss")).toBe("abyss");
+    expect(paletteForPreference("neon")).toBe("neon");
     expect(paletteForPreference("dark")).toBe("default");
-    expect(tokensForAppearance("dark", "purple").background).not.toBe(darkTokens.background);
-    expect(webTokensForAppearance("light", "blue")).toBe(webLightTokens);
-    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="purple"]');
+    expect(tokensForAppearance("dark", "abyss").background).not.toBe(darkTokens.background);
+    expect(webTokensForAppearance("light", "abyss")).toBe(webLightTokens);
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="abyss"]');
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="neon"]');
+  });
+
+  it("gives every theme its own page colour", () => {
+    const backgrounds = [
+      webDarkTokens.background,
+      webLightTokens.background,
+      ...Object.values(NAMED_THEMES).map(
+        ({ base, palette }) => webTokensForAppearance(base, palette).background,
+      ),
+    ];
+    expect(new Set(backgrounds).size).toBe(backgrounds.length);
   });
 
   it("reads and writes storage", () => {
@@ -54,10 +67,10 @@ describe("appearance preference", () => {
         store.set(key, value);
       },
     };
-    expect(resolveAppearancePreference({ storage })).toBe("system");
-    persistAppearancePreference("light", storage);
-    expect(store.get(UI_APPEARANCE_STORAGE_KEY)).toBe("light");
-    expect(resolveAppearancePreference({ storage })).toBe("light");
+    expect(resolveAppearancePreference({ storage })).toBe("dark");
+    persistAppearancePreference("neon", storage);
+    expect(store.get(UI_APPEARANCE_STORAGE_KEY)).toBe("neon");
+    expect(resolveAppearancePreference({ storage })).toBe("neon");
   });
 
   it("returns distinct light and dark token sets", () => {
@@ -117,9 +130,9 @@ describe("appearance preference", () => {
       },
     });
     try {
-      expect(resolveAppearancePreference()).toBe("system");
-      persistAppearancePreference("light");
-      expect(resolveAppearancePreference()).toBe("system");
+      expect(resolveAppearancePreference()).toBe("dark");
+      persistAppearancePreference("neon");
+      expect(resolveAppearancePreference()).toBe("dark");
     } finally {
       if (desc) Object.defineProperty(globalThis, "localStorage", desc);
       else delete (globalThis as { localStorage?: Storage }).localStorage;
@@ -277,7 +290,11 @@ describe("web palette", () => {
 describe.each([
   ["dark", webDarkTokens],
   ["light", webLightTokens],
-] as const)("web %s palette contrast", (theme, palette: ColorTokens) => {
+  ...Object.entries(NAMED_THEMES).map(
+    ([name, { base, palette }]) => [name, webTokensForAppearance(base, palette)] as const,
+  ),
+] as const)("web %s palette contrast", (name, palette: ColorTokens) => {
+  const theme = name in NAMED_THEMES ? NAMED_THEMES[name as keyof typeof NAMED_THEMES].base : name;
   // Opaque text on the surfaces it is drawn on. The web palette copies the target design
   // exactly, so in light mode success and warning text on cards and white on the red fill
   // sit below 4.5:1 and are not listed.

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Docker from "dockerode";
 import type { z } from "zod";
+import { warnNearLimits } from "./computer-limits.js";
 import type { computerActionSchema } from "./supervisor-logic.js";
 import {
   containerActionSteps,
@@ -11,19 +12,36 @@ import {
   sandboxTimeoutCommand,
 } from "./supervisor-logic.js";
 
+interface ContainerCommandOptions {
+  workingDir?: string;
+  env?: string[];
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** Written to stdin without closing it; requires `signal`, whose abort closes stdin. */
+  stdin?: string;
+  /** Live stdout/stderr. The returned buffers are still the full demuxed result. */
+  onOutput?: (chunk: { stream: "stdout" | "stderr"; data: string }) => void;
+}
+
 export async function runContainerCommand(
   container: Docker.Container,
   argv: string[],
-  options: {
-    workingDir?: string;
-    env?: string[];
-    timeoutMs?: number;
-    signal?: AbortSignal;
-    /** Written to stdin without closing it; requires `signal`, whose abort closes stdin. */
-    stdin?: string;
-    /** Live stdout/stderr. The returned buffers are still the full demuxed result. */
-    onOutput?: (chunk: { stream: "stdout" | "stderr"; data: string }) => void;
-  } = {},
+  options: ContainerCommandOptions = {},
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  try {
+    const result = await execContainerCommand(container, argv, options);
+    if (result.code !== 0) warnNearLimits(container);
+    return result;
+  } catch (error) {
+    warnNearLimits(container);
+    throw error;
+  }
+}
+
+async function execContainerCommand(
+  container: Docker.Container,
+  argv: string[],
+  options: ContainerCommandOptions = {},
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   if (options.stdin !== undefined && !options.signal) throw new Error("stdin requires a signal");
   options.signal?.throwIfAborted();
@@ -155,7 +173,21 @@ export async function writeContainerFile(
   target: string,
   content: Buffer,
   executable = false,
-) {
+): Promise<void> {
+  try {
+    await writeFileInContainer(container, target, content, executable);
+  } catch (error) {
+    warnNearLimits(container);
+    throw error;
+  }
+}
+
+async function writeFileInContainer(
+  container: Docker.Container,
+  target: string,
+  content: Buffer,
+  executable: boolean,
+): Promise<void> {
   const script = [
     "import os, sys",
     "target = sys.argv[1]",
@@ -163,8 +195,48 @@ export async function writeContainerFile(
     "with open(target, 'wb') as f: f.write(sys.stdin.buffer.read())",
     `os.chmod(target, ${executable ? "0o700" : "0o600"})`,
   ].join("\n");
+  await runWithStdin(container, ["python3", "-c", script, target], content);
+}
+
+/**
+ * Writes one part of a large file at `offset`. Parts collect beside the target, which appears
+ * only with the final part, so a copy that stops early never looks complete.
+ */
+export async function writeContainerFilePart(
+  container: Docker.Container,
+  target: string,
+  content: Buffer,
+  offset: number,
+  final: boolean,
+): Promise<void> {
+  const script = [
+    "import os, sys",
+    "target, offset, final = sys.argv[1], int(sys.argv[2]), sys.argv[3] == '1'",
+    "part = target + '.part'",
+    "os.makedirs(os.path.dirname(target), exist_ok=True)",
+    "flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if offset == 0 else 0)",
+    "with os.fdopen(os.open(part, flags, 0o600), 'wb') as f:",
+    "  if os.fstat(f.fileno()).st_size < offset: sys.exit('an earlier part is missing')",
+    "  f.seek(offset)",
+    "  f.write(sys.stdin.buffer.read())",
+    "  f.truncate()",
+    "if final: os.replace(part, target)",
+  ].join("\n");
+  try {
+    await runWithStdin(
+      container,
+      ["python3", "-c", script, target, String(offset), final ? "1" : "0"],
+      content,
+    );
+  } catch (error) {
+    warnNearLimits(container);
+    throw error;
+  }
+}
+
+async function runWithStdin(container: Docker.Container, command: string[], content: Buffer) {
   const exec = await container.exec({
-    Cmd: ["python3", "-c", script, target],
+    Cmd: command,
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,

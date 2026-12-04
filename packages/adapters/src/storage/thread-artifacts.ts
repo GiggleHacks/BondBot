@@ -11,7 +11,7 @@ import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_MAX_COUNT,
+  attachmentMaxCount,
   attachmentSizeLabel,
   HISTORY_ATTACHMENTS_PER_RESPONSE,
   MCP_APP_MIME_TYPE,
@@ -172,9 +172,20 @@ function threadFileMetadata(
   };
 }
 
+/** The largest file a chat can hold, whether it arrived whole or in pieces. */
+function largestAttachment(deps: {
+  maxUploadSizeBytes?: number;
+  maxLargeUploadSizeBytes?: number;
+}) {
+  return Math.max(
+    deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+    deps.maxLargeUploadSizeBytes ?? 0,
+  );
+}
+
 /** Resolve current attachments without reading their bytes or waking a computer. */
 export async function listCurrentTurnFiles(
-  deps: { prisma: PrismaClient; maxUploadSizeBytes?: number },
+  deps: { prisma: PrismaClient; maxUploadSizeBytes?: number; maxLargeUploadSizeBytes?: number },
   blocks: MessageBlock[] | undefined,
   context: AdapterContext,
 ): Promise<MaterializedThreadFile[]> {
@@ -184,9 +195,9 @@ export async function listCurrentTurnFiles(
   return attached.map((block) => {
     const row = byId.get(block.artifactId);
     if (!row) throw new Error(`Attached file is unavailable: ${block.name}`);
-    if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
+    if (row.size > largestAttachment(deps)) {
       throw new Error(
-        `Attached file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} limit: ${row.name}`,
+        `Attached file exceeds the ${attachmentSizeLabel(largestAttachment(deps))} limit: ${row.name}`,
       );
     }
     return threadFileMetadata(row);
@@ -234,6 +245,12 @@ async function materializeThreadFiles(
       input.context.botId,
       metadata.path,
     );
+    // A file too large to hold in memory is copied as a stream, and only when it is missing.
+    if (row.size > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
+      await streamToComputer(deps, input, row, workspacePath);
+      materialized.push(metadata);
+      continue;
+    }
     const exists = preserveExisting
       ? await deps.sandbox.readFile(await input.computer(), workspacePath, input.context).then(
           () => true,
@@ -260,8 +277,46 @@ async function materializeThreadFiles(
   return materialized;
 }
 
-export async function materializeRecentThreadFiles(
+async function streamToComputer(
   deps: Parameters<typeof materializeCurrentTurnFiles>[0],
+  input: Parameters<typeof materializeCurrentTurnFiles>[2],
+  row: Pick<Artifact, "name" | "size" | "storageKey">,
+  workspacePath: string,
+) {
+  if (!deps.sandbox.writeFileStream || !deps.artifacts.getStream) {
+    throw new Error(
+      `Attached file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} limit: ${row.name}`,
+    );
+  }
+  const computer = await input.computer();
+  const fileName = path.posix.basename(workspacePath);
+  // Reading a copy back would load it whole, so its size says whether it is there.
+  const copied = await deps.sandbox
+    .listFiles(computer, path.posix.dirname(workspacePath), input.context)
+    .then(
+      (entries) =>
+        entries.some(
+          (entry) => path.posix.basename(entry.path) === fileName && entry.size === row.size,
+        ),
+      // The folder does not exist before the first copy.
+      () => false,
+    );
+  if (copied) return;
+  input.markWorkspaceDirty?.();
+  await deps.sandbox.writeFileStream(
+    computer,
+    { path: workspacePath, content: deps.artifacts.getStream(row.storageKey, input.context) },
+    input.context,
+  );
+}
+
+type RecentThreadFileDeps = Pick<
+  Parameters<typeof materializeCurrentTurnFiles>[0],
+  "prisma" | "maxUploadSizeBytes"
+> & { maxAttachmentsPerMessage?: number; maxLargeUploadSizeBytes?: number };
+
+export async function materializeRecentThreadFiles(
+  deps: Parameters<typeof materializeCurrentTurnFiles>[0] & RecentThreadFileDeps,
   history: ReadonlyArray<{ id?: string; role: string }>,
   messages: ReadonlyArray<{ id: string; blocks: MessageBlock[] }>,
   input: Parameters<typeof materializeCurrentTurnFiles>[2] & {
@@ -274,7 +329,7 @@ export async function materializeRecentThreadFiles(
     deps,
     recentAttachmentBlocks(history, messages, input),
     { ...input, markWorkspaceDirty: undefined },
-    ATTACHMENT_MAX_COUNT,
+    attachmentMaxCount(deps),
   );
 }
 
@@ -351,7 +406,7 @@ export async function materializeEarlierFiles(
  * copies them with materializeRecentThreadFiles once something first uses the computer.
  */
 export async function listRecentThreadFiles(
-  deps: Pick<Parameters<typeof materializeCurrentTurnFiles>[0], "prisma" | "maxUploadSizeBytes">,
+  deps: RecentThreadFileDeps,
   history: ReadonlyArray<{ id?: string; role: string }>,
   messages: ReadonlyArray<{ id: string; blocks: MessageBlock[] }>,
   input: {
@@ -363,14 +418,14 @@ export async function listRecentThreadFiles(
   const blocks = recentAttachmentBlocks(history, messages, input);
   if (!blocks.length) return [];
   const byId = await attachedArtifacts(deps.prisma, blocks, input.context);
-  const limit = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+  const limit = largestAttachment(deps);
   return blocks
     .flatMap((block) => {
       const row = byId.get(block.artifactId);
       if (!row || row.size > limit) return [];
       return [threadFileMetadata(row)];
     })
-    .slice(0, ATTACHMENT_MAX_COUNT);
+    .slice(0, attachmentMaxCount(deps));
 }
 
 /** The newest attachments across the last `maxTurns` user turns, with or without attachments. */
@@ -452,7 +507,10 @@ async function storeHiddenArtifact(
       },
     })
     .catch(async (error) => {
-      await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+      await bestEffort(
+        "remove a hidden artifact after its row could not be saved",
+        deps.artifacts.remove(stored.id, context),
+      );
       throw error;
     });
   return row.id;

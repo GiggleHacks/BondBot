@@ -9,6 +9,7 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewWorkspace } from "./MultiviewWorkspace";
+import { useMultiviewTiles } from "./use-multiview-tiles";
 
 vi.mock("@lingui/core/macro", () => ({
   t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
@@ -26,8 +27,16 @@ vi.mock("../../../components/ConnectionBars", () => ({
 }));
 
 vi.mock("./MultiviewTile", () => ({
-  MultiviewTile: ({ bot, onSwapBot }: { bot: Bot; onSwapBot: (next: string) => void }) => (
-    <div data-testid={`tile-${bot.id}`}>
+  MultiviewTile: ({
+    bot,
+    onSwapBot,
+    screenOnTop,
+  }: {
+    bot: Bot;
+    onSwapBot: (next: string) => void;
+    screenOnTop?: boolean;
+  }) => (
+    <div data-testid={`tile-${bot.id}`} data-screen-on-top={screenOnTop || undefined}>
       <span>{bot.name}</span>
       <button type="button" onClick={() => onSwapBot("b4")}>
         swap-{bot.id}
@@ -71,39 +80,44 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderWorkspace(isMobile: boolean, onExit = vi.fn()) {
-  act(() =>
-    root.render(
-      <MultiviewWorkspace
-        spaceId="space-1"
-        isMobile={isMobile}
-        drawerOpen={false}
-        covered={false}
-        bots={bots}
-        botsRef={{ current: bots }}
-        archivedBots={[]}
-        activeBotId="b1"
-        rpc={{} as ReturnType<typeof createSpaceRpc>}
-        queries={{} as SpaceQueries}
-        meId="user-1"
-        streamReplies
-        showToolActivity={false}
-        sandboxProvider="docker"
-        vpn={{ overview: null } as unknown as ComputerVpnController}
-        maximizedBotId={null}
-        onOpenNavigation={vi.fn()}
-        onMaximize={vi.fn()}
-        onOpenFullChat={vi.fn()}
-        onOpenBot={vi.fn()}
-        onCreateBot={vi.fn()}
-        onExit={onExit}
-        refreshBots={vi.fn(async () => {})}
-        onBotUpdated={vi.fn()}
-        onUpgrade={vi.fn()}
-        onSendError={vi.fn()}
-      />,
-    ),
+function WorkspaceHarness({ isMobile, onExit }: { isMobile: boolean; onExit: () => void }) {
+  const tiles = useMultiviewTiles({ spaceId: "space-1", bots, activeBotId: "b1", open: true });
+  return (
+    <MultiviewWorkspace
+      spaceId="space-1"
+      isMobile={isMobile}
+      drawerOpen={false}
+      covered={false}
+      bots={bots}
+      botsRef={{ current: bots }}
+      archivedBots={[]}
+      activeBotId="b1"
+      rpc={{} as ReturnType<typeof createSpaceRpc>}
+      queries={{} as SpaceQueries}
+      meId="user-1"
+      streamReplies
+      showToolActivity={false}
+      sandboxProvider="docker"
+      vpn={{ overview: null } as unknown as ComputerVpnController}
+      maximizedBotId={null}
+      onOpenNavigation={vi.fn()}
+      onMaximize={vi.fn()}
+      onOpenFullChat={vi.fn()}
+      onOpenBot={vi.fn()}
+      onCreateBot={vi.fn()}
+      onExit={onExit}
+      refreshBots={vi.fn(async () => {})}
+      onBotUpdated={vi.fn()}
+      onUpgrade={vi.fn()}
+      onSeen={vi.fn()}
+      tiles={tiles}
+      modelPicker={null}
+    />
   );
+}
+
+function renderWorkspace(isMobile: boolean, onExit = vi.fn()) {
+  act(() => root.render(<WorkspaceHarness isMobile={isMobile} onExit={onExit} />));
   return { onExit };
 }
 
@@ -122,6 +136,74 @@ it("switches between 2, 3, and 4 tiles on desktop and exits cleanly", () => {
   const exit = container.querySelector<HTMLButtonElement>('[data-testid="exit-multiview"]')!;
   act(() => exit.click());
   expect(onExit).toHaveBeenCalledTimes(1);
+});
+
+it("puts four large screens in columns, each above its chat, and remembers it", () => {
+  renderWorkspace(false);
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "4")!.click());
+  expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(0);
+
+  act(() => button("Switch to 4 columns")!.click());
+  expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(4);
+  expect(JSON.parse(localStorage.getItem("bondbot.multiview:space-1")!).fourLayout).toBe("columns");
+
+  act(() => button("Switch to 2 by 2")!.click());
+  expect(container.querySelectorAll("[data-screen-on-top]")).toHaveLength(0);
+});
+
+/** The sidebar row a drag starts from, as the roster marks it. */
+function startRosterDrag(botId: string) {
+  const row = document.createElement("button");
+  row.dataset.rosterBotId = botId;
+  document.body.append(row);
+  act(() => void row.dispatchEvent(new Event("dragstart", { bubbles: true })));
+  return {
+    end: () => {
+      act(() => void row.dispatchEvent(new Event("dragend", { bubbles: true })));
+      row.remove();
+    },
+  };
+}
+
+const dropTargets = () => container.querySelectorAll<HTMLElement>("[data-multiview-drop]");
+
+function fireDrag(target: HTMLElement, type: string) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { dropEffect: "none" } });
+  act(() => void target.dispatchEvent(event));
+  return event;
+}
+
+it("shows a bot dragged from the sidebar in the tile it is dropped on", () => {
+  renderWorkspace(false);
+  const drag = startRosterDrag("b3");
+  const second = dropTargets()[1]!;
+  expect(fireDrag(second, "dragover").defaultPrevented).toBe(true);
+  fireDrag(second, "drop");
+  drag.end();
+
+  expect(
+    [...container.querySelectorAll('[data-testid^="tile-"]')].map((tile) =>
+      tile.getAttribute("data-testid"),
+    ),
+  ).toEqual(["tile-b1", "tile-b3"]);
+  expect(dropTargets()).toHaveLength(0);
+});
+
+it("offers tiles as drop targets only while one of this Space's bots is dragged", () => {
+  renderWorkspace(false);
+  expect(dropTargets()).toHaveLength(0);
+
+  const elsewhere = startRosterDrag("other-space-bot");
+  expect(dropTargets()).toHaveLength(0);
+  elsewhere.end();
+
+  const drag = startRosterDrag("b3");
+  expect(dropTargets()).toHaveLength(2);
+  drag.end();
+  expect(dropTargets()).toHaveLength(0);
 });
 
 it("caps mobile at 2 simultaneous screens and pages to screens 3 and 4", () => {

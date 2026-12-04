@@ -1,27 +1,26 @@
 {
   "name": "@rakazo/desktop",
   "productName": "BondBot",
-  "version": "0.1.22",
+  "version": "0.19.3",
   "author": {
     "name": "Rakazo"
   },
   "license": "Apache-2.0",
   "type": "module",
-  "main": "dist/main.js",
+  "main": "dist/launch.js",
   "scripts": {
     "dev": "pnpm build && electron .",
     "build": "node scripts/build.mjs && node scripts/copy-static.mjs && node scripts/build-speech.mjs",
     "pack": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --mac --win --linux",
     "pack:dir": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --dir",
-    "pack:win": "node scripts/build.mjs && node scripts/copy-static.mjs && electron-builder --win portable --x64 --publish never",
+    "pack:win": "node scripts/build.mjs && node scripts/copy-static.mjs && electron-builder --win nsis --x64 --publish never",
+    "pack:linux": "node scripts/build.mjs && node scripts/copy-static.mjs && electron-builder --linux AppImage --x64 --publish never",
     "check": "tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p tsconfig.jsdom.json && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
     "test": "vitest run --root ../.. apps/desktop/src",
     "test:e2e": "pnpm build && playwright test --config e2e/playwright.config.ts",
     "release": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --publish never"
   },
   "dependencies": {
-    "@rakazo/contracts": "workspace:*",
-    "@rakazo/logging": "workspace:*",
     "@sentry/electron": "8.3.0",
     "electron-updater": "6.8.12",
     "koffi": "3.3.7"
@@ -29,7 +28,9 @@
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@rakazo/adapters": "workspace:*",
+    "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
+    "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "electron": "45.2.3",
     "electron-builder": "26.18.1",
@@ -40,6 +41,14 @@
   },
   "build": {
     "appId": "dev.bondbot.desktop",
+    "protocols": [
+      {
+        "name": "BondBot",
+        "schemes": [
+          "rakazo"
+        ]
+      }
+    ],
     "directories": {
       "output": "out",
       "buildResources": "assets"
@@ -54,6 +63,10 @@
         "to": "web"
       },
       {
+        "from": "assets/app-icons",
+        "to": "app-icons"
+      },
+      {
         "from": "../../infra/compose/docker-compose.images.yml",
         "to": "stack/docker-compose.images.yml"
       },
@@ -64,7 +77,7 @@
     ],
     "extraMetadata": {
       "name": "bondbot",
-      "main": "dist/main.js"
+      "main": "dist/launch.js"
     },
     "mac": {
       "icon": "../../packages/ui-tokens/assets/Rakazo.icon",
@@ -122,16 +135,26 @@
       ]
     },
     "nsis": {
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "BondBot",
+      "artifactName": "BondBot.exe"
     },
     "portable": {
       "artifactName": "BondBot.exe"
+    },
+    "appImage": {
+      "artifactName": "BondBot.AppImage"
     },
     "win": {
       "icon": "assets/icon.ico",
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -142,6 +165,7 @@
     "linux": {
       "executableName": "rakazo",
       "icon": "assets/icon.png",
+      "category": "Network",
       "target": [
         "AppImage"
       ]

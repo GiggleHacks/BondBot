@@ -17,5 +17,8 @@ export function attachmentPickerAccept(userAgent: string): string {
     ".xlsx",
     ".docx",
     ".pptx",
+    // Windows often has no MIME type for these.
+    ".mkv",
+    ".avi",
   ].join(",");
 }

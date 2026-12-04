@@ -5,8 +5,11 @@ import type {
   AdapterContext,
   ArtifactPut,
   ArtifactStore,
+  ArtifactStreamPut,
   ObjectStorage,
 } from "@rakazo/adapter-kit";
+import { ATTACHMENT_IN_MEMORY_MAX_BYTES } from "@rakazo/contracts";
+import { uploadSizeFromEnv } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   ContentDecryptionError,
@@ -20,7 +23,7 @@ import {
   readMeetingTurns,
 } from "../meetings/meeting-transcript.js";
 import type { ArtifactKeys } from "./artifacts.js";
-import { LocalArtifactStore } from "./artifacts.js";
+import { ArtifactTooLargeError, LocalArtifactStore } from "./artifacts.js";
 import { createObjectStorage } from "./create-object-storage.js";
 
 const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
@@ -30,6 +33,7 @@ export class ObjectArtifactStore implements ArtifactStore {
   constructor(
     private readonly storage: ObjectStorage,
     private readonly keys: ArtifactKeys,
+    private readonly maxReadBytes = ATTACHMENT_IN_MEMORY_MAX_BYTES,
   ) {}
 
   describe() {
@@ -59,20 +63,39 @@ export class ObjectArtifactStore implements ArtifactStore {
     return { id, hash: String(artifact.bytes.byteLength) };
   }
 
-  async get(id: string, context: AdapterContext) {
+  async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
     context.signal.throwIfAborted();
-    const bytes = await buffer(
-      openArtifact(
-        async (keyId) => {
-          const key = await this.keys.byId(keyId);
-          if (key.spaceId !== context.spaceId)
-            throw new ContentDecryptionError("Encrypted artifact belongs to another space");
-          return key;
-        },
-        id,
-        this.storage.get(this.key(id, context.spaceId)),
-      ),
+    const id = `object:${randomUUID()}`;
+    const key = await this.keys.current(context.spaceId);
+    await this.storage.put(this.key(id, context.spaceId), sealArtifact(key, id, artifact.content));
+    return { id };
+  }
+
+  getStream(id: string, context: AdapterContext) {
+    context.signal.throwIfAborted();
+    return openArtifact(
+      async (keyId) => {
+        const key = await this.keys.byId(keyId);
+        if (key.spaceId !== context.spaceId)
+          throw new ContentDecryptionError("Encrypted artifact belongs to another space");
+        return key;
+      },
+      id,
+      this.storage.get(this.key(id, context.spaceId)),
     );
+  }
+
+  async get(id: string, context: AdapterContext) {
+    const limit = this.maxReadBytes;
+    let size = 0;
+    async function* bounded(source: AsyncIterable<Uint8Array>) {
+      for await (const chunk of source) {
+        size += chunk.byteLength;
+        if (size > limit) throw new ArtifactTooLargeError();
+        yield chunk;
+      }
+    }
+    const bytes = await buffer(bounded(this.getStream(id, context)));
     return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
@@ -98,6 +121,21 @@ export class DeploymentArtifactStore implements ArtifactStore {
     if (!id.startsWith("object:")) return this.local;
     if (!this.object) throw new Error("This artifact requires the configured object storage");
     return this.object;
+  }
+  putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
+    const store = this.object ?? this.local;
+    if (!store.putStream) throw new Error("This artifact store cannot stream");
+    return store.putStream(artifact, context);
+  }
+  async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    // A meeting transcript is rendered from the database, so it is already whole.
+    if (id.startsWith(MEETING_TRANSCRIPT_STORAGE_PREFIX)) {
+      yield await this.get(id, context);
+      return;
+    }
+    const store = this.forId(id);
+    if (!store.getStream) throw new Error("This artifact store cannot stream");
+    yield* store.getStream(id, context);
   }
   async get(id: string, context: AdapterContext) {
     if (id.startsWith(MEETING_TRANSCRIPT_STORAGE_PREFIX)) {
@@ -130,9 +168,15 @@ export function createArtifactStore(
   env: NodeJS.ProcessEnv = process.env,
 ): ArtifactStore {
   const keys = contentEncryptionOf(prisma)?.ring;
-  const local = new LocalArtifactStore(dataDir, keys);
+  // An operator may allow bigger in-memory uploads than the default read cap.
+  const maxRead = Math.max(ATTACHMENT_IN_MEMORY_MAX_BYTES, uploadSizeFromEnv(env));
+  const local = new LocalArtifactStore(dataDir, keys, maxRead);
   const storage = createObjectStorage(env);
   if (!storage) return new DeploymentArtifactStore(local, undefined, prisma);
   if (!keys) throw new Error("Storing artifacts in object storage needs content encryption keys");
-  return new DeploymentArtifactStore(local, new ObjectArtifactStore(storage, keys), prisma);
+  return new DeploymentArtifactStore(
+    local,
+    new ObjectArtifactStore(storage, keys, maxRead),
+    prisma,
+  );
 }

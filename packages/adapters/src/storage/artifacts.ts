@@ -7,9 +7,12 @@ import type {
   AdapterContext,
   ArtifactPut,
   ArtifactStore,
+  ArtifactStreamPut,
   NotificationMessage,
   NotificationProvider,
 } from "@rakazo/adapter-kit";
+import { ATTACHMENT_IN_MEMORY_MAX_BYTES } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { ContentKeyRing } from "@rakazo/db";
 import {
   artifactKeyId,
@@ -24,6 +27,21 @@ const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
 const HEAD_BYTES = 512;
 
 export type ArtifactKeys = Pick<ContentKeyRing, "current" | "byId" | "encryptWrites">;
+
+const STREAM_READ_BYTES = 1024 * 1024;
+
+/** A file that must be streamed was asked for whole. */
+export class ArtifactTooLargeError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", "This file is too large to open here. Download it instead.");
+    this.name = "ArtifactTooLargeError";
+  }
+}
+
+/** The most a sealed copy of `bytes` takes: its header, plus a tag on every 64 KiB segment. */
+export function sealedSizeLimit(bytes: number): number {
+  return bytes + (Math.ceil(bytes / (64 * 1024)) + 2) * 16 + 512;
+}
 
 async function* once(bytes: Uint8Array) {
   yield bytes;
@@ -65,6 +83,8 @@ export class LocalArtifactStore implements ArtifactStore {
   constructor(
     private readonly root: string,
     private readonly keys?: ArtifactKeys,
+    /** Larger files are only readable as a stream. */
+    private readonly maxReadBytes = ATTACHMENT_IN_MEMORY_MAX_BYTES,
   ) {}
 
   describe() {
@@ -105,9 +125,55 @@ export class LocalArtifactStore implements ArtifactStore {
     return { id, hash: String(artifact.bytes.byteLength) };
   }
 
+  async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
+    const id = randomUUID();
+    const dir = path.join(this.root, "artifacts", context.spaceId);
+    await mkdir(dir, { recursive: true });
+    const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;
+    const file = path.join(dir, id);
+    // Written under a temporary name: a restart part way through a large file must not leave a
+    // cut-off one where a stored artifact is expected.
+    const temp = `${file}.sealing-${randomUUID()}`;
+    try {
+      const handle = await open(temp, CREATE_FLAGS, 0o600);
+      try {
+        await writeAll(handle, key ? sealArtifact(key, id, artifact.content) : artifact.content);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await rename(temp, file);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+    return { id };
+  }
+
+  async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
+    try {
+      const sealed = isSealedArtifact(await readHead(handle));
+      const stream = handle.createReadStream({
+        start: 0,
+        autoClose: false,
+        highWaterMark: STREAM_READ_BYTES,
+      });
+      if (!sealed) yield* stream;
+      else {
+        if (!this.keys) throw new Error("Artifact is encrypted but no content keys are configured");
+        yield* openArtifact(this.keyIn(context.spaceId), id, stream);
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+
   async get(id: string, context: AdapterContext) {
     const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
     try {
+      if ((await handle.stat()).size > sealedSizeLimit(this.maxReadBytes))
+        throw new ArtifactTooLargeError();
       if (!isSealedArtifact(await readHead(handle))) return new Uint8Array(await handle.readFile());
       if (!this.keys) throw new Error("Artifact is encrypted but no content keys are configured");
       const parts: Buffer[] = [];

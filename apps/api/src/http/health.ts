@@ -5,6 +5,9 @@ import { logSinkHealth } from "@rakazo/logging";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
 
+/** Probes answered OK on every check, too frequent to log one line each. */
+export const QUIET_HEALTH_PATHS = ["/health", "/internal/health", "/api/auth/ok"] as const;
+
 /**
  * `/health` is public liveness, so it stays a constant body. Deployment details are for
  * operators on the API port: a caller on this deployment's own network (loopback, or the bridge

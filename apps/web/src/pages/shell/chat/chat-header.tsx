@@ -1,18 +1,28 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
-import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, LayoutGrid, Menu, Monitor, Phone, Video } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  BotAvatar,
+  Button,
+  GroupAvatar,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@rakazo/ui-web";
+import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Phone, Video } from "lucide-react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConnectionBars } from "../../../components/ConnectionBars";
+import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { ModelBrandIcon, modelBrandKey } from "../../../components/ModelBrandIcon";
 import { ModelSwitcher } from "../../../components/ModelSwitcher";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
+import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 
@@ -53,7 +63,7 @@ export function ChatHeader({
   onTogglePanel: () => void;
   onCall: (bot: Bot) => void;
   vpn?: ComputerVpnController;
-  /** The phone's docked screen is showing. */
+  /** The screen docked above the chat is showing. */
   screenDocked?: boolean;
   /** Shows or hides the docked screen; left out where there is nothing to dock. */
   onToggleScreenDock?: () => void;
@@ -69,10 +79,20 @@ export function ChatHeader({
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
+  const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
+  const quickModelSwitcherEnabled = bondbotFeatures.quickModelSwitcher.use();
+  const asleepId = useId();
+  const asleep =
+    !inGroup &&
+    Boolean(active) &&
+    isBotAsleep(
+      active!,
+      activeSnapshot?.computer?.botId === active!.id ? activeSnapshot.computer.state : undefined,
+    );
   return (
     <div
       data-testid="chat-header"
-      className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-3 pt-2 pb-3 md:px-[22px] [&_button]:pointer-events-auto"
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 pt-2 pb-3 md:grid-cols-[1fr_minmax(0,auto)_1fr] md:px-[22px] [&_button]:pointer-events-auto"
     >
       <div className="flex items-center">
         {macChrome ? <WindowChrome className="md:hidden" /> : null}
@@ -80,14 +100,14 @@ export function ChatHeader({
           variant="floating"
           size="icon-lg"
           data-navigation-trigger=""
-          aria-label={t`Open navigation`}
+          aria-label="Back to chats"
           onClick={onOpenNavigation}
           className="app-no-drag md:hidden"
         >
-          <Menu strokeWidth={1.75} className="size-4.5" />
+          <ChevronLeft strokeWidth={1.75} className="size-5" />
         </Button>
       </div>
-      <div className="flex min-w-0 items-center justify-self-center gap-1.5">
+      <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">
         {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (
           <ComputerVpnPopover
             botId={active.id}
@@ -98,9 +118,9 @@ export function ChatHeader({
             trigger={
               <Button
                 variant="floating"
-                size="sm"
+                size="lg"
                 aria-label={`VPN settings for ${active.name}`}
-                className="app-no-drag h-[34px] rounded-full px-1.5"
+                className="app-no-drag rounded-full px-1.5 max-md:hidden"
               >
                 <ComputerVpnFlagChip
                   botVpn={vpn.overview.bots[active.id]}
@@ -111,17 +131,22 @@ export function ChatHeader({
             }
           />
         ) : null}
-        {!inGroup && active && modelBrandKey(active.modelProvider, active.modelId) ? (
+        {quickModelSwitcherEnabled &&
+        !inGroup &&
+        active &&
+        modelBrandKey(active.modelProvider, active.modelId) ? (
           onSwitchModel ? (
-            <ModelSwitcher bot={active} onSwitch={onSwitchModel} />
+            <div className="contents max-md:hidden">
+              <ModelSwitcher bot={active} onSwitch={onSwitchModel} />
+            </div>
           ) : (
             <Button
               variant="floating"
-              size="icon-sm"
+              size="icon-lg"
               data-testid="header-model-chip"
               aria-label={`Model: ${active.modelId ?? ""}`}
               onClick={onTogglePanel}
-              className="app-no-drag size-[34px] shrink-0 rounded-full p-0"
+              className="app-no-drag shrink-0 rounded-full p-0 max-md:hidden"
             >
               <ModelBrandIcon
                 modelProvider={active.modelProvider}
@@ -131,14 +156,20 @@ export function ChatHeader({
             </Button>
           )
         ) : null}
+        {asleep ? (
+          <span id={asleepId} aria-hidden="true" className="sr-only">
+            {ASLEEP_LABEL}
+          </span>
+        ) : null}
         {/* With no bot or group the chip has nothing to open, so it is left out. */}
         {inGroup || active ? (
           <Button
             variant="floating"
             data-testid="bot-settings-trigger"
             aria-expanded={panelOpen}
+            aria-describedby={asleep ? asleepId : undefined}
             onClick={onTogglePanel}
-            className="app-no-drag h-auto min-w-0 gap-2 py-1 ps-1 pe-3.5"
+            className="app-no-drag h-auto max-w-full min-w-0 gap-2 py-1 ps-1 pe-3.5"
           >
             {inGroup ? (
               <GroupAvatar
@@ -152,6 +183,7 @@ export function ChatHeader({
                 identity={active.id}
                 size={26}
                 status={active.status}
+                className={asleep ? ASLEEP_AVATAR_CLASS : undefined}
               />
             ) : null}
             <span className="min-w-0">
@@ -161,71 +193,90 @@ export function ChatHeader({
                   : active?.name}
               </span>
             </span>
+            {asleep ? <AsleepMoon /> : null}
           </Button>
         ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
-        <ConnectionBars />
-        {onToggleMultiview ? (
-          <IconTooltip label={t`Multiview`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="multiview-toggle"
-              aria-label={t`Multiview`}
-              aria-pressed={multiviewOpen}
-              onClick={onToggleMultiview}
-              className="app-no-drag"
-            >
-              <LayoutGrid strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {onToggleScreenDock && !inGroup && active ? (
-          <Button
-            variant="floating"
-            size="icon-lg"
-            data-testid="screen-dock-toggle"
-            aria-label={screenDocked ? "Hide screen" : "Show screen"}
-            aria-pressed={screenDocked}
-            onClick={onToggleScreenDock}
-            className={`app-no-drag md:hidden ${screenDocked ? "text-emerald-300 ring-1 ring-emerald-400/60" : ""}`}
-          >
-            <Monitor strokeWidth={1.75} className="size-4.5" />
-          </Button>
-        ) : null}
-        {phoneCallsEnabled && !inGroup && active ? (
-          <IconTooltip label={inCall ? t`Open call` : t`Call`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              data-testid="call-button"
-              aria-label={inCall ? t`Open call` : t`Call`}
-              onClick={() => onCall(active)}
-              data-active={inCall ? "" : undefined}
-              data-voice-ready={voiceReady ? "" : undefined}
-              className="app-no-drag"
-            >
-              <Phone strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {meetingsEnabled && !inGroup && active ? (
-          <MeetingsControl key={active.id} botId={active.id} />
-        ) : null}
-        {referral && !inGroup && active ? (
-          <IconTooltip label={t`Invite a friend`}>
-            <Button
-              variant="floating"
-              size="icon-lg"
-              aria-label={t`Invite a friend`}
-              onClick={() => setInviteOpen(true)}
-              className="app-no-drag"
-            >
-              <Gift strokeWidth={1.75} className="size-4.5" />
-            </Button>
-          </IconTooltip>
-        ) : null}
+        {connectionBarsEnabled ? <ConnectionBars /> : null}
+        <MobileHeaderMenu
+          inGroup={inGroup}
+          active={active}
+          vpn={vpn}
+          onToggleMultiview={onToggleMultiview}
+          screenDocked={screenDocked}
+          onToggleScreenDock={onToggleScreenDock}
+          phoneCallsEnabled={phoneCallsEnabled}
+          inCall={inCall}
+          onCall={onCall}
+          meetingsEnabled={meetingsEnabled}
+          hasInvite={Boolean(referral)}
+          onInvite={() => setInviteOpen(true)}
+        />
+        <div className="flex items-center gap-2 max-md:hidden">
+          {onToggleMultiview ? (
+            <IconTooltip label={t`Multiview`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                data-testid="multiview-toggle"
+                aria-label={t`Multiview`}
+                aria-pressed={multiviewOpen}
+                onClick={onToggleMultiview}
+                className="app-no-drag"
+              >
+                <LayoutGrid strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+          {onToggleScreenDock && !inGroup && active ? (
+            <IconTooltip label={screenDocked ? t`Hide screen` : t`Show screen`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                data-testid="screen-dock-toggle"
+                aria-label={screenDocked ? t`Hide screen` : t`Show screen`}
+                aria-pressed={screenDocked}
+                onClick={onToggleScreenDock}
+                className={`app-no-drag ${screenDocked ? "text-success ring-1 ring-success/60" : ""}`}
+              >
+                <Monitor strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+          {phoneCallsEnabled && !inGroup && active ? (
+            <IconTooltip label={inCall ? t`Open call` : t`Call`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                data-testid="call-button"
+                aria-label={inCall ? t`Open call` : t`Call`}
+                onClick={() => onCall(active)}
+                data-active={inCall ? "" : undefined}
+                data-voice-ready={voiceReady ? "" : undefined}
+                className="app-no-drag"
+              >
+                <Phone strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+          {meetingsEnabled && !inGroup && active ? (
+            <MeetingsControl key={active.id} botId={active.id} />
+          ) : null}
+          {referral && !inGroup && active ? (
+            <IconTooltip label={t`Invite a friend`}>
+              <Button
+                variant="floating"
+                size="icon-lg"
+                aria-label={t`Invite a friend`}
+                onClick={() => setInviteOpen(true)}
+                className="app-no-drag"
+              >
+                <Gift strokeWidth={1.75} className="size-4.5" />
+              </Button>
+            </IconTooltip>
+          ) : null}
+        </div>
       </div>
       {referral ? (
         <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
@@ -234,7 +285,7 @@ export function ChatHeader({
   );
 }
 
-function MeetingsControl({ botId }: { botId: string }) {
+function MeetingsControl({ botId, row = false }: { botId: string; row?: boolean }) {
   const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -251,17 +302,28 @@ function MeetingsControl({ botId }: { botId: string }) {
   }, [returningToCalendar, searchParams, setSearchParams]);
   return (
     <>
-      <IconTooltip label={t`Meetings`}>
-        <Button
-          variant="floating"
-          size="icon-lg"
-          aria-label={t`Meetings`}
+      {row ? (
+        <button
+          type="button"
           onClick={() => setView("meetings")}
-          className="app-no-drag"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-body text-foreground hover:bg-accent"
         >
-          <Video strokeWidth={1.75} className="size-4.5" />
-        </Button>
-      </IconTooltip>
+          <Video strokeWidth={1.75} className="size-5" />
+          Meetings
+        </button>
+      ) : (
+        <IconTooltip label={t`Meetings`}>
+          <Button
+            variant="floating"
+            size="icon-lg"
+            aria-label={t`Meetings`}
+            onClick={() => setView("meetings")}
+            className="app-no-drag"
+          >
+            <Video strokeWidth={1.75} className="size-4.5" />
+          </Button>
+        </IconTooltip>
+      )}
       {view !== "closed" ? (
         <Suspense>
           <MeetingsDialog
@@ -272,5 +334,103 @@ function MeetingsControl({ botId }: { botId: string }) {
         </Suspense>
       ) : null}
     </>
+  );
+}
+
+/** On a phone the header keeps the back arrow, the name and one ... button; the rest lives here. */
+function MobileHeaderMenu({
+  inGroup,
+  active,
+  vpn,
+  onToggleMultiview,
+  screenDocked,
+  onToggleScreenDock,
+  phoneCallsEnabled,
+  inCall,
+  onCall,
+  meetingsEnabled,
+  hasInvite,
+  onInvite,
+}: {
+  inGroup: boolean;
+  active: Bot | undefined;
+  vpn?: ComputerVpnController;
+  onToggleMultiview?: () => void;
+  screenDocked: boolean;
+  onToggleScreenDock?: () => void;
+  phoneCallsEnabled: boolean;
+  inCall: boolean;
+  onCall: (bot: Bot) => void;
+  meetingsEnabled?: boolean;
+  hasInvite: boolean;
+  onInvite: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const row =
+    "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-body text-foreground hover:bg-accent";
+  const run = (fn?: () => void) => () => {
+    setOpen(false);
+    fn?.();
+  };
+  const overview = vpn?.overview;
+  const vpnBot = !inGroup && active && overview?.supported ? overview.bots[active.id] : undefined;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<Button variant="floating" size="icon-lg" className="app-no-drag md:hidden" />}
+        data-testid="header-more"
+        aria-label="More"
+      >
+        <Ellipsis strokeWidth={1.75} className="size-5" />
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        data-testid="header-more-panel"
+        className="app-no-drag w-[min(260px,calc(100vw-24px))] gap-0 p-1.5"
+      >
+        {vpnBot && active && vpn && overview ? (
+          <ComputerVpnPopover
+            botId={active.id}
+            botName={active.name}
+            vpn={vpn}
+            side="left"
+            align="start"
+            trigger={
+              <button type="button" className={row}>
+                <ComputerVpnFlagChip botVpn={vpnBot} overview={overview} iconsOnly />
+                VPN
+              </button>
+            }
+          />
+        ) : null}
+        {onToggleMultiview ? (
+          <button type="button" className={row} onClick={run(onToggleMultiview)}>
+            <LayoutGrid strokeWidth={1.75} className="size-5" />
+            Multiview
+          </button>
+        ) : null}
+        {onToggleScreenDock && !inGroup && active ? (
+          <button type="button" className={row} onClick={run(onToggleScreenDock)}>
+            <Monitor strokeWidth={1.75} className="size-5" />
+            {screenDocked ? "Hide screen" : "Show screen"}
+          </button>
+        ) : null}
+        {phoneCallsEnabled && !inGroup && active ? (
+          <button type="button" className={row} onClick={run(() => onCall(active))}>
+            <Phone strokeWidth={1.75} className="size-5" />
+            {inCall ? "Open call" : "Call"}
+          </button>
+        ) : null}
+        {meetingsEnabled && !inGroup && active ? (
+          <MeetingsControl key={active.id} botId={active.id} row />
+        ) : null}
+        {hasInvite && !inGroup && active ? (
+          <button type="button" className={row} onClick={run(onInvite)}>
+            <Gift strokeWidth={1.75} className="size-5" />
+            Invite a friend
+          </button>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }

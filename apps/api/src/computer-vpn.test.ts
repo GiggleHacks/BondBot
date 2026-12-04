@@ -1,0 +1,80 @@
+import type { PrismaClient } from "@rakazo/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  assembleVpnOverview,
+  reconcileAllComputerVpns,
+  visibleVpnProfiles,
+} from "./computer-vpn.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("sends the saved Kill Switches again when the supervisor was not ready the first time", async () => {
+  const prisma = {
+    computer: {
+      findMany: async () => [{ homeKey: "home-1", vpnProfile: "vpn-1", vpnLocked: true }],
+    },
+  } as unknown as PrismaClient;
+  const send = vi
+    .fn<(url: string, init: RequestInit) => Promise<Response>>()
+    .mockRejectedValueOnce(new Error("connection refused"))
+    .mockResolvedValueOnce(new Response("{}", { status: 503 }))
+    .mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", send);
+
+  await reconcileAllComputerVpns(
+    prisma,
+    {
+      sandboxProvider: "docker",
+      sandboxSupervisorUrl: "http://supervisor.test",
+      sandboxSupervisorToken: "test-token",
+    },
+    async () => {},
+  );
+
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(String(send.mock.calls[2]?.[1].body))).toEqual({
+    homes: [{ homeKey: "home-1", profile: "vpn-1", locked: true }],
+  });
+});
+
+const hostProfile = (id: string, owner: string | null) => ({
+  id,
+  name: id,
+  owner,
+  countryCode: "JP",
+  countryName: "Japan",
+  serverLabel: "JP#1",
+  up: true,
+  handshakeAgeSec: 3,
+});
+
+describe("VPN profiles per Space", () => {
+  it("shows a Space its own uploads and the operator's files, never another Space's", () => {
+    const profiles = [
+      hostProfile("vpn-mine", "space-a"),
+      hostProfile("vpn-theirs", "space-b"),
+      hostProfile("wg-jp-1", null),
+    ];
+    expect(visibleVpnProfiles(profiles, "space-a").map((p) => [p.id, p.shared])).toEqual([
+      ["vpn-mine", false],
+      ["wg-jp-1", true],
+    ]);
+  });
+
+  it("carries the filtered list and the Kill Switch flag into the overview", () => {
+    const overview = assembleVpnOverview(
+      [],
+      {
+        supported: true,
+        killSwitchAvailable: true,
+        hostIp: null,
+        hostCountry: null,
+        profiles: [hostProfile("vpn-theirs", "space-b")],
+        bridges: {},
+      },
+      "space-a",
+    );
+    expect(overview.profiles).toEqual([]);
+    expect(overview.killSwitchAvailable).toBe(true);
+  });
+});

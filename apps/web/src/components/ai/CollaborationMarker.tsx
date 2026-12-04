@@ -24,6 +24,7 @@ export function CollaborationMarker({
       <button
         type="button"
         data-testid="peer-receipt-chip"
+        data-chat-block="helper"
         aria-label={label}
         onClick={onClick}
         className="inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-body-sm text-muted-foreground transition-colors hover:text-foreground/75 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"

@@ -53,11 +53,16 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
 import { SandboxedHtmlViewer } from "../../components/messages/SandboxedHtmlViewer";
+import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/pages/artifact-open";
+import {
+  decodeArtifactBase64,
+  downloadArtifactBytes,
+  downloadArtifactLink,
+} from "../../lib/pages/artifact-open";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { useObjectUrl } from "../../lib/pages/use-object-url";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -252,7 +257,6 @@ export function ArtifactsPage() {
   return (
     <div className="flex h-full min-w-0 flex-col bg-background text-foreground/90">
       <header className="app-drag flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
-        {/* This route is the window's leading edge, so Electron window controls sit in the header. */}
         {desktopBridge() ? <WindowChrome /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
@@ -977,6 +981,17 @@ function PreviewPane({
             onValueChange={setSelectedVersionId}
           />
         ) : null}
+        {/* A file too large to preview can still be downloaded. */}
+        {state.status === "error" && selectedVersionId ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => downloadArtifactLink(selectedVersionId)}
+          >
+            <Download className="me-1.5" size={15} strokeWidth={1.9} />
+            <Trans>Download</Trans>
+          </Button>
+        ) : null}
         {state.status === "ready" ? (
           <>
             {["markdown", "text"].includes(artifactPreviewKind(state.artifact.mimeType)) ? (
@@ -1037,9 +1052,7 @@ function PreviewPane({
             <Spinner aria-label={t`Loading…`} />
           </div>
         ) : state.status === "error" ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive">
-            {state.message}
-          </div>
+          <Notice tone="error">{state.message}</Notice>
         ) : (
           <div className="relative h-full overflow-hidden rounded-2xl border border-border">
             <ArtifactPreview artifact={state.artifact} bytes={state.bytes} />

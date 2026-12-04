@@ -6,7 +6,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { COMPUTER_UNRESPONSIVE_ERROR } from "@rakazo/contracts";
+import { COMPUTER_UNRESPONSIVE_ERROR, UPLOAD_CHUNK_BYTES } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1369,5 +1369,40 @@ describe("Docker sandbox stopped containers", () => {
       await expect(exported.next()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       expect(reads(fetch)).toBe(0);
     });
+  });
+});
+
+describe("Docker sandbox large file writes", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends raw parts at their offsets and finishes with a closing part", async () => {
+    const sent: Array<{ offset: string | null; final: string | null; bytes: number }> = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const query = new URL(url).searchParams;
+      sent.push({
+        offset: query.get("offset"),
+        final: query.get("final"),
+        bytes: (init.body as Uint8Array).byteLength,
+      });
+      return Response.json({ ok: true });
+    });
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    async function* content() {
+      yield new Uint8Array(UPLOAD_CHUNK_BYTES - 1);
+      yield new Uint8Array(6);
+    }
+
+    await provider.writeFileStream(
+      { id: "computer", botId: "bot", kind: "docker", providerRef: "computer" },
+      { path: "attachments/a.mp4", content: content() },
+      context,
+    );
+
+    expect(sent).toEqual([
+      { offset: "0", final: "0", bytes: UPLOAD_CHUNK_BYTES },
+      { offset: String(UPLOAD_CHUNK_BYTES), final: "1", bytes: 5 },
+    ]);
   });
 });

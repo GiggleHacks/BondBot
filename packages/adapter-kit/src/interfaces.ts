@@ -1,4 +1,4 @@
-import type { ComputerSize } from "@rakazo/contracts";
+import type { ComputerSize, ComputerStats } from "@rakazo/contracts";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   AdapterContext,
@@ -177,6 +177,11 @@ export interface SandboxProvider {
    * disk kept, so it resumes as it was without anything running now.
    */
   isStopped?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /**
+   * Read-only usage of a running computer. It never starts or resumes anything, and never marks
+   * the computer unhealthy; null where there is nothing to report.
+   */
+  stats?(computer: ComputerRef, context: AdapterContext): Promise<ComputerStats | null>;
   /** True only when this computer currently mounts the server's home directory. */
   hasMountedHome?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
   /** Perform idempotent provider setup after the lifecycle has captured the reference. */
@@ -248,6 +253,15 @@ export interface SandboxProvider {
     options: { maxBytes: number; savedAt?: Date },
   ): Promise<Uint8Array | undefined>;
   writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext): Promise<void>;
+  /**
+   * Writes a file too large to hold in memory. The destination appears only once all content has
+   * arrived. Absent where the provider cannot stream.
+   */
+  writeFileStream?(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ): Promise<void>;
   /** Large files may come as streams. A provider that lists first refuses `limits` up front. */
   exportWorkspace(
     computer: ComputerRef,
@@ -312,7 +326,12 @@ export interface ConnectionAuthProvider {
   begin(
     request: { provider: string; redirectUrl: string },
     context: AdapterContext,
-  ): Promise<{ authorizationUrl: string | null; state: string }>;
+  ): Promise<{
+    authorizationUrl: string | null;
+    state: string;
+    requiresCompletion?: boolean;
+    expiresAt?: string;
+  }>;
   complete(
     request: { state: string; code?: string },
     context: AdapterContext,
@@ -352,6 +371,22 @@ export interface ManagedConnectorProvider
     currentRef: string | null | undefined,
     excludeIds?: string[],
     spaceId?: string,
+    organizationId?: string,
+  ): Promise<string | undefined>;
+  /** Maximum lifetime of hosted links issued before expiration was stored locally. */
+  readonly legacySignInLifetimeMs?: number;
+  /** Snapshot before giving out a sign-in link that cannot identify its own remote account. */
+  listAccountsBeforeSignIn?(slug: string, context: AdapterContext): Promise<string[]>;
+  /** Prepare one owner-scoped identity lookup for a batch of account references. */
+  prepareAccountIdentityLookup?(
+    slug: string,
+    context: AdapterContext,
+  ): Promise<(ref: string) => Promise<string | undefined>>;
+  /** An upstream account identity verified using this exact authorization, when available. */
+  connectedAccountIdentity?(
+    slug: string,
+    connectionRef: string,
+    context: AdapterContext,
   ): Promise<string | undefined>;
   /** Invalidate an unfinished browser authorization by its request id. */
   cancelAuthorizationRequest?(requestId: string, context: AdapterContext): Promise<void>;
@@ -476,9 +511,17 @@ export interface JobQueueOrder {
    */
   pendingUntil(queueName: string, exceptKey?: string): Promise<QueuedAhead>;
   /**
+   * In the caller's transaction, serializes queue-order mutations for `queueName` until commit.
+   * Acquire before writing or cancelling jobs that precede `releaseFollowersIn`, so concurrent
+   * settlement and follower hand-off cannot miss each other's uncommitted rows or deadlock on them.
+   */
+  lockQueueIn(tx: JobTransaction, queueName: string): Promise<void>;
+  /**
    * In the caller's transaction, makes the followers at the head of a named queue due now, a
    * millisecond apart in their order, up to the first job that is not one or is running. The job
-   * keyed `exceptKey`, the one settling, is left out.
+   * keyed `exceptKey`, the one settling, is left out. Takes the same reentrant queue-order lock as
+   * `lockQueueIn`, so a transaction that only releases followers still serializes with locked
+   * mutations on `queueName`.
    */
   releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string): Promise<void>;
 }
@@ -486,6 +529,14 @@ export interface JobQueueOrder {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+}
+
+export interface HomeExportOptions {
+  directory?: string;
+  skipHidden?: boolean;
+  /** Omit files larger than this many bytes, including files that grow while being read. */
+  maxFileBytes?: number;
+  onOversizedFile?: (sizeAtLeast: number) => void;
 }
 
 export interface AgentHomeStore {
@@ -502,7 +553,7 @@ export interface AgentHomeStore {
   exportHome(
     botId: string,
     context: AdapterContext,
-    options?: { directory?: string; skipHidden?: boolean },
+    options?: HomeExportOptions,
   ): AsyncIterable<PortableFile>;
   /** Throws `SandboxFileTooLargeError` for a file over `maxBytes`. */
   readFile(
@@ -557,11 +608,20 @@ export interface KeyProvider {
   unwrap(wrapped: WrappedDataKey, context: KeyWrapContext): Promise<Uint8Array>;
 }
 
+export type ArtifactStreamPut = {
+  name: string;
+  mimeType: string;
+  content: AsyncIterable<Uint8Array>;
+};
+
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
+  /** Stores a file too large to hold in memory. Absent where the store cannot stream. */
+  putStream?(artifact: ArtifactStreamPut, context: AdapterContext): Promise<{ id: string }>;
+  getStream?(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
 }
 
 export interface SecretStore {
@@ -645,12 +705,13 @@ export interface BillingProvider {
    * billing the prorated difference now: a change of interval restarts the period today, crediting
    * its unused part. A failed payment leaves the plan unchanged. Returns false without charging
    * when that subscription is no longer an active or trialing `from` plan, is set to cancel, or
-   * monthly credits have started.
+   * monthly credits have started. With `resume` it instead takes only a trial that is set to
+   * cancel, and keeps it: the trial runs on and `to` is billed when it ends.
    */
   changeByokPlan?(
     customerId: string,
     subscriptionId: string,
-    change: { from: BillingByokPlan; to: BillingByokPlan },
+    change: { from: BillingByokPlan; to: BillingByokPlan; resume?: boolean },
   ): Promise<boolean>;
   /** Ends every live own-key plan at its period end. */
   endByokPlans?(customerId: string): Promise<void>;

@@ -1,5 +1,10 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
+import {
+  BOT_COLOR_LIST,
+  BOT_COLORS,
+  isOperatorBotAvatarSet,
+  isPixelBotAvatarSet,
+} from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -21,12 +26,14 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { memo, useLayoutEffect, useMemo } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { OperatorAvatar } from "./operator-avatar.js";
+import { PixelAvatar } from "./pixel-avatar.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -145,6 +152,35 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
+  if (parsed.shapeIndex === undefined && isPixelBotAvatarSet(avatarSet)) {
+    const props = {
+      set: avatarSet,
+      color: colorDef.hex,
+      identity: effectiveId,
+      size,
+      className,
+    };
+    // Another bot brings new CSS loops; a fresh avatar joins them to the shared clock.
+    return activity === undefined ? (
+      <LivePixelAvatar key={effectiveId} {...props} status={status} />
+    ) : (
+      <PixelAvatar key={effectiveId} {...props} activity={activity} />
+    );
+  }
+  if (parsed.shapeIndex === undefined && isOperatorBotAvatarSet(avatarSet)) {
+    const props = {
+      set: avatarSet,
+      color: colorDef.hex,
+      identity: effectiveId,
+      size,
+      className,
+    };
+    return activity === undefined ? (
+      <LiveOperatorAvatar key={effectiveId} {...props} status={status} />
+    ) : (
+      <OperatorAvatar key={effectiveId} {...props} activity={activity} />
+    );
+  }
   if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
@@ -193,6 +229,23 @@ function LiveLogoAvatar({
 }: ComponentProps<typeof LogoAvatar> & { status?: string }) {
   const activity = useBotAvatarActivity(props.identity ?? "", status);
   return <LogoAvatar {...props} activity={activity} />;
+}
+
+/** Only live pixel consumers subscribe to public activity updates. */
+function LivePixelAvatar({
+  status,
+  ...props
+}: ComponentProps<typeof PixelAvatar> & { status?: string }) {
+  const activity = useBotAvatarActivity(props.identity ?? "", status);
+  return <PixelAvatar {...props} activity={activity} />;
+}
+
+function LiveOperatorAvatar({
+  status,
+  ...props
+}: ComponentProps<typeof OperatorAvatar> & { status?: string }) {
+  const activity = useBotAvatarActivity(props.identity ?? "", status);
+  return <OperatorAvatar {...props} activity={activity} />;
 }
 
 function OrganicAvatar({
@@ -247,12 +300,7 @@ function MascotAvatar({
   isWorking: boolean;
   className?: string;
 }) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    reducedMotionSnapshot,
-    () => false,
-  );
-  const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(true);
   const morphMs = 4800 + (seed % 24) * 100;
   // The CSS loops take their timing from the shape family alone; this offset keeps two
   // different bots of one family from moving in unison while copies of one bot still match.
@@ -263,7 +311,7 @@ function MascotAvatar({
     // Every copy of a bot's avatar moves together, however long each has been on screen.
     syncAvatarAnimations(svg, phaseMs);
     // jsdom has no SMIL clock, so these are optional.
-    if (!visible) {
+    if (!visible || reducedMotion) {
       svg.pauseAnimations?.();
       return;
     }
@@ -351,18 +399,6 @@ function eyeFill(bodyHex: string): string {
   return "fill-background";
 }
 
-const reducedMotionMedia = "(prefers-reduced-motion: reduce)";
-
-function reducedMotionSnapshot(): boolean {
-  return window.matchMedia(reducedMotionMedia).matches;
-}
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const media = window.matchMedia(reducedMotionMedia);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
-
 export function BotShapePreview({
   shapeIndex,
   identity,
@@ -392,7 +428,7 @@ export function BotShapePreview({
       aria-label={label ?? key}
       aria-pressed={selected ?? false}
       className={cn(
-        "relative flex size-11 items-center justify-center rounded-xl transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
+        "relative flex size-11 items-center justify-center rounded-xl transition-[transform,background-color] active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
         selected
           ? "ring-2 ring-primary ring-offset-2 ring-offset-popover bg-white/10"
           : "hover:bg-white/5",

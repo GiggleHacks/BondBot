@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { Bell, LayoutGrid, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
+import { LayoutGrid, Plus, Search } from "lucide-react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
@@ -12,20 +12,16 @@ import type { Panel } from "../right-panel-state";
 
 // A size class, since the Button sizes any svg without one to 16px.
 const ICON = "size-4";
-const TOGGLE_ICON = `${ICON} rtl:rotate-180`;
 const STROKE = 1.75;
 
 export function SidebarHeader({
   mini = false,
   createMenuOpen,
   setCreateMenuOpen,
-  activityMode,
-  toggleActivityMode,
   multiviewOpen = false,
   onToggleMultiview,
   searchOpen = false,
   onSearch,
-  setBotsSidebarCollapsedPref,
   bots,
   setMobileSidebarOpen,
   setPanel,
@@ -37,13 +33,10 @@ export function SidebarHeader({
   mini?: boolean;
   createMenuOpen: boolean;
   setCreateMenuOpen: (open: boolean) => void;
-  activityMode: boolean;
-  toggleActivityMode: () => void;
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
-  setBotsSidebarCollapsedPref: (collapsed: boolean) => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
@@ -53,42 +46,23 @@ export function SidebarHeader({
   setCreateBotOpen: (open: boolean) => void;
 }) {
   const { t } = useLingui();
-  const hasWindowChrome = Boolean(desktopBridge());
+  // A desktop window with the system's own frame draws no controls in the page, so it must not
+  // reserve room for them: the logo sits at the far left as in a browser.
+  const hasWindowChrome =
+    Boolean(desktopBridge()) && windowChromeKind(desktopBridge()) !== "spacer";
   // The rail holds the window controls from md up; the phone drawer still needs them.
   const rail = useAppRail();
-  const toggleLabel = mini ? t`Show bots` : t`Minimize bots`;
   // In the icon rail the actions stack, so a label above or below covers its neighbour.
   const labelSide = mini ? "inline-end" : undefined;
   // In the rail the buttons share the bot tiles' box, so hover shapes line up. Elsewhere they
   // float like the chat header's.
   const railTile = mini ? "size-12 rounded-xl text-muted-foreground" : "";
-  // Beside the macOS traffic lights the toggle keeps the spot it has in the open sidebar.
-  const pinnedToggle = windowChromeKind(desktopBridge()) === "darwin" && !rail;
-  const toggle = (
-    <IconTooltip label={toggleLabel} side={labelSide}>
-      <Button
-        variant={mini && !pinnedToggle ? "ghost" : "floating"}
-        size="icon"
-        className={`app-no-drag hidden md:inline-flex ${mini && pinnedToggle ? "fixed start-23 top-2.5 z-20" : railTile}`}
-        aria-label={toggleLabel}
-        data-testid={mini ? "restore-bots-sidebar" : "minimize-bots-sidebar"}
-        onClick={() => setBotsSidebarCollapsedPref(!mini)}
-      >
-        {mini ? (
-          <PanelLeft className={TOGGLE_ICON} strokeWidth={STROKE} aria-hidden="true" />
-        ) : (
-          <PanelLeftClose className={TOGGLE_ICON} strokeWidth={STROKE} aria-hidden="true" />
-        )}
-      </Button>
-    </IconTooltip>
-  );
   return (
     <div
       className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 pb-3 ${hasWindowChrome && !rail ? "pt-5" : "pt-2"}` : "justify-between px-3 pt-2.5 pb-3"}`}
     >
       <div className={`flex items-center ${mini ? "flex-col gap-2" : "gap-2"}`}>
         {hasWindowChrome ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        {toggle}
         <BondBotMark mini={mini} />
       </div>
       {/* Fits beside the macOS window controls at the narrowest sidebar width. */}
@@ -102,7 +76,7 @@ export function SidebarHeader({
               aria-pressed={searchOpen}
               data-testid="sidebar-search-trigger"
               onClick={onSearch}
-              className="app-no-drag"
+              className="app-no-drag max-md:hidden"
             >
               <Search className={ICON} strokeWidth={STROKE} aria-hidden="true" />
             </Button>
@@ -123,27 +97,6 @@ export function SidebarHeader({
             </Button>
           </IconTooltip>
         ) : null}
-        {mini ? null : (
-          <IconTooltip label={t`Activity`} side={labelSide}>
-            <Button
-              variant="floating"
-              size="icon"
-              aria-label={t`Activity`}
-              aria-pressed={activityMode}
-              data-activity-mode={activityMode ? "on" : "off"}
-              onClick={toggleActivityMode}
-              className={`app-no-drag ${activityMode ? "text-foreground" : ""}`}
-            >
-              {/* A filled bell marks Activity on, so on and hovered never look alike. */}
-              <Bell
-                className={ICON}
-                strokeWidth={STROKE}
-                fill={activityMode ? "currentColor" : "none"}
-                aria-hidden="true"
-              />
-            </Button>
-          </IconTooltip>
-        )}
         <Popover open={createMenuOpen} onOpenChange={setCreateMenuOpen}>
           <IconTooltip label={t`Create`} side={labelSide}>
             <PopoverTrigger

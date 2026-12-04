@@ -65,12 +65,17 @@ const { element, account } = vi.hoisted(() => ({
   },
 }));
 
+// The photo picker is native.
+vi.mock("./account-photo", () => ({ pickAccountPhoto: vi.fn(async () => null) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 // The unsent-message warning reads this without a screen subscription; tests flip it per case.
 vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
   ...(await importOriginal<typeof ThreadFeedback>()),
   hasUnsentSends: vi.fn(() => false),
+}));
+vi.mock("../../components/composer/composer-keyboard", () => ({
+  supportsComposerHardwareEnter: false,
 }));
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
@@ -170,37 +175,6 @@ vi.mock("../../components/native/native-action-button", () => ({
     disabled?: boolean;
     onPress?: () => void;
   }) => createElement("button", { type: "button", disabled, onClick: onPress }, label),
-}));
-vi.mock("../../components/native/native-segmented-control", () => ({
-  NativeSegmentedControl: ({
-    accessibilityLabel,
-    value,
-    options,
-    disabled = false,
-    onChange,
-  }: {
-    accessibilityLabel: string;
-    value: string;
-    options: { value: string; label: string }[];
-    disabled?: boolean;
-    onChange: (value: string) => void;
-  }) =>
-    createElement(
-      "div",
-      { "aria-label": accessibilityLabel, "data-disabled": String(disabled) },
-      options.map((option) =>
-        createElement(
-          "button",
-          {
-            type: "button",
-            key: option.value,
-            "aria-pressed": value === option.value,
-            onClick: () => onChange(option.value),
-          },
-          option.label,
-        ),
-      ),
-    ),
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("div"),
@@ -313,10 +287,14 @@ vi.mock("../platform/store-update", () => ({
   openStoreListing: storeUpdate.open,
   useStoreUpdateAvailable: () => storeUpdate.available,
 }));
+vi.mock("../appearance/app-icon", () => ({
+  appIconRead: { queryKey: ["device", "app-icon"], queryFn: async () => ({ supported: false }) },
+}));
 vi.mock("../appearance/appearance", () => ({
   getCachedAppearancePreference: () => "system",
   mobileTokens: () => ({}),
   setAppearancePreference: vi.fn(),
+  subscribeAppearance: () => () => undefined,
 }));
 vi.mock("../inbox/archived/archived-chats", () => ({
   archivedChatCounts: () => ({ bots: 0, groups: 0 }),
@@ -502,54 +480,48 @@ function holdPreferenceSave() {
   return { saving, reads };
 }
 
-function botStyleButton(screen: HTMLElement, label: string) {
-  const picker = screen.querySelector('[aria-label="Bot style"]')!;
-  return Array.from(picker.querySelectorAll("button")).find((node) => node.textContent === label)!;
+function botStyle(screen: HTMLElement) {
+  const row = () => screen.querySelector('[aria-label="Bot style"]')!;
+  return {
+    shown: () => row().textContent,
+    choose: (key: string) =>
+      row().parentElement!.querySelector<HTMLButtonElement>(`[data-menu-action="choice:${key}"]`)!,
+  };
 }
 
 it("saves an Original choice even when the saved style is absent", async () => {
   const { screen } = await renderAccount(General);
-  const original = () => botStyleButton(screen, "Original");
-  expect(original().getAttribute("aria-pressed")).toBe("false");
+  const style = botStyle(screen);
   const { saving, reads } = holdPreferenceSave();
   const before = reads();
-  await act(async () => original().click());
+  await act(async () => style.choose("organic").click());
   expect(rpc).toHaveBeenCalledWith(
     "preferences/update",
     { botAvatarSet: "organic" },
     expect.anything(),
   );
-  expect(original().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("true");
   account.me = { ...account.me, botAvatarSet: "organic" };
   await act(async () => saving.resolve({}));
   await act(flush);
   expect(reads()).toBe(before + 1);
-  expect(original().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("false");
+  expect(style.shown()).toContain("Original");
 });
 
-it("puts the bot style back and releases it when the save fails", async () => {
+it("offers every style and puts the saved one back when the save fails", async () => {
   account.me = { ...account.me, botAvatarSet: "rakazo" };
   const { screen } = await renderAccount(General);
+  const style = botStyle(screen);
   const { saving } = holdPreferenceSave();
-  await act(async () => botStyleButton(screen, "Original").click());
-  // A second choice while the first is saving is not sent.
-  await act(async () => botStyleButton(screen, "Rakazo").click());
-  expect(
-    vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update"),
-  ).toHaveLength(1);
+  await act(async () => style.choose("wraith").click());
+  expect(style.shown()).toContain("Ghosts: Wraith");
+  await act(async () => style.choose("organic").click());
+  expect(vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update")).toEqual([
+    ["preferences/update", { botAvatarSet: "wraith" }, expect.anything()],
+  ]);
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(Alert.alert).toHaveBeenCalledWith("Couldn't update bot style");
-  expect(botStyleButton(screen, "Rakazo").getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("false");
+  expect(style.shown()).toContain("BondBot");
 });
 
 async function renderAccount(Screen: () => ReactNode = Account) {
@@ -632,12 +604,12 @@ it("offers a store update beside the version only when one is available", async 
 
 it("offers rating the app only on store builds", async () => {
   const view = await renderAccount();
-  expect(view.button("Rate Rakazo")).toBeUndefined();
+  expect(view.button("Rate BondBot")).toBeUndefined();
   act(() => root?.unmount());
 
   storeReview.url = "https://apps.apple.com/app/rakazo/id6801531099?action=write-review";
   const rateable = await renderAccount();
-  await rateable.press("Rate Rakazo");
+  await rateable.press("Rate BondBot");
   expect(storeReview.open).toHaveBeenCalled();
 });
 
@@ -880,9 +852,9 @@ it.each([false, true])(
   "lists the settings in order, free of server controls (stored owner: %s)",
   async (isDeploymentOwner) => {
     account.me = { ...account.me, isDeploymentOwner };
-    const events: string[] = [];
+    const events: unknown[] = [];
     const unregister = registerSettingsSheet(() => events.push("close"));
-    account.push.mockImplementation((href: string) => events.push(href));
+    account.push.mockImplementation((href: unknown) => events.push(href));
     try {
       const view = await renderAccount();
       const titles = Array.from(
@@ -910,15 +882,14 @@ it.each([false, true])(
       expect(artifacts.getAttribute("role")).toBe("button");
       expect(artifacts.dataset.chevron).toBe("right");
 
-      // These shortcuts close the settings sheet before opening on the root stack.
-      for (const [title, href] of [
-        ["Artifacts", "/artifacts"],
-        ["Pages shared with you", "/shared-pages"],
-      ] as const) {
-        events.length = 0;
-        await view.press(title);
-        expect(events).toEqual(["close", href]);
-      }
+      await view.press("Artifacts");
+      expect(events).toEqual([
+        "close",
+        { pathname: "/artifacts", params: { fromSettings: "/account" } },
+      ]);
+      events.length = 0;
+      await view.press("Pages shared with you");
+      expect(events).toEqual(["close", "/shared-pages"]);
       for (const [title, href] of [
         ["tester@example.test", "/profile"],
         ["General", "/general"],

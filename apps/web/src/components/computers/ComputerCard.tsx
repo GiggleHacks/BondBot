@@ -119,6 +119,7 @@ function PendingComputerCard({
   return (
     <div
       data-testid="computer-card"
+      data-chat-block="needs"
       className="w-full rounded-[18px] border border-border bg-muted px-[18px] py-4"
     >
       <Header />
@@ -198,6 +199,7 @@ function SettledComputerCard({
   return (
     <div
       data-testid="computer-card"
+      data-chat-block="computer"
       className="w-full rounded-[18px] border border-border bg-muted"
     >
       <button

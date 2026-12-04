@@ -12,18 +12,19 @@ The stack runs the locally committed image `rakazo-voice:local` (.env: RAKAZO_IM
 Pulling an upstream image or changing those two lines DROPS every patch below. Re-apply from the patch scripts, then rebuild.
 
 ## Always-on rules David asked for (universal, forever, all bots incl. new ones)
-1. Every reasoning-capable model always runs at HIGH effort. packages/adapters/src/pi-runtime-models.ts thinkingLevelFor() ignores the per-bot setting. (patch: reasoning-20261120/patch/patch7.mjs)
-2. Thinking is always ON for OpenAI-compatible models (connectionModelSettings in model-settings.ts forces reasoning:true). (patch6.mjs)
-3. Reasoning is captured for ALL bots and shown under replies (grey, open by default, foldable). /data/reasoning-bots.txt must contain `*` (it lives on the data volume). Inline <think>..</think> in a reply is moved into the block. (reasoning-capture.ts, patch6.mjs)
-4. Live badge: tiny LIVE/fps pill in the computer preview, injected via apps/web/src/novnc-html.ts (needs a web container restart to load; patch8-livebadge.mjs).
-5. UI: BondBot Quake wordmark + version (ui-brand-20261120), model-vendor icons (ui-model-icons-20261120), Monitor badge (v0.1.2).
+
+1. Model selection and thinking strength are fully user-controlled (forced High effort and forced OpenAI-compatible thinking overrides were removed in v0.19.0).
+2. Reasoning is captured for bots when enabled and shown under replies (foldable; controlled by Settings › BondBot › Show reasoning). /data/reasoning-bots.txt holds `*` on the data volume. Inline <think>..</think> in a reply is moved into the block. (reasoning-capture.ts)
+3. Live badge: tiny LIVE/fps pill in the computer preview, injected via apps/web/src/novnc-html.ts (needs a web container restart to load; patch8-livebadge.mjs).
+4. UI: BondBot Quake wordmark + version (ui-brand-20261120), model-vendor icons (ui-model-icons-20261120), Monitor badge (v0.1.2). Optional BondBot features live in Settings › BondBot.
 
 ## How to deploy a change (gotcha learned 2026-11-20)
+
 Build in a scratch container from rakazo-voice:local, docker cp the new files into the running containers, restart, then
 BEFORE `docker commit rakazo-api-1 rakazo-voice:local` sync ALL THREE sets of files into rakazo-api-1 (commit is taken from api):
-  worker: /app/apps/worker/dist + /app/packages/adapters/src  (from rakazo-worker-1)
-  web:    /app/apps/web/dist + /app/apps/web/src              (from rakazo-web-1)  (use `docker exec -u root` for rm)
-  api:    /app/apps/api/dist
+worker: /app/apps/worker/dist + /app/packages/adapters/src (from rakazo-worker-1)
+web: /app/apps/web/dist + /app/apps/web/src (from rakazo-web-1) (use `docker exec -u root` for rm)
+api: /app/apps/api/dist
 Otherwise a container recreate silently reverts the other services. Verify with `docker run --rm --entrypoint sh rakazo-voice:local -c "grep -c ... "`.
 Rollback tags: pre-thinkon-20261120, pre-higheffort-20261120, pre-left-20261120, pre-brand-20261120, pre-reasoning-v2-20261120, pre-reasoning-20261120, pre-modelicons-20261120.
 Changelog: CHANGELOG-BONDBOT.md (bump apps/web/src/lib/bondbot-version.ts on UI deploys).
@@ -31,11 +32,12 @@ Changelog: CHANGELOG-BONDBOT.md (bump apps/web/src/lib/bondbot-version.ts on UI 
 GOTCHA: do not use the lingui t`` macro for new strings in local patches - production builds show the message id (e.g. rQJzEg) because the catalogs do not contain them. Use plain strings.
 GOTCHA: test UI changes in headless Chromium before deploying (harness recipe in ui-voicenote-20261120/: vite harness config + cdp_vn.py).
 
-AUTO-PAY (2026-11-21): run-tool-gate.ts autoPaid (patch18.mjs in ui-autopay-20261121/) + a spending_limits row (1.00 USD total) for David's user. Re-apply both after an upstream update; without the row paying asks every time.
+AUTO-PAY (2026-11-21): run-tool-gate.ts autoPaid (patch18.mjs in ui-autopay-20261121/) + a spending_limits row (1.00 USD total) for David's user. Re-apply both after an upstream update; without the row paying asks every time. A rule that requires approval, a run the owner did not start, and a run that took in someone else's message still ask.
 
 MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contracts (model_switch block, botModels.mostUsed), api (routes/model-usage.ts, model-switch-note.ts, bots.ts, router.ts) and the web header/Shell/message-view. Re-apply after an upstream update; rebuild api, worker and web.
 
 ## VPN manager: forgive one failed internet check (2026-11-21)
+
 - File: /boot/config/rakazo-vpn-manager.py (host daemon, started from /boot/config/go). Backup: rakazo-vpn-manager.py.bak-20261121 (in /boot/config and here).
 - Why: a single slow/failed `curl` probe (every ~12s) flipped a computer to "blocked" in the UI while the tunnel was fine (seen on YouTuber1 under heavy load, 04:10 UTC).
 - Change: a computer shows "blocked" only after 3 probe failures in a row (FAIL_TOLERANCE); probe curl --max-time 6; each failed probe is logged to /var/log/rakazo-vpn-manager.log with the reason. Tunnel-down and kill switch (iptables) logic untouched; policy changes (set/reconcile) are never smoothed.
@@ -43,7 +45,8 @@ MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contr
 - Known, not changed: apply_iptables_policies() flushes then re-adds the KS/MANGLE chains every loop (non-atomic), a millisecond-scale gap. Could be made atomic with iptables-restore.
 
 ## 2026-11-23 audit fixes (v0.1.20 / 1.6.1)  see docs/bondbot/CHANGELOG-BONDBOT.md
-- Host VPN manager is now infra/compose/rakazo-vpn-manager.py in the repo (the deployed file; it is copied to /boot/config/rakazo-vpn-manager.py). Tests: `python3 infra/compose/vpn-manager-test/test_vpn_manager.py` (40 tests, all host commands mocked).
+
+- Host VPN manager is now infra/vpn-manager/rakazo-vpn-manager.py in the repo (moved there from infra/compose in 0.6.0) (the deployed file; it is copied to /boot/config/rakazo-vpn-manager.py, together with rakazo_vpn_http.py, rakazo_vpn_profiles.py and rakazo_vpn_tunnels.py beside it). Tests: `python3 infra/vpn-manager/test/test_vpn_manager.py` (all host commands mocked).
 - Restart the daemon WITHOUT touching kernel rules (they persist): send SIGTERM to the process whose cmdline is exactly `python3 /boot/config/rakazo-vpn-manager.py`, then run the /boot/config/go launch line. Do not `pgrep -f` a pattern that also appears in your own shell command line (it will match the shell).
 - Env for the daemon: RAKAZO_VPN_ALLOWED_HOSTS (extra Host headers for the :5174 dashboard; *.ts.net names are always accepted), RAKAZO_VPN_HTTP_PORT, RAKAZO_VPN_STATE_PATH, RAKAZO_VPN_SOCK. State file keeps a .bak next to it.
 - Supervisor (infra/sandboxes/supervisor/src/routes.ts, runs from source with tsx): PUT /vpn/homes refuses to lock or pick a VPN unless computer egress is restricted, and refuses to lock without SANDBOX_COMPUTER_DNS (needed so DNS cannot leave around the Kill Switch). Both are set live.
@@ -74,3 +77,8 @@ Also set `RAKAZO_PASSKEY_RP_ID=cccbox.tail2b1072.ts.net` there, otherwise passke
 (the RP id is now derived from the cloud URL and needs a domain, not the loopback fallback).
 
 Packaging and notarization are unaffected: only `scripts/build.mjs` reads the value.
+
+## Desktop downloads
+
+The server offers `BondBot.exe` and `BondBot.dmg` from `<data dir>/downloads`. The macOS download
+appears in the app only when `BondBot.dmg` is there.

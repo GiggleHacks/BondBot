@@ -119,26 +119,51 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
   const updates = useContext(UpdatesContext);
   if (!updates?.state) return null;
   const { state, busy, error, act } = updates;
+  const downloading = state.phase === "downloading";
+  const pct = Math.max(0, Math.min(100, state.percent ?? 0));
   return (
     <aside
       aria-label={t`Desktop update`}
       className="w-full rounded-xl border border-border bg-card p-3 text-card-foreground shadow-lg"
     >
-      <div className="flex items-center gap-2">
-        <Button
-          disabled={busy}
-          onClick={() => void act(state.phase === "ready" ? "install" : "check")}
-        >
-          {state.phase === "ready" ? (
-            <Trans>Restart to update</Trans>
-          ) : (
-            <Trans>Check for updates</Trans>
-          )}
-        </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
-          <Trans>Later</Trans>
-        </Button>
-      </div>
+      {downloading ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-body-sm">
+            <span className="font-medium">
+              Downloading BondBot {state.availableVersion ? `v${state.availableVersion}` : ""}…
+            </span>
+            <span className="tabular-nums text-muted-foreground">{pct}%</span>
+          </div>
+          <div
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-150"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <Button
+            disabled={busy}
+            onClick={() => void act(state.phase === "ready" ? "install" : "check")}
+          >
+            {state.phase === "ready" ? (
+              <Trans>Restart to update</Trans>
+            ) : (
+              <Trans>Check for updates</Trans>
+            )}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
+            <Trans>Later</Trans>
+          </Button>
+        </div>
+      )}
       {error || state.message ? (
         <p role="status" className="mt-2 text-body">
           {error ?? state.message}
@@ -191,6 +216,20 @@ export function DesktopUpdateSection() {
           )}
         </Button>
       </div>
+      {downloading ? (
+        <div
+          className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-valuenow={Math.max(0, Math.min(100, state.percent ?? 0))}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-150"
+            style={{ width: `${Math.max(0, Math.min(100, state.percent ?? 0))}%` }}
+          />
+        </div>
+      ) : null}
       <p role="status" className="mt-2 text-body text-muted-foreground">
         {error ??
           state.message ??

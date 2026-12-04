@@ -1,7 +1,5 @@
 import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { useMemo, useSyncExternalStore } from "react";
-import type { ColorValue } from "react-native";
-import { Platform, PlatformColor } from "react-native";
 import type { ResolvedAppearance } from "../appearance/appearance";
 import {
   getCachedAppearancePreference,
@@ -11,51 +9,42 @@ import {
 } from "../appearance/appearance";
 import { translucentColor } from "../appearance/color";
 
-function systemColor(iosName: string, fallback: string): ColorValue {
-  // PlatformColor follows the OS scheme, not an explicit app Light/Dark choice.
-  if (Platform.OS === "ios" && getCachedAppearancePreference() === "system") {
-    return PlatformColor(iosName);
-  }
-  return fallback;
-}
-
 /** Apple's systemGreen for the resolved app appearance. */
 export function systemGreen(scheme: ResolvedAppearance): string {
   return scheme === "dark" ? "#30D158" : "#34C759";
 }
 
-/** Theme-aware native colors backed by shared tokens (+ iOS platform colors in System). */
+/** Theme-aware native colors backed by shared tokens. */
 export const native = {
   get page() {
     return mobileTokens().background;
   },
   get fill() {
-    return systemColor("tertiarySystemFill", mobileTokens().muted);
+    return mobileTokens().muted;
   },
   /** The lightest fill, for small chips. */
   get quietFill() {
-    return systemColor("quaternarySystemFill", mobileTokens().muted);
+    return mobileTokens().muted;
   },
   get fillPressed() {
-    return systemColor("secondarySystemFill", mobileTokens().accent);
+    return mobileTokens().accent;
   },
   get separator() {
     // Rows are divided by the palette's divider in every mode, not the iOS separator.
     return mobileTokens().border;
   },
   get label() {
-    return systemColor("label", mobileTokens().foreground);
+    return mobileTokens().foreground;
   },
   get secondaryLabel() {
-    if (resolveMobileAppearance() === "light") return mobileTokens().mutedForeground;
-    return systemColor("secondaryLabel", mobileTokens().mutedForeground);
+    return mobileTokens().mutedForeground;
   },
   get tertiaryLabel() {
     return mobileTokens().faintForeground;
   },
-  /** iOS's own tertiary label, which follows Increase Contrast; else the label grey at 30%. */
+  /** Translucent tertiary label fallback. */
   get systemTertiaryLabel() {
-    return systemColor("tertiaryLabel", translucentColor(mobileTokens().mutedForeground, 0.3));
+    return translucentColor(mobileTokens().mutedForeground, 0.3);
   },
   // Grouped colours always come from the tokens: settings sit on the page colour with
   // grey cells in both themes, and in dark iOS lifts the system ones inside sheets and with
@@ -73,9 +62,7 @@ function appearanceSnapshot(): string {
 }
 
 export function useResolvedAppearance(): ResolvedAppearance {
-  // Include the preference: System -> Light must replace iOS PlatformColor
-  // objects even when both currently resolve to light.
-  useSyncExternalStore(subscribeAppearance, appearanceSnapshot, () => "system:dark");
+  useSyncExternalStore(subscribeAppearance, appearanceSnapshot, () => "dark:dark");
   return resolveMobileAppearance();
 }
 

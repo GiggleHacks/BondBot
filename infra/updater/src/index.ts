@@ -58,6 +58,7 @@ import { applyStableUpdate, startUpdateSchedule } from "./schedule.js";
 
 export { applyStableUpdate } from "./schedule.js";
 
+import { mountBondbotRoutes, startBondbotAutoUpdate } from "./bondbot-routes.js";
 import type { UpdaterConfig } from "./updater-logic.js";
 import {
   missingSecretAssignments,
@@ -91,10 +92,13 @@ export interface CommandResult {
   output: string;
 }
 
+type OnOutput = (chunk: string) => void;
+
 export type UpdaterCommandRunner = (
   command: string,
   args: string[],
-  options: { cwd: string; timeoutMs: number; env?: Record<string, string> },
+  // `onOutput` gets output as it arrives, for progress that cannot wait for the command to end.
+  options: { cwd: string; timeoutMs: number; env?: Record<string, string>; onOutput?: OnOutput },
 ) => Promise<CommandResult>;
 
 const PASSTHROUGH_ENV = [
@@ -201,8 +205,9 @@ export const runHostCommand: UpdaterCommandRunner = (command, args, options) => 
         output: output ? `${output}\n${reason}` : reason,
       });
     };
-    if (command === "git") execFile("git", argv, execOptions, done);
-    else execFile("docker", argv, execOptions, done);
+    const child = execFile(command === "git" ? "git" : "docker", argv, execOptions, done);
+    for (const stream of [child.stdout, child.stderr])
+      stream?.on("data", (chunk) => options.onOutput?.(String(chunk)));
   });
 };
 
@@ -317,7 +322,18 @@ export function createUpdaterApp(
     }
   });
 
+  const bondbot = mountBondbotRoutes(app, {
+    config,
+    run,
+    composeTarget,
+    readEnvFile,
+    isUpdateLocked: () => running,
+    withRunLock,
+    logger: options.logger,
+  });
+
   return Object.assign(app, {
+    checkAndApplyBondbotUpdate: bondbot.checkAndApplyBondbotUpdate,
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
@@ -935,11 +951,12 @@ async function startUpdater() {
     },
     (error) => logger.error("scheduled stable update failed", { error }),
   );
+  const stopBondbotSchedule = startBondbotAutoUpdate(app.checkAndApplyBondbotUpdate, logger);
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
-    await stopSchedule();
+    await Promise.all([stopSchedule(), stopBondbotSchedule()]);
     await closeListeningServer(server);
     await logger.flush({ timeoutMs: 2_000 });
     process.exit(0);

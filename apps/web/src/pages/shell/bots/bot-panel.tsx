@@ -25,15 +25,21 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
+import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
-import { AvatarStudioPopover } from "./avatar-studio-popover";
-import { ComputerVpnFlagChip, ComputerVpnPopover, resolveBotVpnDisplay } from "../computer-vpn-control";
+import {
+  ComputerVpnFlagChip,
+  ComputerVpnPopover,
+  resolveBotVpnDisplay,
+} from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
+import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
   ModelRow,
@@ -76,6 +82,7 @@ export function BotSettings({
   onViewChange,
   onClose,
   computer,
+  usage,
   vpn,
   routines,
   onSave,
@@ -88,6 +95,8 @@ export function BotSettings({
   onViewChange?: (view: BotPanelView) => void;
   onClose?: () => void;
   computer?: ReactNode;
+  /** The computer's resource reading, shown faintly under the name. */
+  usage?: ReactNode;
   vpn?: ComputerVpnController;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
@@ -281,16 +290,17 @@ export function BotSettings({
 
   const {
     selectedModel,
-    selectedModelKey,
+    shownKey,
     choices: modelChoices,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
+    savedModelKey,
+    savedThinkingLevel,
   } = botModelState({
     credentials,
     catalog: catalog.map(localizeModelEntry),
     me,
     modelKey,
-    spaceDefaultLabel: t`Space default`,
   });
 
   async function executeSave(
@@ -496,6 +506,14 @@ export function BotSettings({
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const routineCount = routines?.routines.length ?? 0;
+  const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+  const vpnOutage =
+    vpn?.overview?.supported && isBotVpnBroken(botVpn) && botVpn
+      ? {
+          status: botVpn,
+          label: vpnOutageLabel(botVpn, vpn.overview),
+        }
+      : null;
   const headerButtons = (
     <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
@@ -554,14 +572,14 @@ export function BotSettings({
         </div>
         <div
           data-testid="bot-profile-header"
-          className="flex flex-col items-center pb-5 text-center"
+          className="flex flex-col items-center pb-4 text-center"
         >
-          <div className="flex justify-center pb-4">
+          <div className="flex justify-center pb-2.5">
             <AvatarStudioPopover
               value={color}
               identity={bot.id}
               status={bot.status}
-              size={76}
+              size={56}
               avatarSet={avatarSet}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);
@@ -585,6 +603,7 @@ export function BotSettings({
               void enqueueSave({ name: value });
             }}
           />
+          {usage}
           {email && (email.address || claimingEmail) ? (
             <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
               <BotEmailAddressField
@@ -596,6 +615,34 @@ export function BotSettings({
           ) : null}
         </div>
         <div className="space-y-6">
+          {vpnOutage && vpn ? (
+            <div data-testid="bot-panel-vpn-alert" className="space-y-2">
+              <Notice tone={vpnOutage.status.state === "blocked" ? "error" : "warning"}>
+                {vpnOutage.status.state === "blocked"
+                  ? `VPN stopped working${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Kill Switch blocked internet.`
+                  : `VPN dropped${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Traffic fell back to direct connection.`}
+              </Notice>
+              <div className="flex flex-wrap gap-2">
+                <ComputerVpnPopover
+                  botId={bot.id}
+                  botName={bot.name}
+                  vpn={vpn}
+                  side="left"
+                  align="start"
+                  trigger={
+                    <Button variant="outline" size="sm">
+                      Change VPN
+                    </Button>
+                  }
+                />
+                {vpn.openVpnSettings ? (
+                  <Button variant="ghost" size="sm" onClick={vpn.openVpnSettings}>
+                    VPN settings
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {computer ? (
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}
@@ -662,15 +709,16 @@ export function BotSettings({
                 ids={ids}
                 containerRef={modelRef}
                 choices={modelChoices}
-                value={selectedModelKey}
+                value={shownKey}
                 onModelChange={(key) => {
-                  setModelKey(key);
+                  setModelKey(savedModelKey(key));
                   setThinkingLevel("");
                 }}
                 thinkingOptions={thinkingOptions}
-                thinkingLevel={thinkingLevel}
-                defaultThinkingLevel={defaultThinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
+                thinkingLevel={(thinkingLevel || defaultThinkingLevel) as ThinkingLevel}
+                onThinkingLevelChange={(level) =>
+                  setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
+                }
               />
               <SwitchRow
                 id={`${ids}-notify-finish`}
@@ -692,9 +740,7 @@ export function BotSettings({
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
               {vpn?.overview?.supported && vpn.overview.bots[bot.id] ? (
                 <div className="flex items-center justify-between gap-3 py-1">
-                  <span className="text-body-sm text-foreground">
-                    Computer VPN
-                  </span>
+                  <span className="text-body-sm text-foreground">Computer VPN</span>
                   <ComputerVpnPopover
                     botId={bot.id}
                     botName={bot.name}
@@ -702,13 +748,16 @@ export function BotSettings({
                     side="left"
                     align="end"
                     trigger={
-                      <Button variant="outline" size="sm" className="h-7 gap-2 px-2.5">
+                      <Button variant="outline" size="sm" className="gap-2 px-2.5">
                         <ComputerVpnFlagChip
                           botVpn={vpn.overview.bots[bot.id]}
                           overview={vpn.overview}
                         />
                         <span className="text-label">
-                          {resolveBotVpnDisplay(vpn.overview.bots[bot.id], vpn.overview)?.countryName}
+                          {
+                            resolveBotVpnDisplay(vpn.overview.bots[bot.id], vpn.overview)
+                              ?.countryName
+                          }
                         </span>
                       </Button>
                     }

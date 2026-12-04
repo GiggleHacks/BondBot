@@ -21,7 +21,7 @@ function systemAppearance(scheme?: ColorSchemeName | null): ResolvedAppearance {
 }
 
 export function getCachedAppearancePreference(): AppearancePreference {
-  return memoryPreference ?? "system";
+  return memoryPreference ?? "dark";
 }
 
 export async function loadAppearancePreference(): Promise<AppearancePreference> {
@@ -29,7 +29,7 @@ export async function loadAppearancePreference(): Promise<AppearancePreference> 
     const stored = await SecureStore.getItemAsync(UI_APPEARANCE_STORAGE_KEY);
     memoryPreference = normalizeAppearancePreference(stored);
   } catch {
-    memoryPreference = memoryPreference ?? "system";
+    memoryPreference = memoryPreference ?? "dark";
   }
   applyNativeColorScheme(memoryPreference);
   notify();
@@ -92,13 +92,7 @@ async function persistAppearancePreference(
 }
 
 // Native surfaces (alerts, action sheets, the keyboard, iOS platform colors) follow the
-// window's scheme, so an explicit app choice overrides it and System hands it back to the OS.
+// window's scheme; all BondBot appearances are dark-based.
 function applyNativeColorScheme(preference: AppearancePreference) {
-  Appearance.setColorScheme(
-    preference === "system" ? "unspecified" : resolveAppearance(preference),
-  );
+  Appearance.setColorScheme(resolveAppearance(preference));
 }
-
-Appearance.addChangeListener(() => {
-  if (getCachedAppearancePreference() === "system") notify();
-});

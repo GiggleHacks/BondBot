@@ -1,9 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  AccountChatPreferencesPatch,
   AccountSecurity,
   BotAvatarSet,
-  ChatPreferences,
-  ChatPreferencesPatch,
   SignInProvider,
 } from "@rakazo/contracts";
 import {
@@ -17,7 +16,6 @@ import {
 } from "@rakazo/core";
 import {
   Button,
-  buttonVariants,
   Field,
   FieldLabel,
   Input,
@@ -30,10 +28,6 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
-import {
-  currentDesktopPlatform,
-  type DesktopPlatform,
-} from "../../lib/platform/desktop-download";
 import { AccountPhoto } from "../../components/account/AccountPhoto";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
 import { SuccessPop } from "../../components/ai/primitives";
@@ -44,6 +38,7 @@ import {
 } from "../../components/computers/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
+import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
 import { authClient } from "../../lib/auth/auth";
@@ -51,14 +46,11 @@ import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { usePasskeysSupported } from "../../lib/auth/passkeys";
 import { toolActivityPreference } from "../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../lib/composer/composer-enter-to-send-pref";
-import { pixelFxPreference } from "../../lib/fx/pixel-fx-pref";
 import { getActiveUiLocale, setUiLocale } from "../../lib/locale/i18n";
 import { keepTimezone } from "../../lib/locale/kept-timezone";
 import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
-import { modelGlowPreference } from "../../lib/model-glow-pref";
-import { desktopBridge } from "../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import {
@@ -72,31 +64,9 @@ import { getUiAppearancePreference, setUiAppearance } from "../../lib/preference
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
-import { reasoningPreference } from "../../lib/reasoning-preference";
-/** Builds the rows the settings screen offers for this visitor's platform. */
-function desktopDownloadRows(platform: DesktopPlatform) {
-  const rows = [
-    {
-      platform: "mac" as const,
-      title: "BondBot for macOS",
-      description: "Signed and notarized disk image — drag it to Applications. Apple silicon.",
-      href: "/api/desktop/mac",
-      fileName: "BondBot.dmg",
-      action: "Download BondBot.dmg",
-    },
-    {
-      platform: "windows" as const,
-      title: "BondBot for Windows",
-      description: "Portable desktop app with its own icon and window — drop it anywhere and run.",
-      href: "/api/desktop/windows",
-      fileName: "BondBot.exe",
-      action: "Download BondBot.exe",
-    },
-  ];
-  // The visitor's own platform first, so the usual case needs no reading.
-  if (platform === "linux") return rows;
-  return [...rows].sort((a, b) => (a.platform === platform ? -1 : b.platform === platform ? 1 : 0));
-}
+import { BotStyleGallery } from "../shell/bots/bot-style-picker";
+import { AppIconPicker } from "./AppIconPicker";
+import { AppearancePicker } from "./appearance-pickers";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -127,8 +97,6 @@ export function GeneralSettingsPanels({
 }: SettingsGeneralProps) {
   const { t } = useLingui();
   const account = accountDisplay({ name, email }, t`You`);
-  // Built once: the visitor's platform does not change mid-session.
-  const [desktopDownloads] = useState(() => desktopDownloadRows(currentDesktopPlatform()));
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -179,10 +147,6 @@ export function GeneralSettingsPanels({
   const streamRepliesId = useId();
   const showToolActivity = toolActivityPreference.use();
   const showToolActivityId = useId();
-  const showReasoning = reasoningPreference.use();
-  const modelGlow = modelGlowPreference.use();
-  const pixelFx = pixelFxPreference.use();
-  const showReasoningId = useId();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
   const composerModelId = useId();
@@ -219,7 +183,7 @@ export function GeneralSettingsPanels({
   const { data: me, isLoading: loadingAccount } = useQuery(meRead);
   const chat = useChatPreferences(me?.chatPreferences);
   const chatSave = useSave({
-    save: async (chatPreferences: ChatPreferencesPatch, client) => {
+    save: async (chatPreferences: AccountChatPreferencesPatch, client) => {
       const saved = await client.preferences.update({ chatPreferences });
       queryClient.setQueryData(
         meRead.queryKey,
@@ -230,7 +194,7 @@ export function GeneralSettingsPanels({
   });
   const chatSaveDisabled = chatSave.pending || loadingAccount;
 
-  function changeChatPreference(key: keyof ChatPreferences, value: boolean) {
+  function changeChatPreference(key: keyof typeof deviceChatPreferences, value: boolean) {
     if (me?.chatPreferences) chatSave.run({ [key]: value });
     else deviceChatPreferences[key].set(value);
   }
@@ -366,24 +330,6 @@ export function GeneralSettingsPanels({
             />
           }
         />
-        <SettingsRow
-          label={
-            <Label htmlFor="pixel-fx-toggle" className="text-body font-normal text-foreground">
-              Pixel effects
-            </Label>
-          }
-          control={
-            <Switch
-              id="pixel-fx-toggle"
-              data-testid="pixel-fx-toggle"
-              checked={pixelFx}
-              onCheckedChange={(checked) => {
-                pixelFxPreference.set(checked);
-                document.documentElement.dataset.pixelFx = checked ? "on" : "off";
-              }}
-            />
-          }
-        />
         {onBotAvatarSetChange ? (
           <SettingsRow
             label={
@@ -393,33 +339,16 @@ export function GeneralSettingsPanels({
             }
             control={
               <div className="space-y-1">
-                <ToggleGroup
-                  aria-labelledby={botStyleLabelId}
-                  data-testid="bot-style-select"
-                  value={botAvatarSet ? [botAvatarSet] : []}
-                  onValueChange={([next]) => {
-                    if (!next || next === botAvatarSet) return;
+                <BotStyleGallery
+                  labelledBy={botStyleLabelId}
+                  value={botAvatarSet ?? "organic"}
+                  onChange={(next) => {
                     setBotStyleError(null);
-                    onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
+                    onBotAvatarSetChange(next).catch(() =>
                       setBotStyleError(t`Couldn't update bot style`),
                     );
                   }}
-                  spacing={1}
-                  className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
-                >
-                  <ToggleGroupItem
-                    value="organic"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
-                    <Trans>Original</Trans>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="rakazo"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
-                    <Trans>Rakazo</Trans>
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                />
                 {botStyleError ? (
                   <p role="alert" className="text-body-sm text-destructive">
                     {botStyleError}
@@ -429,6 +358,7 @@ export function GeneralSettingsPanels({
             }
           />
         ) : null}
+        <AppIconPicker />
         <SettingsRow
           label={
             <span id={sidebarDensityLabelId}>
@@ -444,20 +374,13 @@ export function GeneralSettingsPanels({
                 if (next) botsSidebarDensityPreference.set(next as BotsSidebarDensity);
               }}
               spacing={1}
-              className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
+              variant="segmented"
+              className="grid min-w-0 grid-cols-2"
             >
-              <ToggleGroupItem
-                value="comfortable"
-                data-testid="bots-sidebar-density-comfortable"
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem value="comfortable" data-testid="bots-sidebar-density-comfortable">
                 <Trans>Comfortable</Trans>
               </ToggleGroupItem>
-              <ToggleGroupItem
-                value="compact"
-                data-testid="bots-sidebar-density-compact"
-                className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-              >
+              <ToggleGroupItem value="compact" data-testid="bots-sidebar-density-compact">
                 <Trans>Compact</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
@@ -581,36 +504,6 @@ export function GeneralSettingsPanels({
         />
         <SettingsRow
           label={
-            <Label htmlFor={showReasoningId} className="text-body font-normal text-foreground">
-              Show reasoning
-            </Label>
-          }
-          control={
-            <Switch
-              id={showReasoningId}
-              data-testid="reasoning-toggle"
-              checked={showReasoning}
-              onCheckedChange={(checked) => reasoningPreference.set(checked)}
-            />
-          }
-        />
-        <SettingsRow
-          label={
-            <Label htmlFor="model-glow-toggle" className="text-body font-normal text-foreground">
-              Model colour around the chat
-            </Label>
-          }
-          control={
-            <Switch
-              id="model-glow-toggle"
-              data-testid="model-glow-toggle"
-              checked={modelGlow}
-              onCheckedChange={(checked) => modelGlowPreference.set(checked)}
-            />
-          }
-        />
-        <SettingsRow
-          label={
             <Label htmlFor={loadRemoteImagesId} className="text-body font-normal text-foreground">
               <Trans>Load web images automatically</Trans>
             </Label>
@@ -632,33 +525,6 @@ export function GeneralSettingsPanels({
 
       <TrustedLinkSitesSettings />
 
-      {!desktopBridge() ? (
-        <SettingsGroup title="Desktop app" data-testid="windows-desktop-download">
-          {desktopDownloads.map((item) => (
-            <div key={item.platform} className="flex items-center justify-between gap-4 px-4 py-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <img
-                  src="/brand/bondbot-robot.png"
-                  alt="BondBot"
-                  className="size-10 shrink-0 rounded-lg border border-border object-cover [image-rendering:pixelated]"
-                />
-                <div className="min-w-0">
-                  <div className="text-body font-medium text-foreground">{item.title}</div>
-                  <div className="text-body-sm text-muted-foreground">{item.description}</div>
-                </div>
-              </div>
-              <a
-                href={item.href}
-                download={item.fileName}
-                className={`${buttonVariants({ variant: "secondary", size: "sm" })} shrink-0`}
-              >
-                {item.action}
-              </a>
-            </div>
-          ))}
-        </SettingsGroup>
-      ) : null}
-
       {showPassword || canLinkSso || passkeysSupported || unlinkedProviders.length > 0 ? (
         <SettingsGroup title={<Trans>Security</Trans>}>
           {showPassword ? <ChangePasswordRow email={email} /> : null}
@@ -676,6 +542,8 @@ export function GeneralSettingsPanels({
           <PasskeySettings />
         </SettingsGroup>
       ) : null}
+
+      <ApiKeysSettings />
 
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
@@ -896,33 +764,6 @@ function SettingsPasswordInput({
         onChange={(event) => onChange(event.target.value)}
       />
     </Field>
-  );
-}
-
-function AppearancePicker({
-  value,
-  onChange,
-}: {
-  value: AppearancePreference;
-  onChange: (next: AppearancePreference) => void;
-}) {
-  const { t } = useLingui();
-  const options: { value: AppearancePreference; label: string }[] = [
-    { value: "system", label: t`System` },
-    { value: "light", label: t`Light` },
-    { value: "dark", label: t`Dark` },
-    { value: "dark-blue", label: "Dark blue" },
-    { value: "dark-purple", label: "Dark purple" },
-  ];
-  return (
-    <OptionSelect
-      className="w-56 max-w-full"
-      data-testid="ui-appearance-select"
-      aria-label={t`Appearance`}
-      options={options}
-      value={value}
-      onValueChange={onChange}
-    />
   );
 }
 

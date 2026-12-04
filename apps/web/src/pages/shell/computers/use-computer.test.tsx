@@ -849,6 +849,117 @@ it("reads a running computer's screen for the bot panel without keeping it awake
   expect(rpc.computer.boot).not.toHaveBeenCalled();
 });
 
+it("wakes from the bot panel in place, and again once the run that refused it ends", async () => {
+  const stopped = { botId: "bot-1", state: "stopped" };
+  const boot = vi
+    .fn(async () => ({ botId: "bot-1", state: "running" }))
+    .mockRejectedValueOnce(new Error("busy"));
+  const rpc = {
+    computer: { boot, screenUrl: vi.fn(async () => ({ url: null })) },
+  } as never;
+  const bot = { id: "bot-1" } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls({ runStatus }: { runStatus: "running" | undefined }) {
+    state = useComputerState({
+      rpc,
+      panel: "settings",
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: "settings",
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(async () => ({}) as never),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  await act(async () => root.render(<Controls runStatus="running" />));
+  await act(async () => state.commitComputer({ ...stopped, busyBotName: "Ada" } as never));
+  await act(async () => controls.panelProps(bot).onWake());
+  expect(boot).toHaveBeenCalledOnce();
+  expect(controls.panelProps(bot).computerOpen).toBe(false);
+
+  await act(async () => root.render(<Controls runStatus={undefined} />));
+  expect(boot).toHaveBeenCalledTimes(2);
+  expect(controls.panelProps(bot).computerOpen).toBe(false);
+});
+
+it("panelProps.onTakeControl takes control in place without opening the full window", async () => {
+  const held = {
+    botId: "bot-1",
+    state: "running",
+    controlHolder: "user",
+    controlBotId: "bot-1",
+    controlLeaseId: "lease-panel",
+  } as never;
+  const takeover = vi.fn(async () => ({ leaseId: "lease-panel", expiresAt: "" }));
+  const release = vi.fn(async () => ({ ok: true }));
+  const rpc = {
+    computer: {
+      release,
+      heartbeat: vi.fn(async () => ({ ok: true })),
+      boot: vi.fn(async () => held),
+      takeover,
+      screenUrl: vi.fn(async () => ({ url: "https://screen.example.test/control" })),
+    },
+  } as never;
+  const bot = { id: "bot-1" } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls({ panelOpen = true }: { panelOpen?: boolean }) {
+    state = useComputerState({
+      rpc,
+      panel: panelOpen ? "settings" : null,
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: panelOpen ? "settings" : null,
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(async () => {
+        state.commitComputer(held);
+        return {} as never;
+      }),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  await act(async () => root.render(<Controls panelOpen />));
+  await act(async () =>
+    state.commitComputer({ botId: "bot-1", state: "running", controlHolder: "none" } as never),
+  );
+  await act(async () => controls.panelProps(bot).onTakeControl());
+  expect(takeover).toHaveBeenCalledWith({ botId: "bot-1" });
+  expect(controls.panelProps(bot).computerOpen).toBe(false);
+  expect(controls.panelProps(bot).hasControl).toBe(true);
+
+  await act(async () => root.render(<Controls panelOpen={false} />));
+  expect(release).toHaveBeenCalledWith(
+    { botId: "bot-1", leaseId: "lease-panel" },
+    { context: { keepalive: true } },
+  );
+});
+
 /** Renders the computer controls for bot-1 with a running computer this page can take. */
 async function renderTakingControl(
   takeover: () => Promise<{ leaseId: string; expiresAt: string }> = async () => ({

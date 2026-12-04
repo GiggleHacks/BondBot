@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
+import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { ChatFindBar } from "./chat-find-bar";
 import "./chat-top-fade.css";
@@ -38,6 +39,7 @@ export function ChatColumn({
       inert={drawerOpen || covered}
       className="relative isolate flex min-w-0 flex-1 flex-col bg-background"
     >
+      <ThemeBackdrop />
       {/* Inside main so the composer and its menus stay above it. */}
       {!drawerOpen ? (
         <div

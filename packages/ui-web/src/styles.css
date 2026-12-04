@@ -492,26 +492,3 @@
     transform: translate(0, 5%) scale(1.06, 0.9);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .rakazo-bot-avatar-ring,
-  .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {
-    animation: none;
-    transition: none;
-  }
-
-  .rakazo-bot-avatar {
-    transition: none;
-  }
-
-  .rakazo-mascot-avatar[data-shape-family] .rakazo-mascot-avatar-body {
-    animation: none;
-    d: var(--rakazo-mascot-path);
-    transition: none;
-  }
-
-  .rakazo-mascot-avatar[data-eye-pattern] .rakazo-mascot-avatar-eyes {
-    animation: none;
-    transition: none;
-  }
-}

@@ -20,7 +20,12 @@ export function CloudAgentCard({
     if (href) open(href);
   };
   const content = (
-    <Card size="sm" className="w-80 max-w-full" data-testid="cloud-agent-card">
+    <Card
+      size="sm"
+      className="w-80 max-w-full"
+      data-testid="cloud-agent-card"
+      data-chat-block={block.status === "failed" ? "failed" : "helper"}
+    >
       <CardContent className="flex flex-col gap-2">
         <div className="flex items-start justify-between gap-3">
           <span className="min-w-0 font-medium wrap-anywhere" dir="auto">

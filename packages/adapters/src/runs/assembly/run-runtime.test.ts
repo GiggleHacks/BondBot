@@ -1,4 +1,4 @@
-import { phoneCallSettings, uploadSizeFromEnv } from "@rakazo/core";
+import { largeUploadSizeFromEnv, phoneCallSettings, uploadSizeFromEnv } from "@rakazo/core";
 import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 import { describe, expect, it } from "vitest";
 import { mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
@@ -37,6 +37,7 @@ function previousWorkerValues(source: NodeJS.ProcessEnv) {
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    maxLargeUploadSizeBytes: largeUploadSizeFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
     webOrigin: webOriginFromEnv(source),
@@ -73,7 +74,15 @@ describe("runRuntimeEnvFromProcess", () => {
     },
     { NODE_ENV: "test", INBOUND_EMAIL_DOMAIN: "  ", PIPEDREAM_ENVIRONMENT: "staging" },
   ])("reads the values the worker read before (%#)", (source) => {
-    expect(runRuntimeEnvFromProcess(source)).toEqual(previousWorkerValues(source));
+    const { maxAttachmentsPerMessage: _, ...env } = runRuntimeEnvFromProcess(source);
+    expect(env).toEqual(previousWorkerValues(source));
+  });
+
+  it("reads the configured attachment count for the worker", () => {
+    expect(
+      runRuntimeEnvFromProcess({ NODE_ENV: "test", MAX_ATTACHMENTS_PER_MESSAGE: "7" })
+        .maxAttachmentsPerMessage,
+    ).toBe(7);
   });
 
   it("reads the computer save limit and rejects a bad one", () => {

@@ -203,6 +203,10 @@ export class HostAwareSandbox implements SandboxProvider {
     return provider.isRunning?.(computer, context) ?? false;
   }
 
+  async stats(computer: ComputerRef, context: AdapterContext) {
+    return this.route(computer).stats?.(computer, context) ?? null;
+  }
+
   async isStopped(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
     return this.route(computer).isStopped?.(computer, context) ?? false;
   }
@@ -286,6 +290,16 @@ export class HostAwareSandbox implements SandboxProvider {
 
   writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
     return this.route(computer).writeFile(computer, file, context);
+  }
+
+  async writeFileStream(
+    computer: ComputerRef,
+    file: { path: string; content: AsyncIterable<Uint8Array> },
+    context: AdapterContext,
+  ) {
+    const sandbox = this.route(computer);
+    if (!sandbox.writeFileStream) throw new Error("This computer cannot receive files this large");
+    await sandbox.writeFileStream(computer, file, context);
   }
 
   exportWorkspace(computer: ComputerRef, context: AdapterContext, limits?: WorkspaceExportLimits) {

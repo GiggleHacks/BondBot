@@ -43,7 +43,15 @@ const rpc = {
   threads: { markRead: request("markRead"), markUnread: request("markUnread") },
 } as unknown as ReturnType<typeof createSpaceRpc>;
 
-function Harness({ active, group }: { active?: Bot; group?: Group }) {
+function Harness({
+  active,
+  group,
+  covered,
+}: {
+  active?: Bot;
+  group?: Group;
+  covered?: string | true;
+}) {
   const [bots, setBots] = useState([botA, botB]);
   const [groups, setGroups] = useState([groupG]);
   const read = useChatRead({
@@ -53,6 +61,7 @@ function Harness({ active, group }: { active?: Bot; group?: Group }) {
     activeGroup: group,
     setBots,
     setGroups,
+    covered,
   });
   latest = { read, bots, groups };
   return null;
@@ -64,7 +73,7 @@ async function flush() {
   });
 }
 
-async function open(chat: { active?: Bot; group?: Group }) {
+async function open(chat: { active?: Bot; group?: Group; covered?: string | true }) {
   act(() => root.render(<Harness {...chat} />));
   await flush();
 }
@@ -104,6 +113,22 @@ describe("useChatRead automatic reads", () => {
     await settle(0);
     expect(latest.bots.find((bot) => bot.id === "bot-a")?.unread).toBe(false);
     expect(latest.read.unreadAfterSeq).toBe(5);
+  });
+
+  it("leaves a covered bot unread until its chat is shown again", async () => {
+    await open({ active: botA, covered: "bot-a" });
+    await focus();
+    expect(sent()).toEqual([]);
+    await open({ active: botA });
+    expect(sent()).toEqual([["markRead", "bot-a"]]);
+  });
+
+  it("leaves a group behind the phone's chat list unread until the list closes", async () => {
+    await open({ group: groupG, covered: true });
+    act(() => latest.read.markGroupReadOnReply("group-g"));
+    expect(sent()).toEqual([]);
+    await open({ group: groupG });
+    expect(sent()).toEqual([["markRead", "group-g"]]);
   });
 
   it("skips a queued bot read once the window loses focus", async () => {

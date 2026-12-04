@@ -180,19 +180,17 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const transcript = page.getByTestId("transcript");
   await expect(transcript.getByText("Researcher", { exact: true }).first()).toBeVisible();
   await expect(transcript.getByText("Research Writer", { exact: true }).first()).toBeVisible();
-  const researcherSpeak = transcript
-    .locator("div")
+  const researcherMessage = transcript
+    .locator("[data-message-id]")
     .filter({ has: page.getByText("Researcher", { exact: true }) })
-    .filter({ has: page.getByRole("button", { name: "Speak this reply" }) })
-    .first()
-    .getByRole("button", { name: "Speak this reply" });
-  const [speechRequest] = await Promise.all([
-    page.waitForRequest(
-      (request) => request.url().includes("/api/voice/speak") && request.method() === "POST",
-    ),
-    researcherSpeak.click(),
-  ]);
-  expect(speechRequest.postDataJSON()).toMatchObject({ botId: researcherId });
+    .filter({ has: page.getByTestId("message-bot-bubble") })
+    .first();
+  await researcherMessage.hover();
+  await researcherMessage.getByRole("button", { name: "More" }).click();
+  // BondBot turns read-aloud off, so a group message does not offer it.
+  await expect(page.getByRole("menuitem").first()).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Read aloud" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "group-transcript");
 
   await composer.fill("@Res");

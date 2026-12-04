@@ -1,17 +1,43 @@
-export const APPEARANCE_PREFERENCES = [
-  "system",
-  "light",
-  "dark",
-  "dark-blue",
-  "dark-purple",
-] as const;
+/** In menu order. */
+export const APPEARANCE_PREFERENCES = ["dark", "corrupted", "void", "abyss", "neon"] as const;
 
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
 
 export type ResolvedAppearance = "light" | "dark";
 
-/** A tinted variant of the dark palette. `default` is the plain ink palette. */
-export type ThemePalette = "default" | "blue" | "purple";
+/** A tinted variant of the dark palette. `default` is the plain one. */
+export type ThemePalette = "default" | "corrupted" | "void" | "abyss" | "neon";
+
+/** The pixel animation a theme can draw behind the chat on web and desktop. */
+export type ThemeBackdrop = "glitch" | "stars" | "sea";
+
+export type NamedTheme = {
+  /** A proper name, the same in every language. */
+  name: string;
+  base: ResolvedAppearance;
+  palette: Exclude<ThemePalette, "default">;
+  backdrop?: ThemeBackdrop;
+};
+
+/** Every preference except Dark: a named theme on a dark base. */
+export const NAMED_THEMES = {
+  corrupted: { name: "Corrupted", base: "dark", palette: "corrupted", backdrop: "glitch" },
+  void: { name: "Void", base: "dark", palette: "void", backdrop: "stars" },
+  abyss: { name: "Abyss", base: "dark", palette: "abyss", backdrop: "sea" },
+  neon: { name: "Neon", base: "dark", palette: "neon" },
+} as const satisfies Record<Exclude<AppearancePreference, "dark">, NamedTheme>;
+
+/** The animation a palette's theme draws, if it has one. */
+export function backdropForPalette(palette: string | undefined): ThemeBackdrop | null {
+  const theme: NamedTheme | undefined = Object.values(NAMED_THEMES).find(
+    (entry) => entry.palette === palette,
+  );
+  return theme?.backdrop ?? null;
+}
+
+export function namedTheme(preference: AppearancePreference): NamedTheme | null {
+  return preference in NAMED_THEMES ? NAMED_THEMES[preference as keyof typeof NAMED_THEMES] : null;
+}
 
 export const UI_APPEARANCE_STORAGE_KEY = "rakazo.uiAppearance";
 
@@ -211,7 +237,7 @@ export const webDarkOverrides = {
   primaryHover: "#DBDBDB",
   primaryDisabled: "#F5F5F521",
   primaryForeground: "#121212",
-  secondary: "#F5F5F50A",
+  secondary: "#F5F5F514",
   secondaryForeground: "#F5F5F5",
   chatUser: "#3E3E3E",
   chatUserForeground: "#F5F5F5",
@@ -227,7 +253,7 @@ export const webDarkOverrides = {
   ring: "#1884FC",
   sidebar: "#0A0A0A",
   sidebarForeground: "#F5F5F5",
-  sidebarBorder: "#F5F5F50F",
+  sidebarBorder: "#4D9BFF52",
   sidebarAccent: "#F5F5F514",
   sidebarAccentForeground: "#F5F5F5",
   link: "#4D9BFF",
@@ -282,75 +308,139 @@ export const webLightOverrides = {
 
 export const webDarkTokens: WebColorTokens = { ...darkTokens, ...webDarkOverrides };
 
-/** Surfaces, ink and accent for the tinted dark palettes. Status colors stay shared. */
-export const darkPaletteOverrides = {
-  blue: {
-    background: "#0B1220",
-    dialog: "#121B2C",
-    foreground: "#E8EEF9",
-    card: "#18233A",
-    cardForeground: "#E8EEF9",
-    popover: "#18233A",
-    popoverForeground: "#E8EEF9",
-    primary: "#3B82F6",
-    primaryHover: "#5B97F8",
-    primaryDisabled: "#3B82F640",
-    primaryForeground: "#FFFFFF",
-    secondary: "#E8EEF90D",
-    secondaryForeground: "#E8EEF9",
-    chatUser: "#1F3A66",
+type ThemeRecipe = {
+  background: string;
+  sidebar: string;
+  /** Raised modals and, on light bases, menus. */
+  dialog: string;
+  card: string;
+  /** Text; its translucent steps are secondary and faint text. */
+  ink: string;
+  /** The hue of borders, hover and selection, always drawn translucent. */
+  tint: string;
+  chatUser: string;
+  primary: string;
+  primaryHover: string;
+  primaryForeground: string;
+  link: string;
+};
+
+const TINT_ALPHA = {
+  secondary: "0D",
+  muted: "A8",
+  faint: "8A",
+  accent: "1F",
+  border: "1F",
+  input: "3D",
+  sidebarAccent: "1A",
+  scrollbar: "38",
+  scrollbarHover: "80",
+} as const;
+
+/** A whole palette from a few colours, so every theme keeps the same rhythm of steps. */
+function tintedPalette(theme: ThemeRecipe): Partial<WebColorTokens> {
+  const { ink, tint } = theme;
+  return {
+    background: theme.background,
+    dialog: theme.dialog,
+    foreground: ink,
+    card: theme.card,
+    cardForeground: ink,
+    popover: theme.card,
+    popoverForeground: ink,
+    primary: theme.primary,
+    primaryHover: theme.primaryHover,
+    primaryDisabled: `${theme.primary}40`,
+    primaryForeground: theme.primaryForeground,
+    secondary: `${ink}${TINT_ALPHA.secondary}`,
+    secondaryForeground: ink,
+    chatUser: theme.chatUser,
     chatUserForeground: "#FFFFFF",
-    muted: "#18233A",
-    mutedForeground: "#E8EEF9A8",
-    faintForeground: "#E8EEF98A",
-    accent: "#8DB4FF1F",
-    accentForeground: "#E8EEF9",
-    border: "#8DB4FF1F",
-    input: "#8DB4FF3D",
-    ring: "#3B82F6",
-    sidebar: "#0E1626",
-    sidebarForeground: "#E8EEF9",
-    sidebarBorder: "#8DB4FF14",
-    sidebarAccent: "#8DB4FF1A",
-    sidebarAccentForeground: "#E8EEF9",
-    link: "#6EA8FF",
-    scrollbar: "#8DB4FF38",
-    scrollbarHover: "#8DB4FF80",
-  },
-  purple: {
-    background: "#16141C",
-    dialog: "#1F1C27",
-    foreground: "#EEEAF7",
-    card: "#24212E",
-    cardForeground: "#EEEAF7",
-    popover: "#24212E",
-    popoverForeground: "#EEEAF7",
-    primary: "#6D4AFF",
-    primaryHover: "#8064FF",
-    primaryDisabled: "#6D4AFF40",
-    primaryForeground: "#FFFFFF",
-    secondary: "#EEEAF70D",
-    secondaryForeground: "#EEEAF7",
-    chatUser: "#3B2F6B",
-    chatUserForeground: "#FFFFFF",
-    muted: "#24212E",
-    mutedForeground: "#EEEAF7A8",
-    faintForeground: "#EEEAF78A",
-    accent: "#B9A7FF1F",
-    accentForeground: "#EEEAF7",
-    border: "#B9A7FF1F",
-    input: "#B9A7FF3D",
-    ring: "#8A6EFF",
-    sidebar: "#1B1823",
-    sidebarForeground: "#EEEAF7",
-    sidebarBorder: "#B9A7FF14",
-    sidebarAccent: "#B9A7FF1A",
-    sidebarAccentForeground: "#EEEAF7",
-    link: "#A994FF",
-    scrollbar: "#B9A7FF38",
-    scrollbarHover: "#B9A7FF80",
-  },
+    muted: theme.card,
+    mutedForeground: `${ink}${TINT_ALPHA.muted}`,
+    faintForeground: `${ink}${TINT_ALPHA.faint}`,
+    accent: `${tint}${TINT_ALPHA.accent}`,
+    accentForeground: ink,
+    border: `${tint}${TINT_ALPHA.border}`,
+    input: `${tint}${TINT_ALPHA.input}`,
+    ring: theme.primary,
+    sidebar: theme.sidebar,
+    sidebarForeground: ink,
+    sidebarBorder: `${theme.primary}4D`,
+    sidebarAccent: `${tint}${TINT_ALPHA.sidebarAccent}`,
+    sidebarAccentForeground: ink,
+    link: theme.link,
+    statusWorking: theme.link,
+    scrollbar: `${tint}${TINT_ALPHA.scrollbar}`,
+    scrollbarHover: `${tint}${TINT_ALPHA.scrollbarHover}`,
+  };
+}
+
+/** Surfaces, ink and accent of each named theme. Status colours stay dark's. */
+export const themePaletteOverrides = {
+  // Signal-loss black with a cyan accent.
+  corrupted: tintedPalette({
+    background: "#050505",
+    sidebar: "#0A0A0A",
+    dialog: "#141414",
+    card: "#171717",
+    ink: "#F2F2F2",
+    tint: "#E8FBFF",
+    chatUser: "#2A2A2A",
+    primary: "#00F0FF",
+    primaryHover: "#5CF6FF",
+    primaryForeground: "#001417",
+    link: "#00E0EE",
+  }),
+  // Deep space with a pale violet accent.
+  void: tintedPalette({
+    background: "#030208",
+    sidebar: "#050310",
+    dialog: "#0E0C1C",
+    card: "#110F22",
+    ink: "#EFEEFF",
+    tint: "#B8B2FF",
+    chatUser: "#2A2650",
+    primary: "#B8B2FF",
+    primaryHover: "#CBC6FF",
+    primaryForeground: "#0B0920",
+    link: "#B8B2FF",
+  }),
+  // Dark water lit by teal.
+  abyss: tintedPalette({
+    background: "#020B14",
+    sidebar: "#03101C",
+    dialog: "#071A2A",
+    card: "#082033",
+    ink: "#D9F3FF",
+    tint: "#78DCFF",
+    chatUser: "#0D3A57",
+    primary: "#3FE0D0",
+    primaryHover: "#6FE9DC",
+    primaryForeground: "#02221F",
+    link: "#5FE6D8",
+  }),
+  // Night-city magenta and cyan on deep violet.
+  neon: tintedPalette({
+    background: "#0E0A1A",
+    sidebar: "#0B0815",
+    dialog: "#181130",
+    card: "#1C1438",
+    ink: "#F3EEFF",
+    tint: "#C08BFF",
+    chatUser: "#5B1A6E",
+    primary: "#FF3EA5",
+    primaryHover: "#FF66B8",
+    primaryForeground: "#1A0414",
+    link: "#3EE6FF",
+  }),
 } as const satisfies Record<Exclude<ThemePalette, "default">, Partial<WebColorTokens>>;
+
+/** The light or dark base a palette is drawn over. */
+const paletteBase = Object.fromEntries(
+  Object.values(NAMED_THEMES).map((theme) => [theme.palette, theme.base]),
+) as Record<Exclude<ThemePalette, "default">, ResolvedAppearance>;
+
 export const webLightTokens: WebColorTokens = { ...lightTokens, ...webLightOverrides };
 
 /** Dark palette. Prefer `tokensForAppearance` when theme-aware. */
@@ -498,6 +588,26 @@ export const botColors = [
   "#D9508A",
 ] as const;
 
+/**
+ * The gradient behind an installed page app's icon, top to bottom, by the color the bot chose.
+ * Keys match `PAGE_ICON_COLORS` in the contracts.
+ */
+export const pageAppIconGradients = {
+  blue: ["#60A5FA", "#2563EB"],
+  indigo: ["#818CF8", "#4F46E5"],
+  purple: ["#C084FC", "#7C3AED"],
+  pink: ["#F472B6", "#DB2777"],
+  red: ["#F87171", "#DC2626"],
+  orange: ["#FB923C", "#EA580C"],
+  yellow: ["#FCD34D", "#D97706"],
+  green: ["#34D399", "#059669"],
+  teal: ["#2DD4BF", "#0D9488"],
+  gray: ["#9CA3AF", "#4B5563"],
+} as const satisfies Record<string, readonly [string, string]>;
+
+/** The page glyph on every app icon plate. */
+export const pageAppIconGlyph = "#FFFFFF";
+
 export function isAppearancePreference(
   value: string | null | undefined,
 ): value is AppearancePreference {
@@ -507,7 +617,7 @@ export function isAppearancePreference(
 export function normalizeAppearancePreference(
   raw: string | null | undefined,
 ): AppearancePreference {
-  return isAppearancePreference(raw) ? raw : "system";
+  return isAppearancePreference(raw) ? raw : "dark";
 }
 
 export type ResolveAppearancePreferenceOptions = {
@@ -547,31 +657,29 @@ export function persistAppearancePreference(
 
 export function resolveAppearance(
   preference: AppearancePreference,
-  system: ResolvedAppearance = "dark",
+  _system: ResolvedAppearance = "dark",
 ): ResolvedAppearance {
-  if (preference === "system") return system;
-  return preference === "light" ? "light" : "dark";
+  if (preference === "dark") return "dark";
+  return NAMED_THEMES[preference].base;
 }
 
-/** The tint a preference picks; only the tinted dark preferences have one. */
+/** The tint a preference picks; only the named themes have one. */
 export function paletteForPreference(preference: AppearancePreference): ThemePalette {
-  if (preference === "dark-blue") return "blue";
-  if (preference === "dark-purple") return "purple";
-  return "default";
+  return namedTheme(preference)?.palette ?? "default";
 }
 
 export function tokensForAppearance(
   appearance: ResolvedAppearance,
   palette: ThemePalette = "default",
 ): ColorTokens {
-  if (appearance === "light") return lightTokens;
-  if (palette === "default") return darkTokens;
+  const base = appearance === "light" ? lightTokens : darkTokens;
+  if (palette === "default" || paletteBase[palette] !== appearance) return base;
   const {
     primaryHover: _hover,
     primaryDisabled: _disabled,
     ...overrides
-  } = darkPaletteOverrides[palette];
-  return { ...darkTokens, ...overrides };
+  }: Partial<WebColorTokens> = themePaletteOverrides[palette];
+  return { ...base, ...overrides };
 }
 
 /** The web and Electron palette; `tokensForAppearance` is the mobile one. */
@@ -579,9 +687,9 @@ export function webTokensForAppearance(
   appearance: ResolvedAppearance,
   palette: ThemePalette = "default",
 ): WebColorTokens {
-  if (appearance === "light") return webLightTokens;
-  if (palette === "default") return webDarkTokens;
-  return { ...webDarkTokens, ...darkPaletteOverrides[palette] };
+  const base = appearance === "light" ? webLightTokens : webDarkTokens;
+  if (palette === "default" || paletteBase[palette] !== appearance) return base;
+  return { ...base, ...themePaletteOverrides[palette] };
 }
 
 function readStoredAppearance(storage: Pick<Storage, "getItem"> | null | undefined): string | null {
@@ -617,11 +725,11 @@ export function renderTokensCss(): string {
     "/* Generated by `pnpm --filter @rakazo/ui-tokens generate`. Edit src/index.ts instead. */",
     renderBlock(':root,\n[data-theme="dark"]', "dark", webDarkTokens),
     renderBlock('[data-theme="light"]', "light", webLightTokens),
-    ...(["blue", "purple"] as const).map((palette) =>
+    ...Object.values(NAMED_THEMES).map(({ base, palette }) =>
       renderBlock(
-        `[data-theme="dark"][data-palette="${palette}"]`,
-        "dark",
-        darkPaletteOverrides[palette],
+        `[data-theme="${base}"][data-palette="${palette}"]`,
+        base,
+        themePaletteOverrides[palette],
         false,
       ),
     ),

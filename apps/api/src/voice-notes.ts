@@ -1,4 +1,4 @@
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ArtifactStore,
@@ -22,7 +22,7 @@ import {
   runAsTenant,
   withLease,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import * as z from "zod";
 import { loadVoiceCredential, voiceContext, voiceProviderFor } from "./calls/voice.js";
@@ -30,8 +30,17 @@ import { deleteArtifactFamily, storeOwnedArtifact } from "./content/artifacts.js
 import { readBoundedBody, readBoundedBytes } from "./http/http-body.js";
 import type { ThreadTarget } from "./threads/thread-target.js";
 import { resolveThreadTarget, sendThreadMessage } from "./threads/thread-target.js";
+import { createSttModelEnsurer, transcribeWithEnsurer } from "./voice/ensure-stt-model.js";
 import {
-  AudioConversionError,
+  NoTranscriberError,
+  NoteRejectedError,
+  publicVoiceNoteError,
+  VoiceNoteRequestError,
+  VoiceNoteUserError,
+} from "./voice/voice-note-errors.js";
+import { readCompanionIds, removeNoteWorkingCopies } from "./voice/voice-note-files.js";
+import { sweepOrphanDirs } from "./voice/voice-note-orphans.js";
+import {
   cutPiece,
   decodeForSpeech,
   liveHasNoPieceYet,
@@ -46,7 +55,6 @@ import {
   MAX_CONCURRENT_JOBS,
   MAX_OPEN_NOTES,
   partProblem,
-  selectOrphanDirs,
 } from "./voice-note-guards.js";
 
 /** An hour, plus slack for the recorder's last slice. */
@@ -172,17 +180,6 @@ const CompanionBody = z.object({
   companionArtifactIds: z.array(z.string().min(1).max(80)).max(8).optional(),
 });
 
-async function readCompanionIds(dir: string): Promise<string[]> {
-  try {
-    const parsed = JSON.parse(await readFile(path.join(dir, "companions.json"), "utf8")) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === "string").slice(0, 8)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 async function saveCompanionIds(
   deps: VoiceNoteDeps,
   actor: { userId: string; spaceId: string },
@@ -234,6 +231,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
   // Aborts running conversions when the server stops.
   let shutdown = new AbortController();
   let lastOrphanSweep = 0;
+  const sttEnsurer = deps.env.sttFallback ? createSttModelEnsurer(deps.env.sttFallback) : null;
 
   const changed = (spaceId: string) => deps.events.publishSpaceChange?.(spaceId, "voiceNotes");
 
@@ -261,7 +259,12 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
       ...(preferred ? [preferred.cred.provider] : []),
       ...rows.map((r) => r.provider).filter((p) => p !== preferred?.cred.provider),
     ];
-    const ready = [];
+    const ready: Array<{
+      provider: string;
+      apiKey: string;
+      adapter: Awaited<ReturnType<typeof voiceProviderFor>>;
+      isFallback?: boolean;
+    }> = [];
     for (const provider of new Set(providers)) {
       const loaded = await loadVoiceCredential(deps, actor, provider);
       if (!loaded) continue;
@@ -280,6 +283,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         adapter: createVoiceProvider(OPENAI_COMPATIBLE_VOICE_PROVIDER_ID, {
           allowPrivateEndpoint: true,
         }),
+        isFallback: true,
       });
     }
     return ready;
@@ -292,24 +296,30 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     signal: AbortSignal,
   ): Promise<string> {
     const audio = new Uint8Array(await readFile(file));
-    // A slow self-hosted server is still progressing; allow several times real time.
     const seconds = Math.max(30, Math.ceil(audio.byteLength / 3_000));
     let lastError: unknown = new Error(
       "Voice transcription is unavailable. Check the local speech server.",
     );
     for (const engine of engines) {
       try {
-        const { text } = await engine.adapter.transcribe!(
-          {
-            audio,
-            mimeType: "audio/ogg",
-            apiKey: engine.apiKey,
-            signal,
-            timeoutMs: seconds * 4_000 + 60_000,
+        return await transcribeWithEnsurer(
+          sttEnsurer,
+          Boolean(engine.isFallback),
+          async () => {
+            const { text } = await engine.adapter.transcribe!(
+              {
+                audio,
+                mimeType: "audio/ogg",
+                apiKey: engine.apiKey,
+                signal,
+                timeoutMs: seconds * 4_000 + 60_000,
+              },
+              voiceContext(actor, signal),
+            );
+            return text.trim();
           },
-          voiceContext(actor, signal),
+          signal,
         );
-        return text.trim();
       } catch (error) {
         if (signal.aborted) throw error;
         lastError = error;
@@ -485,9 +495,12 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
       advanceAgain.delete(id);
     }
     // Sent while this pass held the note: finish it now rather than at the next sweep.
-    const after = await runAsSystem("voice note: check after live transcription", () =>
-      deps.prisma.voiceNote.findUnique({ where: { id }, select: { status: true } }),
-    ).catch(() => null);
+    const after = await bestEffort(
+      "check a voice note after live transcription",
+      runAsSystem("voice note: check after live transcription", () =>
+        deps.prisma.voiceNote.findUnique({ where: { id }, select: { status: true } }),
+      ),
+    );
     if (after?.status === "queued") void processNote(id);
   }
 
@@ -572,7 +585,14 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         deps.prisma,
         `voice-note:${id}`,
         { ttlMs: LEASE_TTL_MS, signal: shutdown.signal },
-        (lease) => limited(() => work(id, lease.signal), lease.signal),
+        (lease) =>
+          limited(async () => {
+            try {
+              await work(id, lease.signal);
+            } finally {
+              await removeNoteWorkingCopies(noteDir(deps, id));
+            }
+          }, lease.signal),
       );
     } catch (error) {
       if (error instanceof LeaseHeldError || error instanceof LeaseLostError) return;
@@ -587,15 +607,18 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         error instanceof NoTranscriberError ||
         error instanceof NoteRejectedError;
       // The member sees a plain sentence; paths and ffmpeg output stay in the log above.
-      const shown = publicError(error);
-      const row = await runAsSystem("voice note: record a failure", () =>
-        deps.prisma.voiceNote.update({
-          where: { id },
-          // Not given up: the sweep tries again once it is stale.
-          data: giveUp ? { status: "failed", error: shown } : { error: shown },
-          select: { spaceId: true },
-        }),
-      ).catch(() => null);
+      const shown = publicVoiceNoteError(error);
+      const row = await bestEffort(
+        "record a voice note failure",
+        runAsSystem("voice note: record a failure", () =>
+          deps.prisma.voiceNote.update({
+            where: { id },
+            // Not given up: the sweep tries again once it is stale.
+            data: giveUp ? { status: "failed", error: shown } : { error: shown },
+            select: { spaceId: true },
+          }),
+        ),
+      );
       if (row) await changed(row.spaceId);
       if (giveUp) tries.delete(id);
     } finally {
@@ -653,7 +676,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     }
     if (Date.now() - lastOrphanSweep >= ORPHAN_SWEEP_MS) {
       lastOrphanSweep = Date.now();
-      await sweepOrphanDirs();
+      await sweepOrphanDirs(deps.prisma, deps.env.dataDir, ORPHAN_GRACE_MS);
     }
   }
 
@@ -676,30 +699,6 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     }
   }
 
-  /** Folders left by notes that no longer exist (or were sent), such as after a crash. */
-  async function sweepOrphanDirs() {
-    const root = path.join(deps.env.dataDir, "voice-notes");
-    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-    const dirs: Array<{ name: string; mtimeMs: number }> = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const info = await stat(path.join(root, entry.name)).catch(() => null);
-      if (info) dirs.push({ name: entry.name, mtimeMs: info.mtimeMs });
-    }
-    for (let at = 0; at < dirs.length; at += 500) {
-      const batch = dirs.slice(at, at + 500);
-      const rows = await runAsSystem("voice note: find folders without a note", () =>
-        deps.prisma.voiceNote.findMany({
-          where: { id: { in: batch.map((dir) => dir.name) } },
-          select: { id: true, status: true },
-        }),
-      );
-      for (const name of selectOrphanDirs(batch, rows, Date.now(), ORPHAN_GRACE_MS)) {
-        await rm(path.join(root, name), { recursive: true, force: true });
-      }
-    }
-  }
-
   let timer: ReturnType<typeof setInterval> | null = null;
 
   return {
@@ -708,6 +707,7 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
     start() {
       if (timer) return;
       if (shutdown.signal.aborted) shutdown = new AbortController();
+      sttEnsurer?.startBackground(shutdown.signal);
       timer = setInterval(() => {
         sweep().catch((error: unknown) => log.warn("voice note sweep failed", { error }));
       }, SWEEP_MS);
@@ -721,35 +721,6 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
       shutdown.abort();
     },
   };
-}
-
-/** An error whose message is fit to show the member who recorded the note. */
-class VoiceNoteUserError extends Error {}
-
-/** Nothing can transcribe: retrying will not help until a connection is added. */
-class NoTranscriberError extends VoiceNoteUserError {
-  constructor() {
-    super("Voice transcription is unavailable. Check the local speech server, then retry.");
-  }
-}
-
-/** The upload does not match what was declared; processing it again will not change that. */
-class NoteRejectedError extends VoiceNoteUserError {}
-
-/** What the member sees of a failure; the cause (paths, ffmpeg output) is only logged. */
-function publicError(error: unknown): string {
-  if (error instanceof VoiceNoteUserError) return error.message;
-  if (error instanceof AudioConversionError) return "That recording could not be converted.";
-  return "Voice note processing failed. Try again later.";
-}
-
-class VoiceNoteRequestError extends Error {
-  constructor(
-    readonly status: 400 | 404 | 409 | 413 | 429,
-    message: string,
-  ) {
-    super(message);
-  }
 }
 
 export function mountVoiceNoteRoutes(
@@ -1005,8 +976,9 @@ export function mountVoiceNoteRoutes(
       await rm(noteDir(deps, row.id), { recursive: true, force: true });
       // The audio stored for the chat goes too, unless the note reached sending.
       if (row.artifactId && row.transcript === null) {
-        await deleteArtifactFamily(deps, actor, { familyId: row.artifactId }).catch(
-          () => undefined,
+        await bestEffort(
+          "delete unsent voice note audio",
+          deleteArtifactFamily(deps, actor, { familyId: row.artifactId }),
         );
       }
       await changed(actor.spaceId);

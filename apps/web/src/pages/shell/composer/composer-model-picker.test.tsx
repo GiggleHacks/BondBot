@@ -291,7 +291,7 @@ describe("ComposerModelPicker", () => {
 
   it("saves a thinking level from beside the model list", async () => {
     const onSaved = vi.fn();
-    const updated = { ...bot, thinkingLevel: "high" };
+    const updated = { ...bot, thinkingLevel: "low" };
     vi.mocked(rpc.bots.update).mockResolvedValue(updated as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() =>
@@ -307,22 +307,21 @@ describe("ComposerModelPicker", () => {
       return button;
     });
     act(() => trigger.click());
-    const high = await vi.waitFor(() => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (row) => row.textContent === "High",
+    const level = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) => row.textContent === name,
       );
+    const low = await vi.waitFor(() => {
+      const option = level("Low");
       if (!option) throw new Error("thinking levels not shown");
       return option;
     });
-    expect(
-      [...document.querySelectorAll('[role="option"]')].some(
-        (row) => row.textContent === "Default (High)",
-      ),
-    ).toBe(true);
-    act(() => high.click());
+    // The level in use is checked: the model's default, while none is saved.
+    expect(level("High")?.dataset.checked).toBe("true");
+    act(() => low.click());
 
-    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "high"));
-    expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "high" });
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "low"));
+    expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "low" });
   });
 
   it("still shows with nothing connected, and offers to connect a model", async () => {
@@ -351,5 +350,38 @@ describe("ComposerModelPicker", () => {
     });
     act(() => connect.click());
     expect(onConnect).toHaveBeenCalledOnce();
+  });
+
+  it("shortens long raw model ids in the compact composer button", async () => {
+    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+      { provider: "openai-compatible", label: "Custom" },
+    ] as never);
+    vi.mocked(rpc.models.list).mockResolvedValueOnce([
+      {
+        provider: "openai-compatible",
+        id: "deepseek-v4-1-flash-1017-uncensored",
+        label: "deepseek-v4-1-flash-1017-uncensored",
+        thinkingLevels: ["high"],
+      },
+    ] as never);
+    vi.mocked(rpc.me).mockResolvedValueOnce({
+      defaultProvider: "openai-compatible",
+      defaultModel: "deepseek-v4-1-flash-1017-uncensored",
+    } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker bot={bot} onSaved={vi.fn()} onConnect={vi.fn()} />
+        </QueryClientProvider>,
+      ),
+    );
+    const trigger = await vi.waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
+      if (!button) throw new Error("not rendered yet");
+      return button;
+    });
+    expect(trigger.textContent).toContain("DeepSeek 4.1 Unc.");
+    expect(trigger.textContent).not.toContain("1017");
   });
 });

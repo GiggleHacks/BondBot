@@ -38,7 +38,12 @@ import {
   threadRunStatus,
   withLatestBotRuns,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import {
+  readStateFor,
+  snoozedUntilFor,
+  unreadCountsFor,
+  unreadFor,
+} from "../threads/thread-reads.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
 
@@ -166,10 +171,27 @@ function botHistory(bot: { instructionHistory?: unknown }) {
   };
 }
 
+type SleepableComputer = { state: string; kind: string; maintenanceId: string | null };
+
 export function createRepos(
   prisma: PrismaClient,
-  capabilities: { phoneCallsEnabled?: boolean; phoneCallRingSeconds?: number } = {},
+  capabilities: {
+    phoneCallsEnabled?: boolean;
+    phoneCallRingSeconds?: number;
+    /** Whether a computer of this kind switches off when idle; without it none reads as asleep. */
+    computerCanSleep?: (kind: string) => boolean;
+  } = {},
 ) {
+  function asleepField(computer: SleepableComputer | null | undefined) {
+    if (!capabilities.computerCanSleep || !computer) return {};
+    return {
+      computerAsleep:
+        (computer.state === "stopped" || computer.state === "suspended") &&
+        !computer.maintenanceId &&
+        capabilities.computerCanSleep(computer.kind),
+    };
+  }
+
   async function listBotSectionsForSpaces(
     spaceIds: string[],
   ): Promise<Array<BotSection & { spaceId: string }>> {
@@ -210,10 +232,16 @@ export function createRepos(
         modelId: true,
         thread: { select: { id: true, reads: readStateFor(userId) } },
         runs: activeRunSelection,
+        computer: { select: { state: true, kind: true, maintenanceId: true } },
       },
       orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
     });
     const bots = await withNewestThreadMessages(prisma, await withLatestBotRuns(prisma, rows), 1);
+    const unreadCounts = await unreadCountsFor(
+      prisma,
+      userId,
+      bots.map((bot) => bot.thread),
+    );
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
@@ -228,6 +256,7 @@ export function createRepos(
         pinned: bot.pinned,
         sectionId: bot.sectionId,
         unread: unreadFor(bot.thread),
+        unreadCount: unreadCounts.get(bot.thread.id) ?? 0,
         snoozedUntil: snoozedUntilFor(bot.thread),
         parentBotId: bot.parentBotId,
         preview: previewFromBlocks(bot.thread.messages[0]?.blocks),
@@ -237,6 +266,7 @@ export function createRepos(
         // The model it is running right now; the bot's own setting while idle.
         modelProvider: activeRun?.modelProvider ?? bot.modelProvider ?? null,
         modelId: activeRun?.modelId ?? bot.modelId ?? null,
+        ...asleepField(bot.computer),
         updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
       };
     });
@@ -258,7 +288,7 @@ export function createRepos(
         include: {
           thread: { include: { reads: readStateFor(actor.userId) } },
           runs: activeRunSelection,
-          computer: { select: { scope: true } },
+          computer: { select: { scope: true, state: true, kind: true, maintenanceId: true } },
         },
         orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
       }),
@@ -287,6 +317,11 @@ export function createRepos(
         : [];
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
     const { previews, newestAt } = await botThreadPreviews(prisma, threadIds);
+    const unreadCounts = await unreadCountsFor(
+      prisma,
+      actor.userId,
+      bots.map((bot) => bot.thread),
+    );
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
       const activeRun = primaryActiveRun(bot.runs);
@@ -300,7 +335,9 @@ export function createRepos(
       );
       return {
         ...mapped,
+        unreadCount: unreadCounts.get(mapped.threadId) ?? 0,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
+        ...asleepField(bot.computer),
         ...(options.botId !== undefined && botHistory(bot)),
       };
     });
@@ -671,7 +708,7 @@ export function createRepos(
           }
         }
       }
-      return { ...mapBot(bot), ...botHistory(bot) };
+      return { ...mapBot(bot), ...asleepField(bot.computer), ...botHistory(bot) };
     },
 
     async reorderBots(actor: Actor, botIds: string[]): Promise<void> {
@@ -724,7 +761,7 @@ export function createRepos(
           });
         }),
       );
-      return { ...mapBot(updated), ...botHistory(updated) };
+      return { ...mapBot(updated), ...asleepField(updated.computer), ...botHistory(updated) };
     },
   };
 }

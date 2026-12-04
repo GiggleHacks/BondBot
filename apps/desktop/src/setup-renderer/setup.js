@@ -56,6 +56,7 @@
   const quitButton = document.getElementById("quit");
 
   const STACK_POLL_MS = 1000;
+  const RECONNECT_MS = 5000;
   /** How often setup looks for Docker again while it waits for the person to install or open it. */
   const DOCKER_RECHECK_MS = 3000;
   // Linux has Docker Engine and no single installer; macOS and Windows get Docker Desktop.
@@ -83,8 +84,8 @@
     "waiting-healthy": 0.92,
     ready: 1,
   };
-  /** Docker reports bytes pulled but never a total, so the bar approaches the next phase without reaching it. */
   const PULL_SPAN = 0.6;
+  /** Docker reports bytes pulled but never a total, so its pulls approach the next phase without reaching it. */
   const PULL_SCALE_BYTES = 1.2e9;
 
   let defaultLocalUrl = "";
@@ -105,6 +106,7 @@
   let dockerRecheckTimer = null;
   /** True from a background look for Docker until it reports something other than its own check. */
   let dockerRechecking = false;
+  let reconnecting = false;
 
   function selectedMode() {
     const checked = form.querySelector('input[name="mode"]:checked');
@@ -145,8 +147,17 @@
     return phase === "docker-missing" || phase === "docker-not-running";
   }
 
-  function downloadedBytes(stack) {
-    return Object.values(stack.layerBytes ?? {}).reduce((total, bytes) => total + bytes, 0);
+  /** Downloads with a known size are measured against it; the rest count only while none has one. */
+  function downloadProgress(stack) {
+    const totals = stack.layerTotals ?? {};
+    let done = 0;
+    let unsized = 0;
+    for (const [name, bytes] of Object.entries(stack.layerBytes ?? {})) {
+      if (name in totals) done += bytes;
+      else unsized += bytes;
+    }
+    const total = Object.values(totals).reduce((sum, size) => sum + size, 0);
+    return { done, total, unsized };
   }
 
   const wholeSize = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 });
@@ -165,7 +176,9 @@
   function progressFor(stack) {
     const base = PHASE_PROGRESS[stack.phase] ?? 0;
     if (stack.phase !== "pulling") return base;
-    return base + PULL_SPAN * (1 - Math.exp(-downloadedBytes(stack) / PULL_SCALE_BYTES));
+    const { done, total, unsized } = downloadProgress(stack);
+    if (total > 0) return base + PULL_SPAN * Math.min(1, done / total);
+    return base + PULL_SPAN * (1 - Math.exp(-unsized / PULL_SCALE_BYTES));
   }
 
   function renderProgress(stack) {
@@ -176,19 +189,26 @@
       stackProgressFill.style.width = "0%";
       return;
     }
-    // A retry restarts at its phase; otherwise the bar only ever moves forward.
-    lastProgress =
-      stack.phase === "checking-docker"
-        ? progressFor(stack)
-        : Math.max(lastProgress, progressFor(stack));
+    // A retry restarts at its phase, and a download whose size arrives late grows the total, so
+    // measured bytes are shown as they are; otherwise the bar only ever moves forward.
+    const exact =
+      stack.phase === "checking-docker" ||
+      (stack.phase === "pulling" && downloadProgress(stack).total > 0);
+    lastProgress = exact ? progressFor(stack) : Math.max(lastProgress, progressFor(stack));
     const percent = (lastProgress * 100).toFixed(1);
     stackProgressFill.style.width = `${percent}%`;
     stackProgress.setAttribute("aria-valuenow", percent);
   }
 
+  function downloadDetail(stack) {
+    const { done, total, unsized } = downloadProgress(stack);
+    if (total > 0)
+      return t("{done} of {total}", { done: formatBytes(done), total: formatBytes(total) });
+    return unsized > 0 ? t("{size} downloaded", { size: formatBytes(unsized) }) : "";
+  }
+
   function renderDetails(stack) {
-    const bytes = stack.phase === "pulling" ? downloadedBytes(stack) : 0;
-    stackDetail.textContent = bytes > 0 ? t("{size} downloaded", { size: formatBytes(bytes) }) : "";
+    stackDetail.textContent = stack.phase === "pulling" ? downloadDetail(stack) : "";
 
     // A new attempt clears the output, so drop an expansion the person did not ask for.
     if (stack.phase === "checking-docker" && detailsOpenedByFailure) {
@@ -454,8 +474,32 @@
   serverHeaders.addEventListener("input", retireCheck);
 
   checkButton.addEventListener("click", () => {
+    reconnecting = false;
     void check();
   });
+
+  // Anything the person does with the form takes over from the automatic retry.
+  for (const type of ["input", "change", "submit"]) {
+    form.addEventListener(type, () => {
+      reconnecting = false;
+    });
+  }
+
+  /** Local addition (BondBot): keeps trying the server that could not be reached, then opens it. */
+  function reconnect(server) {
+    setTimeout(async () => {
+      if (!reconnecting) return;
+      let reachable = false;
+      try {
+        reachable = (await bridge.test(server.serverUrl, server.headers)).ok;
+      } catch {
+        // The next try asks again.
+      }
+      if (!reconnecting) return;
+      if (reachable) await save("existing", server.serverUrl, server.headers);
+      if (reconnecting) reconnect(server);
+    }, RECONNECT_MS);
+  }
 
   stackDetails.addEventListener("click", () => {
     detailsOpen = !detailsOpen;
@@ -521,7 +565,8 @@
         const mode = savedCloud ? "cloud" : state.saved.mode;
         const modeInput = document.querySelector(`input[name="mode"][value="${mode}"]`);
         if (modeInput !== null) modeInput.checked = true;
-        if (mode === "existing") serverUrl.value = state.saved.serverUrl;
+        // Kept for the saved default too, so choosing Existing instance never shows an empty field.
+        if (state.saved.mode === "existing") serverUrl.value = state.saved.serverUrl;
         if (mode === "existing" && state.saved.headers) {
           serverHeaders.value = Object.entries(state.saved.headers)
             .map(([name, value]) => `${name}: ${value}`)
@@ -529,6 +574,9 @@
           serverHeadersSection.open = true;
         }
       }
+      // An error here means a server did not open: the saved one, or the default if none was saved.
+      const lost = state.error ? (state.saved ?? { mode: "existing", serverUrl: cloudUrl }) : null;
+      if (lost !== null && state.saved === null) serverUrl.value = lost.serverUrl;
       // A relaunch with the stack down starts it before this window opens; show that
       // attempt instead of the saved mode, and follow it while it is still running.
       const stack = await bridge.stack.state();
@@ -537,6 +585,10 @@
       syncPanels();
       setBusy(false);
       if (state.error) setStatus(state.error, "error");
+      if (!attached && lost?.mode === "existing") {
+        reconnecting = true;
+        reconnect(lost);
+      }
       if (attached) {
         renderStack(stack);
         if (!TERMINAL_PHASES.has(stack.phase)) void followStack();

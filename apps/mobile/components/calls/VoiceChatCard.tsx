@@ -167,9 +167,7 @@ const styles = StyleSheet.create({
   choosable: { flexDirection: "row", alignItems: "center", gap: 8 },
   choosableTurn: { flex: 1 },
   user: {
-    alignSelf: "flex-end",
     ...typeScale.secondary,
-    textAlign: "right",
     writingDirection: "auto",
   },
   bot: {

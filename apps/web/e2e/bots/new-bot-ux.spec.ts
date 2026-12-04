@@ -3,6 +3,7 @@ import {
   captureScreenshot,
   completeOnboarding,
   createBotFromPicker,
+  openNewBot,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -108,4 +109,26 @@ test("creation actions stay visible above a long bot list", async ({ page }, tes
   await captureScreenshot(page, testInfo, "create-menu-short-window");
   await group.click();
   await expect(page.getByTestId("side-panel")).toHaveAttribute("data-panel", "create-group");
+});
+
+test("a new bot takes the style and colour picked while creating it", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `create-style-${Date.now()}@rakazo.test`, "password12", "Create style");
+  await completeOnboarding(page);
+  await openNewBot(page);
+  const dialog = page.getByTestId("create-bot-dialog");
+  await dialog.getByRole("button", { name: "Echo", exact: true }).click();
+  await dialog.getByRole("button", { name: "Color #00C972", exact: true }).click();
+  await dialog.getByPlaceholder("Name your Bot").fill("Echo Bot");
+  await captureScreenshot(page, testInfo, "new-bot-style");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(async () =>
+      (await rpc<{ name: string; avatarSet: string; color: string }[]>(page, "bots/list", {})).find(
+        (bot) => bot.name === "Echo Bot",
+      ),
+    )
+    .toMatchObject({ avatarSet: "echo", color: "#00C972" });
 });

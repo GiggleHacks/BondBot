@@ -5,6 +5,7 @@
 import { inferAttachmentMimeType, isImageInputConfirmation } from "@rakazo/core";
 import { readFileAsBase64 } from "./composer/pending-attachments";
 import { prepareImage } from "./composer/prepare-image";
+import { uploadLargeFile } from "./large-upload";
 import {
   createSpaceRpc,
   recheckSessionOnUnauthorized,
@@ -22,6 +23,8 @@ export type QueuedFile = {
   blob: Blob;
   artifactId?: string;
   uploadNonce: string;
+  /** Too big to send as one message: goes up in pieces. */
+  large?: true;
 };
 
 export type SendItem = {
@@ -247,6 +250,11 @@ function retryable(error: unknown): boolean {
   const status = (error as { status?: number }).status;
   if (status === undefined) return true;
   return status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
+}
+
+/** Bytes a file puts on the wire: base64 in a message, or raw in pieces. */
+function uploadWeight(file: QueuedFile) {
+  return file.large ? file.blob.size : Math.ceil(file.blob.size * 1.4) + 256;
 }
 
 class SendQueue {
@@ -595,10 +603,7 @@ class SendQueue {
   private async uploadAll(item: SendItem, signal: AbortSignal): Promise<string[]> {
     const ids: string[] = [];
     let base = 0;
-    const estimate = item.files.reduce(
-      (sum, file) => sum + Math.ceil(file.blob.size * 1.4) + 256,
-      0,
-    );
+    const estimate = item.files.reduce((sum, file) => sum + uploadWeight(file), 0);
     for (const file of item.files) {
       if (!file.artifactId) {
         file.artifactId = await this.uploadFile(
@@ -614,7 +619,7 @@ class SendQueue {
         await this.write((store) => store.putSend(item));
       }
       ids.push(file.artifactId);
-      base += Math.ceil(file.blob.size * 1.4) + 256;
+      base += uploadWeight(file);
       this.sample(item, base, Math.max(estimate, base));
     }
     return ids;
@@ -642,6 +647,18 @@ class SendQueue {
     onProgress: (loaded: number, total: number) => void,
     signal?: AbortSignal,
   ): Promise<string> {
+    if (file.large) {
+      return uploadLargeFile({
+        target,
+        spaceId,
+        name: file.name,
+        mimeType: file.mimeType,
+        blob: file.blob,
+        clientNonce: file.uploadNonce,
+        signal,
+        onProgress,
+      });
+    }
     const prepared = await prepareImage(new File([file.blob], file.name, { type: file.mimeType }));
     const mimeType = inferAttachmentMimeType(prepared.name, prepared.type) || file.mimeType;
     const contentBase64 = await readFileAsBase64(prepared);

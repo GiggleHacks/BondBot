@@ -44,3 +44,24 @@ test("card actions sit beside the card without scrolling the chat sideways", asy
     }
   }
 });
+
+test("the chat column widens on a large screen and keeps its width on a normal one", async ({
+  page,
+}, testInfo) => {
+  const column = async (width: number) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/e2e/fixtures/gallery.html?embed&scenario=rich");
+    return page.getByTestId("transcript").evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        available: node.clientWidth,
+        content: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    });
+  };
+  const normal = await column(1100);
+  expect(Math.round(normal.content)).toBe(960);
+  const large = await column(2560);
+  expect(large.content).toBeGreaterThan(Math.min(large.available * 0.8, 1700));
+  await captureScreenshot(page, testInfo, "chat-column-large-screen");
+});

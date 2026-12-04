@@ -43,6 +43,7 @@ export function SubagentCard({
         setOpen(next);
       }}
       data-testid="subagent-card"
+      data-chat-block={failed ? "failed" : "helper"}
       className="w-[420px] max-w-full rounded-[18px] border border-border bg-muted px-[18px] py-4"
     >
       <CollapsibleTrigger className="block w-full min-w-0 cursor-pointer rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-muted">
