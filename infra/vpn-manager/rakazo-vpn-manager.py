@@ -36,6 +36,13 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import rakazo_vpn_http  # noqa: E402
+from rakazo_vpn_health import (  # noqa: E402
+    cleanup_legacy_single_tunnel,
+    probe_tunnels,
+    record_tunnel_probe,
+    trace_through,
+    tunnel_reachable,
+)
 from rakazo_vpn_http import (  # noqa: E402,F401
     ApiHandler,
     TcpApiHandler,
@@ -99,7 +106,8 @@ PROBE_CACHE: dict[str, dict] = {}
 PROBE_FAILS: dict[str, int] = {}
 LAST_GOOD: dict[str, dict] = {}
 LAST_RUNNING: dict[str, str] = {}
-FAIL_TOLERANCE = 3
+TUNNEL_PROBE_CACHE: dict[str, dict] = {}
+FAIL_TOLERANCE = 2
 LAST_GOOD_MAX_AGE = 120
 HOST_IP_CACHE: dict[str, object] = {"ip": None, "country": None, "at": 0.0}
 STARTED_AT = time.time()
@@ -202,20 +210,6 @@ def save_state() -> None:
     except Exception:
         pass
     os.replace(tmp, STATE_PATH)
-
-
-def cleanup_legacy_single_tunnel() -> None:
-    # Tear down the old single-tunnel wgrk setup cleanly if present.
-    while sh([*IPT, "-t", "mangle", "-D", "PREROUTING", "-i", "rakazo-c+", "-j", "MARK", "--set-mark", "0x7100"])[0] == 0:
-        pass
-    while sh([*IPT, "-t", "nat", "-D", "POSTROUTING", "-o", "wgrk", "-j", "MASQUERADE"])[0] == 0:
-        pass
-    while sh([*IPT, "-t", "mangle", "-D", "FORWARD", "-o", "wgrk", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])[0] == 0:
-        pass
-    while sh(["ip", "rule", "del", "fwmark", "0x7100", "lookup", "7100", "priority", RULE_PRIO])[0] == 0:
-        pass
-    sh(["ip", "route", "flush", "table", "7100"])
-    sh(["ip", "link", "del", "wgrk"])
 
 
 def ensure_tunnel_up(profile: dict) -> None:
@@ -363,22 +357,8 @@ def remove_profile(pid: str, owner: object) -> None:
             except FileNotFoundError:
                 pass
         PROFILES.pop(pid, None)
+        TUNNEL_PROBE_CACHE.pop(pid, None)
         log(f"profile {pid} removed")
-
-
-def trace_through(iface: str, max_time: int) -> tuple[str | None, str | None, int | None]:
-    """One request out of the tunnel: where it came out, and the TCP round trip in ms."""
-    rc, out, _ = sh(
-        ["curl", "-4", "-s", "--max-time", str(max_time), "--interface", iface,
-         "-w", "\ntime_connect=%{time_connect}\n", TRACE_URL],
-        timeout=max_time + 4,
-    )
-    if rc != 0 or not out:
-        return None, None, None
-    exit_ip, exit_country = parse_trace(out)
-    m = re.search(r"^time_connect=([0-9]+(?:\.[0-9]+)?)$", out, re.MULTILINE)
-    seconds = float(m.group(1)) if m else 0.0
-    return exit_ip, exit_country, max(1, round(seconds * 1000)) if seconds > 0 else None
 
 
 def test_profile(pid: str) -> dict:
@@ -397,10 +377,10 @@ def test_profile(pid: str) -> dict:
         with LOCK:
             ensure_tunnel_up(prof)
     host_ip, _ = refresh_host_ip()
-    exit_ip, exit_country, latency = trace_through(prof["iface"], 8)
+    exit_ip, exit_country, latency = trace_through(sh, prof["iface"], 8)
     if exit_ip:
         # The first request may have waited for the tunnel's handshake: keep the quicker one.
-        again = trace_through(prof["iface"], 4)[2]
+        again = trace_through(sh, prof["iface"], 4)[2]
         latency = min((ms for ms in (latency, again) if ms is not None), default=None)
     status = collect_tunnel_statuses([prof])[0]
     if exit_ip and host_ip and exit_ip == host_ip:
@@ -411,6 +391,9 @@ def test_profile(pid: str) -> dict:
         result = "no_handshake"
     else:
         result = "no_internet"
+    with LOCK:
+        record_tunnel_probe(TUNNEL_PROBE_CACHE, pid, result == "connected", time.time(), immediate=True)
+    status = collect_tunnel_statuses([prof])[0]
 
     if result == "connected" and exit_country and prof["countryCode"] == "UN" and prof.get("owner"):
         # The file did not say where it goes: remember where the test came out.
@@ -427,7 +410,11 @@ def test_profile(pid: str) -> dict:
                 live["countryName"] = COUNTRY_NAMES.get(exit_country, exit_country)
                 prof = dict(live)
     return {
-        "profile": {**profile_public(prof), "up": status["up"], "handshakeAgeSec": status["handshakeAgeSec"]},
+        "profile": {
+            **profile_public(prof),
+            "up": status["up"] and result == "connected",
+            "handshakeAgeSec": status["handshakeAgeSec"],
+        },
         "result": result,
         "exitIp": exit_ip if result == "connected" else None,
         "exitCountry": exit_country if result == "connected" else None,
@@ -461,6 +448,8 @@ def tunnel_status(profile: dict) -> dict:
     else:
         # Allow a brief window right after interface creation for initial handshake.
         up = (time.time() - STARTED_AT) < STARTUP_GRACE
+    if up and tunnel_reachable(TUNNEL_PROBE_CACHE, profile["id"]) is False:
+        up = False
 
     return {
         **profile_public(profile),
@@ -521,6 +510,8 @@ def collect_tunnel_statuses(profiles: list[dict]) -> list[dict]:
             up = age < STALE_AFTER
         else:
             up = (now - STARTED_AT) < STARTUP_GRACE
+        if up and tunnel_reachable(TUNNEL_PROBE_CACHE, profile["id"]) is False:
+            up = False
         out.append({
             **profile_public(profile),
             "up": up,
@@ -722,6 +713,9 @@ def probe_bridges(target_bridges: set[str] | None = None) -> None:
                 LAST_GOOD[b] = res
                 continue
             PROBE_FAILS[b] = PROBE_FAILS.get(b, 0) + 1
+            pid = (STATE["bridges"].get(b) or {}).get("profile")
+            if pid and pid in TUNNEL_PROBE_CACHE:
+                TUNNEL_PROBE_CACHE[pid]["at"] = 0.0
             print(
                 f"[rakazo-vpn-manager] probe failed {time.strftime('%F %T')} bridge={b} "
                 f"container={res.get('containerName')} streak={PROBE_FAILS[b]} {res.get('failReason')}",
@@ -929,6 +923,10 @@ def monitor_loop(stop_event: threading.Event) -> None:
     while not stop_event.is_set():
         try:
             retry_missing_tunnels(time.time())
+            host_ip, _ = refresh_host_ip()
+            with LOCK:
+                profile_list = list(PROFILES.values())
+            probe_tunnels(profile_list, TUNNEL_PROBE_CACHE, host_ip, sh, time.time(), LOCK)
             apply_iptables_policies()
         except Exception as exc:
             print(f"[rakazo-vpn-manager] monitor apply error: {exc}", file=sys.stderr, flush=True)
@@ -942,7 +940,7 @@ def monitor_loop(stop_event: threading.Event) -> None:
 def bootstrap() -> None:
     global PROFILES, STATE, STARTED_AT
     STARTED_AT = time.time()
-    cleanup_legacy_single_tunnel()
+    cleanup_legacy_single_tunnel(sh, IPT, RULE_PRIO)
     with LOCK:
         PROFILES = load_profiles()
         STATE = load_state()

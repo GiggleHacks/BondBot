@@ -39,7 +39,12 @@ vi.mock("@rakazo/ui-web", () => ({
   ),
 }));
 
-import { BotVpnAlertBar } from "./computer-vpn-control";
+import {
+  BotVpnAlertBar,
+  ComputerVpnFlagChip,
+  ComputerVpnPopover,
+  resolveBotVpnDisplay,
+} from "./computer-vpn-control";
 import type { ComputerVpnController } from "./use-computer-vpn";
 
 function makeOverview(state: "vpn" | "blocked" | "fallback"): ComputerVpnOverview {
@@ -162,5 +167,93 @@ describe("BotVpnAlertBar", () => {
       (dismissBtn as HTMLButtonElement | null)?.click();
     });
     expect(container.querySelector('[data-testid="bot-vpn-alert"]')).toBeNull();
+  });
+});
+
+describe("VPN status accuracy", () => {
+  it("never reports VPN ON or VPN READY when the assigned profile is down or blocked", () => {
+    const overview = makeOverview("blocked");
+    overview.profiles[0] = { ...overview.profiles[0]!, up: false };
+    overview.bots["bot-br-stale"] = {
+      botId: "bot-br-stale",
+      computerId: "comp-br-stale",
+      computerMode: "dedicated",
+      vpnProfile: "wg-br-11",
+      vpnLocked: true,
+      state: "vpn",
+      exitIp: "203.0.113.10",
+      exitCountry: "BR",
+    };
+    overview.bots["bot-br-asleep"] = {
+      botId: "bot-br-asleep",
+      computerId: "comp-br-asleep",
+      computerMode: "dedicated",
+      vpnProfile: "wg-br-11",
+      vpnLocked: false,
+      state: "stopped",
+      exitIp: null,
+      exitCountry: null,
+    };
+
+    expect(resolveBotVpnDisplay(overview.bots["bot-br-stale"], overview)?.state).toBe("blocked");
+
+    act(() => {
+      root.render(
+        <div>
+          <ComputerVpnFlagChip botVpn={overview.bots["bot-br-stale"]} overview={overview} />
+          <ComputerVpnFlagChip
+            botVpn={overview.bots["bot-br-asleep"]}
+            overview={overview}
+            iconsOnly
+          />
+        </div>,
+      );
+    });
+
+    expect(container.textContent).toContain("VPN BLOCKED");
+    expect(container.textContent).not.toContain("VPN ON");
+    expect(container.querySelector('[aria-label="VPN DOWN, BR"]')).toBeTruthy();
+  });
+
+  it("shows Brazil as No internet in another bot's popover when Brazil is blocked despite up=true", () => {
+    const overview = makeOverview("blocked");
+    overview.bots["bot-jp"] = {
+      botId: "bot-jp",
+      computerId: "comp-jp",
+      computerMode: "dedicated",
+      vpnProfile: "wg-jp-412",
+      vpnLocked: true,
+      state: "vpn",
+      exitIp: "203.0.113.50",
+      exitCountry: "JP",
+    };
+    const vpn: ComputerVpnController = {
+      overview,
+      pendingBotId: null,
+      refreshVpn: vi.fn(async () => undefined),
+      setBotVpn: vi.fn(async () => null),
+    };
+
+    act(() => {
+      root.render(
+        <ComputerVpnPopover
+          botId="bot-jp"
+          botName="JapanBot"
+          vpn={vpn}
+          trigger={<button type="button">Open VPN</button>}
+        />,
+      );
+    });
+
+    const brazilButton = [...container.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("Brazil"),
+    );
+    expect(brazilButton?.textContent).toContain("No internet");
+    expect(brazilButton?.textContent).not.toContain("Tunnel ready");
+
+    const japanButton = [...container.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("Japan"),
+    );
+    expect(japanButton?.textContent).toContain("Tunnel ready");
   });
 });

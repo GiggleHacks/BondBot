@@ -50,6 +50,28 @@ function profileCountry(profile: VpnProfileInfo): string {
     : countryNameFor(profile.countryCode);
 }
 
+export type ProfileHealth = "up" | "down" | "blocked" | "fallback";
+
+export function getProfileHealth(
+  profileId: string,
+  overview: ComputerVpnOverview | null,
+): ProfileHealth {
+  const profile = overview?.profiles.find((p) => p.id === profileId);
+  if (!profile?.up) return "down";
+  let hasHealthy = false;
+  let hasBlocked = false;
+  let hasFallback = false;
+  for (const bot of Object.values(overview?.bots ?? {})) {
+    if (bot.vpnProfile !== profileId) continue;
+    if (bot.state === "vpn") hasHealthy = true;
+    else if (bot.state === "blocked") hasBlocked = true;
+    else if (bot.state === "fallback") hasFallback = true;
+  }
+  if (!hasHealthy && hasBlocked) return "blocked";
+  if (!hasHealthy && hasFallback) return "fallback";
+  return "up";
+}
+
 export function resolveBotVpnDisplay(
   botVpn: BotVpnStatus | undefined,
   overview: ComputerVpnOverview | null,
@@ -60,6 +82,7 @@ export function resolveBotVpnDisplay(
   state: BotVpnStatus["state"];
   locked: boolean;
   exitIp: string | null;
+  profileHealth: ProfileHealth | null;
 } | null {
   if (!overview?.supported || !botVpn) return null;
   const profile = botVpn.vpnProfile
@@ -67,8 +90,21 @@ export function resolveBotVpnDisplay(
     : undefined;
   const hostCountry = overview.hostCountry ?? UNKNOWN_COUNTRY;
   const state = botVpn.state;
+  const profileHealth = botVpn.vpnProfile ? getProfileHealth(botVpn.vpnProfile, overview) : null;
 
   if (state === "vpn" && profile) {
+    if (!profile.up || profileHealth === "blocked" || profileHealth === "fallback") {
+      const brokenState = botVpn.vpnLocked || profileHealth === "blocked" ? "blocked" : "fallback";
+      return {
+        countryCode: profile.countryCode,
+        countryName: profileCountry(profile),
+        serverLabel: profile.serverLabel,
+        state: brokenState,
+        locked: brokenState === "blocked" ? botVpn.vpnLocked : false,
+        exitIp: null,
+        profileHealth,
+      };
+    }
     return {
       countryCode: profile.countryCode,
       countryName: profileCountry(profile),
@@ -76,6 +112,20 @@ export function resolveBotVpnDisplay(
       state,
       locked: botVpn.vpnLocked,
       exitIp: botVpn.exitIp,
+      profileHealth,
+    };
+  }
+  if (state === "vpn" && !profile) {
+    return {
+      countryCode: botVpn.exitCountry ?? hostCountry,
+      countryName: botVpn.vpnLocked
+        ? "Blocked"
+        : `${countryLabelFor(botVpn.exitCountry ?? hostCountry)} (Fallback)`,
+      serverLabel: null,
+      state: botVpn.vpnLocked ? "blocked" : "fallback",
+      locked: botVpn.vpnLocked,
+      exitIp: null,
+      profileHealth: "down",
     };
   }
   if (state === "blocked") {
@@ -86,6 +136,7 @@ export function resolveBotVpnDisplay(
       state,
       locked: botVpn.vpnLocked,
       exitIp: null,
+      profileHealth,
     };
   }
   if (state === "stopped" && profile) {
@@ -96,6 +147,7 @@ export function resolveBotVpnDisplay(
       state,
       locked: botVpn.vpnLocked,
       exitIp: null,
+      profileHealth,
     };
   }
   if (state === "fallback") {
@@ -107,6 +159,7 @@ export function resolveBotVpnDisplay(
       state,
       locked: false,
       exitIp: botVpn.exitIp ?? overview.hostIp,
+      profileHealth,
     };
   }
   const directCode = botVpn.exitCountry ?? hostCountry;
@@ -117,6 +170,7 @@ export function resolveBotVpnDisplay(
     state,
     locked: false,
     exitIp: botVpn.exitIp ?? overview.hostIp,
+    profileHealth,
   };
 }
 
@@ -135,12 +189,17 @@ export function ComputerVpnFlagChip({
   const display = resolveBotVpnDisplay(botVpn, overview);
   if (!display) return null;
 
-  const isWarning = display.state === "fallback";
-  const isBlocked = display.state === "blocked";
-  const isVpn = display.state === "vpn";
   const isStopped = display.state === "stopped";
-  const isArmedStopped = isStopped && Boolean(botVpn?.vpnProfile);
-  const isDirect = display.state === "direct" || (isStopped && !botVpn?.vpnProfile);
+  const hasProfile = Boolean(botVpn?.vpnProfile);
+  const stoppedBroken =
+    isStopped && hasProfile && display.profileHealth !== null && display.profileHealth !== "up";
+  const isWarning =
+    display.state === "fallback" ||
+    (stoppedBroken && !display.locked && display.profileHealth === "fallback");
+  const isBlocked = display.state === "blocked" || (stoppedBroken && !isWarning);
+  const isVpn = display.state === "vpn";
+  const isArmedStopped = isStopped && hasProfile && !stoppedBroken;
+  const isDirect = display.state === "direct" || (isStopped && !hasProfile);
 
   const haloClass = isBlocked
     ? "ring-[1.75px] ring-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
@@ -152,32 +211,38 @@ export function ComputerVpnFlagChip({
           ? "ring-[1.5px] ring-emerald-400/70 shadow-[0_0_5px_rgba(52,211,153,0.35)]"
           : "ring-1 ring-zinc-500/50 opacity-65";
 
-  const shortStatus = isBlocked
-    ? "VPN BLOCKED"
-    : isWarning
-      ? "FALLBACK"
-      : isVpn
-        ? display.locked
-          ? "VPN LOCKED"
-          : "VPN ON"
-        : isArmedStopped
+  const shortStatus = stoppedBroken
+    ? display.locked
+      ? "VPN BLOCKED"
+      : "VPN DOWN"
+    : isBlocked
+      ? "VPN BLOCKED"
+      : isWarning
+        ? "FALLBACK"
+        : isVpn
           ? display.locked
             ? "VPN LOCKED"
-            : "VPN READY"
-          : "VPN OFF";
+            : "VPN ON"
+          : isArmedStopped
+            ? display.locked
+              ? "VPN LOCKED"
+              : "VPN READY"
+            : "VPN OFF";
   // The blocked chip names no country: nothing is getting out.
-  const shortCountry = isBlocked ? null : display.countryCode;
+  const shortCountry = isBlocked && !stoppedBroken ? null : display.countryCode;
 
   const exit = display.exitIp ? ` (${display.exitIp})` : "";
-  const tooltip = isBlocked
-    ? "Kill Switch active: internet blocked"
-    : isWarning
-      ? `VPN tunnel down. Fell back to ${display.countryName}${exit}`
-      : isVpn
-        ? `VPN ON${display.locked ? " (Locked)" : ""}: ${display.countryName}${exit}`
-        : isArmedStopped
-          ? `VPN ${display.locked ? "Locked" : "Ready"}: ${display.countryName}. The computer is asleep and boots on VPN when woken.`
-          : `VPN OFF: direct from ${display.countryName}${exit}`;
+  const tooltip = stoppedBroken
+    ? `VPN unavailable (${display.locked ? "Locked" : "Unlocked"}): ${display.countryName} tunnel is down. The computer is asleep.`
+    : isBlocked
+      ? "Kill Switch active: internet blocked"
+      : isWarning
+        ? `VPN tunnel down. Fell back to ${display.countryName}${exit}`
+        : isVpn
+          ? `VPN ON${display.locked ? " (Locked)" : ""}: ${display.countryName}${exit}`
+          : isArmedStopped
+            ? `VPN ${display.locked ? "Locked" : "Ready"}: ${display.countryName}. The computer is asleep and boots on VPN when woken.`
+            : `VPN OFF: direct from ${display.countryName}${exit}`;
 
   const iconOnly = compact || iconsOnly;
   const medallion = (
@@ -336,12 +401,15 @@ export function ComputerVpnPopover({
     });
   };
 
+  const stoppedProfileBroken =
+    display.state === "stopped" && display.profileHealth !== null && display.profileHealth !== "up";
   const statusTone =
     display.state === "vpn"
       ? "text-emerald-400"
-      : display.state === "blocked"
+      : display.state === "blocked" ||
+          (stoppedProfileBroken && display.profileHealth !== "fallback")
         ? "text-destructive"
-        : display.state === "fallback"
+        : display.state === "fallback" || stoppedProfileBroken
           ? "text-amber-400"
           : "text-muted-foreground";
 
@@ -353,7 +421,9 @@ export function ComputerVpnPopover({
         : display.state === "fallback"
           ? "Tunnel down — fell back to Direct"
           : display.state === "stopped"
-            ? "Computer stopped"
+            ? stoppedProfileBroken
+              ? "Computer stopped — VPN tunnel down"
+              : "Computer stopped"
             : "Direct connection (No VPN)";
 
   return (
@@ -361,7 +431,8 @@ export function ComputerVpnPopover({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setTeamConfirm(null);
+        if (next) void vpn.refreshVpn();
+        else setTeamConfirm(null);
       }}
     >
       <PopoverTrigger render={trigger} />
@@ -470,7 +541,13 @@ export function ComputerVpnPopover({
 
               {overview.profiles.map((prof: VpnProfileInfo) => {
                 const active = selectedProfile === prof.id;
-                const activeBroken = active && isBotVpnBroken(botVpn);
+                const health = getProfileHealth(prof.id, overview);
+                const effectiveHealth =
+                  active && isBotVpnBroken(botVpn)
+                    ? display.state === "blocked"
+                      ? "blocked"
+                      : "fallback"
+                    : health;
                 return (
                   <button
                     key={prof.id}
@@ -498,23 +575,21 @@ export function ComputerVpnPopover({
                         <span
                           className={cn(
                             "inline-block size-1.5 rounded-full",
-                            activeBroken
-                              ? display.state === "blocked"
-                                ? "bg-destructive"
-                                : "bg-amber-400"
-                              : prof.up
-                                ? "bg-emerald-500"
+                            effectiveHealth === "up"
+                              ? "bg-emerald-500"
+                              : effectiveHealth === "fallback"
+                                ? "bg-amber-400"
                                 : "bg-destructive",
                           )}
                         />
                         <span>
-                          {activeBroken
-                            ? display.state === "blocked"
+                          {effectiveHealth === "up"
+                            ? "Tunnel ready"
+                            : effectiveHealth === "blocked"
                               ? "No internet"
-                              : "Tunnel dropped"
-                            : prof.up
-                              ? "Tunnel ready"
-                              : "Tunnel down"}
+                              : effectiveHealth === "fallback"
+                                ? "Tunnel dropped"
+                                : "Tunnel down"}
                         </span>
                       </div>
                     </div>

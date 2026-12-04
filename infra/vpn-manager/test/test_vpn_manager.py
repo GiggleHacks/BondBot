@@ -138,6 +138,7 @@ def reset():
     mgr.PROBE_CACHE.clear()
     mgr.LAST_GOOD.clear()
     mgr.PROBE_FAILS.clear()
+    mgr.TUNNEL_PROBE_CACHE.clear()
     mgr.HOST_IP_CACHE.update(ip=None, country=None, at=0.0)
 
 
@@ -713,6 +714,11 @@ class ProbeTests(Base):
         self.assertEqual(by_id["p1"]["endpoint"], "1.2.3.4:51820")
         self.assertIsNotNone(by_id["p1"]["handshakeAgeSec"])
         self.assertFalse(by_id["p2"]["up"])
+
+        mgr.record_tunnel_probe(mgr.TUNNEL_PROBE_CACHE, "p1", False, now, immediate=True)
+        with mock.patch.object(mgr, "sh", fake_sh):
+            down = {s["id"]: s for s in mgr.collect_tunnel_statuses([p1, p2])}
+        self.assertFalse(down["p1"]["up"])
 
     def test_ensure_tunnel_up_checks_return_codes(self):
         p1 = profile("p1", 0x7101)
