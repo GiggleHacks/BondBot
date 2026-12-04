@@ -1,0 +1,73 @@
+name: BondBot Linux Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/desktop/package.json
+      - apps/web/src/lib/bondbot-version.ts
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bondbot-linux-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-linux:
+    name: Build & publish BondBot.AppImage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate database client
+        run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+
+      - name: Build web renderer
+        run: pnpm --filter @rakazo/web build
+        env:
+          NODE_ENV: production
+
+      - name: Build & package Linux AppImage
+        working-directory: apps/desktop
+        run: |
+          node scripts/build.mjs
+          node scripts/copy-static.mjs
+          pnpm exec electron-builder --linux AppImage --x64 --publish never
+
+      - name: Prepare release metadata & upload GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./apps/desktop/package.json").version')
+          tag="v$version"
+          image=apps/desktop/out/BondBot.AppImage
+          meta=apps/desktop/out/BondBot.AppImage.json
+          hash=$(sha256sum "$image" | cut -d' ' -f1)
+          printf '{\n  "version": "%s",\n  "sha256": "%s"\n}\n' "$version" "$hash" > "$meta"
+
+          # The Windows workflow runs on the same push and may create the release first.
+          if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$REPO" --target "$SHA" --title "BondBot $tag" \
+              --notes "Automated BondBot desktop build for $tag." || true
+          fi
+          gh release upload "$tag" "$image" "$meta" --clobber --repo "$REPO"
