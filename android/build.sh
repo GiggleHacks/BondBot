@@ -1,4 +1,9 @@
 set -e
+# Hosts come from android/.env, which is untracked (copy android/.env.example).
+ENV_FILE="$(cd "$(dirname "$0")" && pwd)/.env"
+if [ -f "$ENV_FILE" ]; then set -a; . "$ENV_FILE"; set +a; fi
+: "${BONDBOT_SERVER_URL:?Set BONDBOT_SERVER_URL in android/.env (see android/.env.example)}"
+export BONDBOT_SERVER_URL BONDBOT_UPDATE_URL="${BONDBOT_UPDATE_URL:-}"
 export DEBIAN_FRONTEND=noninteractive
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export ANDROID_HOME=/w/sdk ANDROID_SDK_ROOT=/w/sdk GRADLE_USER_HOME=/w/gradle-home
@@ -18,13 +23,13 @@ if [ ! -f package.json ]; then npm init -y >/dev/null; fi
 npm i --silent @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/assets@3 sharp >/dev/null 2>&1
 mkdir -p www assets
 echo '<!doctype html><title>BondBot</title><body style="background:#0a0a0a">' > www/index.html
-cat > capacitor.config.json <<'JSON'
+cat > capacitor.config.json <<JSON
 {
   "appId": "app.bondbot.pixel",
   "appName": "BondBot",
   "webDir": "www",
   "backgroundColor": "#0a0a0a",
-  "server": { "url": "https://cccbox.tail2b1072.ts.net:5173", "cleartext": false },
+  "server": { "url": "${BONDBOT_SERVER_URL}", "cleartext": false },
   "android": { "allowMixedContent": false, "backgroundColor": "#0a0a0a" }
 }
 JSON
@@ -51,6 +56,17 @@ M=android/app/src/main/AndroidManifest.xml
 grep -q RECORD_AUDIO $M || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />#' $M
 echo "sdk.dir=/w/sdk" > android/local.properties
 npx cap sync android >/dev/null
+NSC=android/app/src/main/res/xml/network_security_config.xml
+UPDATE_HOST=""
+case "$BONDBOT_UPDATE_URL" in http://*) UPDATE_HOST=$(printf '%s' "$BONDBOT_UPDATE_URL" | sed -E 's#^http://([^/:]+).*#\1#') ;; esac
+{
+  echo '<?xml version="1.0" encoding="utf-8"?>'
+  echo '<network-security-config>'
+  if [ -n "$UPDATE_HOST" ]; then
+    printf '    <domain-config cleartextTrafficPermitted="true">\n        <domain includeSubdomains="false">%s</domain>\n    </domain-config>\n' "$UPDATE_HOST"
+  fi
+  echo '</network-security-config>'
+} > "$NSC"
 echo "[6] gradle"
 cd android && ./gradlew assembleDebug --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m 2>&1 | tail -15
 cp app/build/outputs/apk/debug/app-debug.apk /w/BondBot-debug.apk

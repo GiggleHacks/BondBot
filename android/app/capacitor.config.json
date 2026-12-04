@@ -3,6 +3,6 @@
   "appName": "BondBot",
   "webDir": "www",
   "backgroundColor": "#0a0a0a",
-  "server": { "url": "https://cccbox.tail2b1072.ts.net:5173", "cleartext": false },
+  "server": { "cleartext": false },
   "android": { "allowMixedContent": false, "backgroundColor": "#0a0a0a" }
 }

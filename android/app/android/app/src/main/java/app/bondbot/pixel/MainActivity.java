@@ -50,9 +50,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 public class MainActivity extends BridgeActivity {
-    // The update server on cccbox (reachable over Tailscale). Failures are silent.
-    private static final String UPDATE_BASE = "http://100.106.26.111:18999";
-    private static final String APP_URL = "https://cccbox.tail2b1072.ts.net:5173/";
+    // Both come from android/.env at build time (see android/.env.example).
+    // The update server is optional; when unset the app never checks for updates.
+    private static final String UPDATE_BASE = BuildConfig.UPDATE_URL.replaceAll("/+$", "");
+    private static final String APP_URL = BuildConfig.SERVER_URL.replaceAll("/+$", "") + "/";
     private static final String READY_JS =
             "(function(){var e=document.querySelector('[data-rakazo-app-state]');return e?e.getAttribute('data-rakazo-app-state'):''})()";
     private static final int BLUE = 0xFF3B82F6;
@@ -213,7 +214,7 @@ public class MainActivity extends BridgeActivity {
         bar.setVisibility(View.VISIBLE);
         bar.setIndeterminate(true);
         title.setTextColor(Color.WHITE);
-        render("Connecting to BondBot...", "Reaching cccbox over Tailscale", 0, 0);
+        render("Connecting to BondBot...", "Reaching the BondBot server", 0, 0);
         new Thread(() -> {
             boolean ok = false;
             try {
@@ -257,7 +258,7 @@ public class MainActivity extends BridgeActivity {
             return false;
         }
         if (!reachable) {
-            render("Connecting to BondBot...", "Reaching cccbox over Tailscale (" + secs + " s)", 0, 0);
+            render("Connecting to BondBot...", "Reaching the BondBot server (" + secs + " s)", 0, 0);
             return true;
         }
         if (pct < 100) {
@@ -292,7 +293,7 @@ public class MainActivity extends BridgeActivity {
         step1.setVisibility(View.VISIBLE);
         step2.setVisibility(View.VISIBLE);
         step3.setVisibility(View.VISIBLE);
-        mark(step1, "Connected to cccbox", stage > 0 ? 2 : 1);
+        mark(step1, "Connected to the server", stage > 0 ? 2 : 1);
         mark(step2, "Downloading the app", stage > 1 ? 2 : stage == 1 ? 1 : 0);
         mark(step3, "Opening your chats", stage == 2 ? 1 : 0);
     }
@@ -341,6 +342,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void checkForUpdate(final boolean manual) {
+        if (UPDATE_BASE.isEmpty()) return;
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_BASE + "/version.json").openConnection();
             c.setConnectTimeout(4000);
