@@ -868,6 +868,7 @@ it.each([false, true])(
         "Artifacts",
         "Pages shared with you",
         "General",
+        "BondBot",
         "Models",
         "Approvals",
         "Vault",

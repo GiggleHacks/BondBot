@@ -22,10 +22,14 @@ vi.mock("@lingui/react/macro", () => ({
     (value === 1 ? one : other).replace("#", String(value)),
 }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { useCopyText } = await importOriginal<typeof UiWeb>();
+  const { useCopyText, Popover, PopoverContent, PopoverTrigger } =
+    await importOriginal<typeof UiWeb>();
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
     useCopyText,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
     BotAvatar: () => null,
     Input: (props: Record<string, unknown>) => <input {...props} />,
     GroupAvatar: () => null,
@@ -144,4 +148,19 @@ it("opens the invite with both rewards and copies the link", async () => {
   await act(async () => copy.click());
   expect(writeText).toHaveBeenCalledWith("https://example.test/sign-up?ref=abc");
   expect(dialog.textContent).toContain("Copied");
+});
+
+it("offers the invite from the More menu on a narrow screen", () => {
+  billing.status = { referral: { url: "https://example.test/sign-up?ref=abc", rewards: 2 } };
+  renderHeader();
+  expect(document.body.textContent).not.toContain("Invite a friend");
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click());
+  const panel = document.querySelector('[data-testid="header-more-panel"]')!;
+  const invite = [...panel.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Invite a friend"),
+  )!;
+  act(() => invite.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Give a friend 2 weeks free",
+  );
 });

@@ -81,7 +81,7 @@ export function repairWindowsShortcuts(options: RepairWindowsShortcutsOptions): 
   if (!options.exists(execPath)) return 0;
 
   const normalizedExec = normalizeWindowsPath(execPath);
-  const cwd = path.dirname(execPath);
+  const cwd = path.win32.dirname(execPath);
   let repaired = 0;
 
   for (const shortcutPath of options.shortcutPaths) {

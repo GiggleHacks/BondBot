@@ -164,8 +164,7 @@ it.each([true, false, undefined])(
       },
       plaintext,
     );
-    // BondBot keeps thinking on for every compatible model, whatever was saved.
-    expect(model.reasoning).toBe(true);
+    expect(model.reasoning).toBe(reasoning ?? false);
     expect(credential.thinkingLevels).toEqual(getSupportedThinkingLevels(model));
   },
 );

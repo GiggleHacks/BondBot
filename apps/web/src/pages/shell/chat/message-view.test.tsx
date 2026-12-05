@@ -352,10 +352,11 @@ it("leaves my own message actions without a sender name", () => {
   expect(actionsLabel()).not.toContain("Ana");
 });
 
-it("keeps my own message unnamed in its own color", () => {
+it("labels my own message You, in its own color", () => {
   const { bubble, row } = renderAuthored(authored, ana.id);
 
-  expect(container.textContent).toBe("Book the table");
+  expect(container.querySelector('[data-testid="own-sender-label"]')?.textContent).toContain("You");
+  expect(container.textContent).toContain("Book the table");
   expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-chat-user");
 });
