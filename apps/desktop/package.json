@@ -1,6 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "BondBot",
+  "desktopName": "bondbot.desktop",
   "version": "0.20.0",
   "author": {
     "name": "Rakazo"
@@ -164,6 +165,7 @@
     },
     "linux": {
       "executableName": "rakazo",
+      "syncDesktopName": true,
       "icon": "assets/icon.png",
       "category": "Network",
       "target": [
