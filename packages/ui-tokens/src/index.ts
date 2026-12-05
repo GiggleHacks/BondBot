@@ -6,6 +6,8 @@ export const APPEARANCE_PREFERENCES = [
   "abyss",
   "neon",
   "proton-mail",
+  "monokai",
+  "ebony",
 ] as const;
 
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
@@ -13,7 +15,15 @@ export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
 export type ResolvedAppearance = "light" | "dark";
 
 /** A tinted variant of the dark palette. `default` is the plain one. */
-export type ThemePalette = "default" | "corrupted" | "void" | "abyss" | "neon" | "proton-mail";
+export type ThemePalette =
+  | "default"
+  | "corrupted"
+  | "void"
+  | "abyss"
+  | "neon"
+  | "proton-mail"
+  | "monokai"
+  | "ebony";
 
 /** The pixel animation a theme can draw behind the chat on web and desktop. */
 export type ThemeBackdrop = "glitch" | "stars" | "sea";
@@ -33,6 +43,8 @@ export const NAMED_THEMES = {
   abyss: { name: "Abyss", base: "dark", palette: "abyss", backdrop: "sea" },
   neon: { name: "Neon", base: "dark", palette: "neon" },
   "proton-mail": { name: "Proton Mail", base: "dark", palette: "proton-mail" },
+  monokai: { name: "Monokai", base: "dark", palette: "monokai" },
+  ebony: { name: "Ebony", base: "dark", palette: "ebony" },
 } as const satisfies Record<Exclude<AppearancePreference, "dark">, NamedTheme>;
 
 /** The animation a palette's theme draws, if it has one. */
@@ -455,6 +467,34 @@ export const themePaletteOverrides = {
     primaryHover: "#7D5EFF",
     primaryForeground: "#FFFFFF",
     link: "#9D8CFF",
+  }),
+  // Proton Mail Monokai: deep obsidian-slate surfaces with crimson-rose accent.
+  monokai: tintedPalette({
+    background: "#120F16",
+    sidebar: "#171520",
+    dialog: "#1B1926",
+    card: "#222130",
+    ink: "#F4F2F6",
+    tint: "#9EA6C8",
+    chatUser: "#242635",
+    primary: "#C9385A",
+    primaryHover: "#D84466",
+    primaryForeground: "#FFFFFF",
+    link: "#EE728E",
+  }),
+  // Proton Mail Ebony: true-black OLED surfaces with royal blue accent.
+  ebony: tintedPalette({
+    background: "#000000",
+    sidebar: "#0B0B0F",
+    dialog: "#14141A",
+    card: "#18171F",
+    ink: "#F5F6FA",
+    tint: "#98A4C0",
+    chatUser: "#232836",
+    primary: "#2463EB",
+    primaryHover: "#3B7CF6",
+    primaryForeground: "#FFFFFF",
+    link: "#639EFF",
   }),
 } as const satisfies Record<Exclude<ThemePalette, "default">, Partial<WebColorTokens>>;
 

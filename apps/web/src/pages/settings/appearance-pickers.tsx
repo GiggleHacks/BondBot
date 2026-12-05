@@ -107,6 +107,8 @@ export function ChatPalettePicker({
     "spectrum-ember": "Ember",
     "spectrum-matrix": "Matrix",
     "spectrum-proton": "Proton Mail",
+    "spectrum-monokai": "Monokai",
+    "spectrum-ebony": "Ebony",
   };
   return (
     <ToggleGroup

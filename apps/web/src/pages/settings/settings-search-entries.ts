@@ -137,7 +137,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Chat colors",
     group: "BondBot",
-    words: "colours spectrum pastel neon tactical cobalt ember matrix proton mail bubbles",
+    words:
+      "colours spectrum pastel neon tactical cobalt ember matrix proton mail monokai ebony bubbles",
   },
   { section: "bondbot", label: "Font", group: "BondBot", words: "typeface mono serif" },
   {

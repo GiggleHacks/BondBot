@@ -38,17 +38,23 @@ describe("appearance preference", () => {
     expect(normalizeAppearancePreference("abyss")).toBe("abyss");
     expect(normalizeAppearancePreference("neon")).toBe("neon");
     expect(normalizeAppearancePreference("proton-mail")).toBe("proton-mail");
+    expect(normalizeAppearancePreference("monokai")).toBe("monokai");
+    expect(normalizeAppearancePreference("ebony")).toBe("ebony");
     expect(resolveAppearance("dark")).toBe("dark");
     expect(resolveAppearance("abyss", "light")).toBe("dark");
     expect(paletteForPreference("abyss")).toBe("abyss");
     expect(paletteForPreference("neon")).toBe("neon");
     expect(paletteForPreference("proton-mail")).toBe("proton-mail");
+    expect(paletteForPreference("monokai")).toBe("monokai");
+    expect(paletteForPreference("ebony")).toBe("ebony");
     expect(paletteForPreference("dark")).toBe("default");
     expect(tokensForAppearance("dark", "abyss").background).not.toBe(darkTokens.background);
     expect(webTokensForAppearance("light", "abyss")).toBe(webLightTokens);
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="abyss"]');
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="neon"]');
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="proton-mail"]');
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="monokai"]');
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="ebony"]');
   });
 
   it("gives every theme its own page colour", () => {

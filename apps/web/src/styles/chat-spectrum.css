@@ -159,6 +159,46 @@
   --ccs-link: #9d8cff;
 }
 
+/* Monokai: matches Proton Mail Monokai with obsidian slate, crimson-rose, emerald, cyan, and copper. */
+[data-chat-colors="spectrum-monokai"] {
+  --ccs-think: #38bdf8;
+  --ccs-shell: #3dd68c;
+  --ccs-web: #56c2d6;
+  --ccs-computer: #60a5fa;
+  --ccs-files: #94a3b8;
+  --ccs-memory: #2dd4bf;
+  --ccs-other: #9ca3af;
+  --ccs-needs: #e5486d;
+  --ccs-helper: #f97316;
+  --ccs-routine: #26a69a;
+  --ccs-heading: #ee728e;
+  --ccs-strong: #3dd68c;
+  --ccs-em: #56c2d6;
+  --ccs-code: #4ade80;
+  --ccs-number: #60a5fa;
+  --ccs-link: #ee728e;
+}
+
+/* Ebony: matches Proton Mail Ebony OLED with royal cobalt blue, steel slate, emerald, and sky. */
+[data-chat-colors="spectrum-ebony"] {
+  --ccs-think: #4c8dff;
+  --ccs-shell: #2ecc8f;
+  --ccs-web: #38bdf8;
+  --ccs-computer: #60a5fa;
+  --ccs-files: #9ca3af;
+  --ccs-memory: #2dd4bf;
+  --ccs-other: #8b93a7;
+  --ccs-needs: #ef4444;
+  --ccs-helper: #f97316;
+  --ccs-routine: #10b981;
+  --ccs-heading: #639eff;
+  --ccs-strong: #38bdf8;
+  --ccs-em: #2dd4bf;
+  --ccs-code: #34d399;
+  --ccs-number: #93c5fd;
+  --ccs-link: #639eff;
+}
+
 [data-chat-colors^="spectrum"] {
   --cc-needs: var(--ccs-needs);
   --cc-helper: var(--ccs-helper);
