@@ -58,8 +58,7 @@ export async function playModelSwitchFx(options: {
   const context = canvas.getContext("2d");
   if (!context) return;
   document.body.appendChild(canvas);
-  const color =
-    !options.color || options.color === "currentColor" ? FALLBACK_COLOR : options.color;
+  const color = !options.color || options.color === "currentColor" ? FALLBACK_COLOR : options.color;
   const ox = options.origin.left + options.origin.width / 2;
   const oy = options.origin.top + options.origin.height / 2;
   const columns = Math.ceil(width / CELL);

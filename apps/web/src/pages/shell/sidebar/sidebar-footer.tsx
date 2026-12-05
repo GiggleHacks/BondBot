@@ -122,25 +122,37 @@ export function SidebarFooter({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
+  const labelTextRef = useRef<HTMLSpanElement>(null);
   const [markCount, setMarkCount] = useState(3);
   const showPill = !mini && Boolean(onIntegrations);
   useLayoutEffect(() => {
     const pill = pillRef.current;
     const label = labelRef.current;
-    if (!pill || !label || typeof ResizeObserver === "undefined") return;
+    const labelText = labelTextRef.current;
+    if (!pill || !label || !labelText || typeof ResizeObserver === "undefined") return;
     const measure = () => {
       const style = getComputedStyle(pill);
+      const labelStyle = getComputedStyle(label);
+      const iconEl = label.firstElementChild as HTMLElement | null;
+      const iconWidth = iconEl && iconEl !== labelText ? iconEl.getBoundingClientRect().width : 0;
+      const labelGap = Number.parseFloat(labelStyle.columnGap) || 0;
+      // Measure the inner text span's intrinsic scrollWidth so truncation never fools the calculation.
+      const intrinsicLabelWidth = Math.max(
+        label.scrollWidth,
+        iconWidth + (iconWidth ? labelGap : 0) + labelText.scrollWidth,
+      );
       const available =
         pill.clientWidth -
         Number.parseFloat(style.paddingLeft) -
         Number.parseFloat(style.paddingRight) -
-        label.scrollWidth -
+        intrinsicLabelWidth -
         Number.parseFloat(style.columnGap);
       setMarkCount(sidebarMarkCount(available));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(pill);
     observer.observe(label);
+    observer.observe(labelText);
     measure();
     return () => observer.disconnect();
   }, [showPill]);
@@ -342,8 +354,12 @@ export function SidebarFooter({
           className="min-w-0 flex-1 justify-between"
         >
           <span ref={labelRef} className="flex min-w-0 items-center gap-2">
-            <Plug className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-            <span className="truncate">
+            <Plug
+              className="shrink-0 text-muted-foreground"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span ref={labelTextRef} className="truncate">
               <Trans>Connect apps</Trans>
             </span>
           </span>

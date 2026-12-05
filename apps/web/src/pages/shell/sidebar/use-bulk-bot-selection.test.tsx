@@ -220,4 +220,42 @@ describe("useBulkBotSelection", () => {
     expect(h.get().marqueeRect).toBeNull();
     expect([...h.get().selectedIds].sort()).toEqual(["b1", "b2"]);
   });
+
+  it("updates anchor on Ctrl+click and scopes Escape and Ctrl+A properly", () => {
+    const h = renderSelection();
+
+    // Click b1 (anchor = b1), Ctrl+click b3 (anchor becomes b3), then Shift+click b4 => b3..b4.
+    act(() => {
+      h.get().handleBotClick("b1", { ctrlKey: false, metaKey: false, shiftKey: false }, "b1");
+    });
+    act(() => {
+      h.get().handleBotClick("b3", { ctrlKey: true, metaKey: false, shiftKey: false }, "b1");
+    });
+    act(() => {
+      h.get().handleBotClick("b4", { ctrlKey: false, metaKey: false, shiftKey: true }, "b1");
+    });
+    expect([...h.get().selectedIds].sort()).toEqual(["b3", "b4"]);
+
+    // Ctrl+A outside the sidebar must not hijack selection.
+    const outside = document.createElement("div");
+    document.body.append(outside);
+    act(() => {
+      outside.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect([...h.get().selectedIds].sort()).toEqual(["b3", "b4"]);
+
+    // Escape while a dialog is open must not clear selection underneath it.
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect([...h.get().selectedIds].sort()).toEqual(["b3", "b4"]);
+
+    dialog.remove();
+    outside.remove();
+  });
 });

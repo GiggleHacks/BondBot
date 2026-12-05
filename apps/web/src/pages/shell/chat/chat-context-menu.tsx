@@ -1,5 +1,6 @@
 import type { Bot, BotSection, Group } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { ContextMenu, toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -153,15 +154,17 @@ export function ChatContextMenu({
   vpn?: ComputerVpnController;
   onTeamVpnConfirm?: (choice: PendingVpnChoice) => void;
 }) {
-  if (bot && bulkBots.length >= 2 && bulkBots.some((item) => item.id === bot.id)) {
+  if (bot && bulkBots.length >= 1 && bulkBots.some((item) => item.id === bot.id)) {
     const runQuickBulk = (
       label: string,
+      targets: readonly BulkBotTarget[],
       action: (target: BulkBotTarget) => Promise<unknown>,
       refresh = true,
     ) => {
       onClose();
-      void runBulkBots(bulkBots, action, undefined, label).then(async (outcome) => {
-        if (refresh) await refreshBots().catch(() => undefined);
+      if (targets.length === 0) return;
+      void runBulkBots(targets, action, undefined, label).then(async (outcome) => {
+        if (refresh) await bestEffort("refresh bots after bulk action", refreshBots());
         if (outcome.failed.length > 0) {
           const names = outcome.failed.map((item) => item.bot.name).join(", ");
           toast.error(`${label} failed for ${names}.`);
@@ -183,23 +186,38 @@ export function ChatContextMenu({
           onOpenBulkDialog?.({ kind: "prompt", bots: bulkBots });
         }}
         onTogglePinned={(pinned) =>
-          runQuickBulk("Pin update", (target) =>
-            rpc.bots.update({ botId: target.id, pinned }, { context: { spaceId: target.spaceId } }),
+          runQuickBulk(
+            "Pin update",
+            bulkBots.filter((target) => target.pinned !== pinned),
+            (target) =>
+              rpc.bots.update(
+                { botId: target.id, pinned },
+                { context: { spaceId: target.spaceId } },
+              ),
           )
         }
         onMoveToSection={(sectionId) =>
-          runQuickBulk("Move to section", (target) =>
-            rpc.bots.update(
-              { botId: target.id, sectionId },
-              { context: { spaceId: target.spaceId } },
-            ),
+          runQuickBulk(
+            "Move to section",
+            bulkBots.filter((target) => target.sectionId !== sectionId),
+            (target) =>
+              rpc.bots.update(
+                { botId: target.id, sectionId },
+                { context: { spaceId: target.spaceId } },
+              ),
           )
         }
-        onToggleUnread={(unread) =>
+        onToggleUnread={(unread) => {
+          const targets = bulkBots.filter((target) => Boolean(target.unread) !== unread);
+          const hasOtherSpace = targets.some((target) => target.spaceId !== spaceId);
           runQuickBulk(
             unread ? "Mark as unread" : "Mark as read",
-            (target) =>
-              unread
+            targets,
+            (target) => {
+              if (target.spaceId === spaceId) {
+                return unread ? read.markBotUnread(target.id) : read.markBotRead(target.id);
+              }
+              return unread
                 ? rpc.threads.markUnread(
                     { botId: target.id },
                     { context: { spaceId: target.spaceId } },
@@ -207,10 +225,11 @@ export function ChatContextMenu({
                 : rpc.threads.markRead(
                     { botId: target.id },
                     { context: { spaceId: target.spaceId } },
-                  ),
-            false,
-          )
-        }
+                  );
+            },
+            hasOtherSpace,
+          );
+        }}
         onArchive={() => {
           onClose();
           onOpenBulkDialog?.({ kind: "archive", bots: bulkBots });

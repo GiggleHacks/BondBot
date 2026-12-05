@@ -1,6 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot, BotAvatarSet, BotSection, Group } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import { BOT_NAME_MAX_LENGTH, GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { useDeferredValue, useState } from "react";
@@ -169,9 +169,10 @@ export function ShellDialogs({
 
       {renameTarget ? (
         <RenameChatDialog
+          key={`${renameTarget.kind}:${renameTarget.chat.id}`}
           item={renameTarget.chat}
           noun={renameTarget.kind}
-          maxLength={BOT_NAME_MAX_LENGTH}
+          maxLength={renameTarget.kind === "group" ? GROUP_NAME_MAX_LENGTH : BOT_NAME_MAX_LENGTH}
           onCancel={() => setRenameTarget(null)}
           onConfirm={async (name) => {
             if (renameTarget.kind === "bot") {

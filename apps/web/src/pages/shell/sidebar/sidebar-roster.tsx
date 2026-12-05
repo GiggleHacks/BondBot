@@ -623,7 +623,10 @@ export function SidebarRoster({
                       state={chatMenu}
                       disabled={
                         item.chat.spaceId !== bootstrapMe?.spaceId &&
-                        !(bulkSelected && (bulk?.selectedIds.size ?? 0) >= 1)
+                        !(
+                          bulkSelected &&
+                          ((bulk?.selectedIds.size ?? 0) >= 2 || Boolean(bulk?.allSelected))
+                        )
                       }
                     >
                       {mini ? (

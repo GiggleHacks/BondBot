@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import type { BotSection } from "@rakazo/contracts";
 import {
   ContextMenuContent,
@@ -10,7 +11,7 @@ import {
 import { Archive, Bell, BellDot, Cpu, Folder, Pin, Send, Trash2 } from "lucide-react";
 import type { BulkBotTarget } from "./bulk-bot-actions";
 
-/** Right-click context menu for 2+ selected bots in the sidebar roster. */
+/** Right-click context menu for bulk-selected bots in the sidebar roster. */
 export function BulkBotContextMenu({
   bots,
   sections,
@@ -27,6 +28,7 @@ export function BulkBotContextMenu({
   bots: readonly BulkBotTarget[];
   sections: readonly BotSection[];
   activeSpaceId?: string;
+  /** Required by `lazyOverlay` to dismiss the menu if its lazy chunk fails to load. */
   onClose: () => void;
   onChangeModel: () => void;
   onSendPrompt: () => void;
@@ -36,40 +38,43 @@ export function BulkBotContextMenu({
   onArchive: () => void;
   onDelete: () => void;
 }) {
+  const { t } = useLingui();
   const count = bots.length;
   const anyUnpinned = bots.some((bot) => !bot.pinned);
   const anyRead = bots.some((bot) => !bot.unread);
   const allActiveSpace =
     Boolean(activeSpaceId) && bots.every((bot) => bot.spaceId === activeSpaceId);
+  const canMove =
+    allActiveSpace && (sections.length > 0 || bots.some((bot) => bot.sectionId !== null));
 
   return (
     <ContextMenuContent
-      aria-label={`Bulk actions for ${count} bots`}
+      aria-label={t`Bulk actions for ${count} bots`}
       data-testid="bulk-bot-context-menu"
       className="max-h-[min(440px,calc(100vh-16px))] w-[264px] overflow-y-auto"
     >
       <div className="px-2 py-1 text-label font-medium text-muted-foreground">
-        {`${count} ${count === 1 ? "bot" : "bots"} selected`}
+        {count === 1 ? t`1 bot selected` : t`${count} bots selected`}
       </div>
       <ContextMenuSeparator />
       <ContextMenuItem data-testid="bulk-menu-change-model" onClick={onChangeModel}>
         <Cpu />
-        Change Model…
+        {t`Change Model…`}
       </ContextMenuItem>
       <ContextMenuItem data-testid="bulk-menu-send-prompt" onClick={onSendPrompt}>
         <Send />
-        Send Prompt…
+        {t`Send Prompt…`}
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onClick={() => onTogglePinned(anyUnpinned)}>
         <Pin />
-        {anyUnpinned ? "Pin all" : "Unpin all"}
+        {anyUnpinned ? t`Pin all` : t`Unpin all`}
       </ContextMenuItem>
-      {allActiveSpace ? (
+      {canMove ? (
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <Folder />
-            Move to
+            {t`Move to`}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="max-h-[min(420px,calc(100vh-16px))] min-w-[180px] overflow-y-auto">
             {sections.map((section) => (
@@ -80,23 +85,23 @@ export function BulkBotContextMenu({
             ))}
             <ContextMenuItem onClick={() => onMoveToSection(null)}>
               <Folder />
-              Unassigned
+              {t`Unassigned`}
             </ContextMenuItem>
           </ContextMenuSubContent>
         </ContextMenuSub>
       ) : null}
       <ContextMenuItem onClick={() => onToggleUnread(anyRead)}>
         {anyRead ? <Bell /> : <BellDot />}
-        {anyRead ? "Mark as Unread" : "Mark as Read"}
+        {anyRead ? t`Mark as Unread` : t`Mark as Read`}
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem data-testid="bulk-menu-archive" onClick={onArchive}>
         <Archive />
-        Archive…
+        {t`Archive…`}
       </ContextMenuItem>
       <ContextMenuItem variant="destructive" data-testid="bulk-menu-delete" onClick={onDelete}>
         <Trash2 />
-        Delete…
+        {t`Delete…`}
       </ContextMenuItem>
     </ContextMenuContent>
   );

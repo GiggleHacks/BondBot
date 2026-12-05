@@ -56,6 +56,7 @@ MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contr
 - Known pre-existing test failures (24, identical on the baseline): ArtifactFileCard, SettingsOverlay, SpaceSettingOverrides, bot-panel, bot-settings, chat-header, message-hover-actions, type-scale; api voice.test.ts (ElevenLabs transcribe). Pre-existing type errors: ModelSwitcher.tsx:55, lib/voice-note.ts:21.
 
 ## Desktop default server comes from the build (2026-11-27)
+
 `RAKAZO_CLOUD_URL` used to be a literal in `apps/desktop/src/main/setup/setup-config.ts`. It is now
 taken from the environment at build time (`apps/desktop/scripts/build.mjs` inlines it) and validated,
 falling back to the local stack (`http://127.0.0.1:45173`) when unset — so a development build behaves

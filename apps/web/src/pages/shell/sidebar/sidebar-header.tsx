@@ -24,6 +24,7 @@ export function SidebarHeader({
   onSearch,
   allSelected = false,
   hasSelection = false,
+  hasSelectableBots,
   onToggleSelectAll,
   bots,
   setMobileSidebarOpen,
@@ -42,6 +43,7 @@ export function SidebarHeader({
   onSearch?: () => void;
   allSelected?: boolean;
   hasSelection?: boolean;
+  hasSelectableBots?: boolean;
   onToggleSelectAll?: () => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
@@ -86,16 +88,25 @@ export function SidebarHeader({
             </Button>
           </IconTooltip>
         ) : null}
-        {onToggleSelectAll && !mini && bots.length > 0 ? (
-          <IconTooltip label={allSelected ? "Clear selection" : "Select all bots"} side={labelSide}>
+        {onToggleSelectAll && !mini && !searchOpen && (hasSelectableBots ?? bots.length > 0) ? (
+          <IconTooltip
+            label={allSelected ? t`Clear selection` : t`Select all bots`}
+            side={labelSide}
+          >
             <Button
               variant="floating"
               size="icon"
-              aria-label={allSelected ? "Clear selection" : "Select all bots"}
+              aria-label={allSelected ? t`Clear selection` : t`Select all bots`}
               aria-pressed={allSelected}
               data-testid="sidebar-select-toggle"
               onClick={onToggleSelectAll}
-              className={`app-no-drag ${allSelected || hasSelection ? "text-primary ring-1 ring-primary/60" : ""}`}
+              className={`app-no-drag ${
+                allSelected
+                  ? "text-primary ring-1 ring-primary/60"
+                  : hasSelection
+                    ? "text-primary"
+                    : ""
+              }`}
             >
               <CheckSquare className={ICON} strokeWidth={STROKE} aria-hidden="true" />
             </Button>

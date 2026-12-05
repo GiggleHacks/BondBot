@@ -3,20 +3,44 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
-## Unreleased  Desktop build config for self-hosted servers
+## v0.21.6 / 1.23.6 (2026-12-05)  Proton Mail theme, chat palette & audit fixes
 
-- Desktop builds take their default server from the build-time `RAKAZO_CLOUD_URL` setting instead of an address hardcoded in source. Unset means the local stack.
-- Passkeys use `localhost` as the relying party when the default server is an IP address rather than a domain.
+- Appearance & chat colors: added the **Proton Mail** Carbon theme (`proton-mail`) and matching **Proton Mail** Spectrum palette (`spectrum-proton`), and refined the existing Spectrum chat palettes.
+- Bulk actions & voice fixes: prevented duplicate voice prompt sends in `BulkSendPromptDialog`, scoped bulk `Escape`/`Ctrl+A` shortcuts to the sidebar, fixed `Ctrl+click` selection anchor updates and partial-failure retries, fixed bulk Mark as Read/Unread cache updates, and expanded `VOICE_NOTES_STT_URL` fallback to TTS-only voice providers and `effectiveVoiceStatus`.
+- Settings, sidebar & CI: updated BondBot settings search entries to match current labels, excluded opt-in toggles from **Turn all on/off**, fixed `Connect apps` footer label measurement and `AppMarkStack` RTL spacing, resolved the Windows/Linux GitHub Release creation race, and cleared all repo check ratchets and Biome formatting errors.
+
+## v0.21.5 / 1.23.5 (2026-12-05)  Rename option on right-click and visible edit icon in BotSettings
+
+- Right-click menu: added **Rename…** with `RenameChatDialog` for bots and groups.
+- Bot settings: added a visible pencil edit icon and focused input styling on `InlineProfileField`, and ensured **Edit Profile** closes Multiview and the mobile drawer so BotSettings opens in view.
+
+## v0.21.4 / 1.23.4 (2026-12-05)  STT fallback return shape & test types
+
+- Fixed the `/api/voice/transcribe` `VOICE_NOTES_STT_URL` fallback return shape and context-menu test types.
+
+## v0.21.3 / 1.23.3 (2026-12-05)  Voice dictation in bulk Send Prompt dialog
+
+- Added voice recording and transcription controls (Mic, Discard, Stop & transcribe, Stop & send) to the bulk **Send Prompt** dialog.
+- Allowed `/api/voice/transcribe` to fall back to `VOICE_NOTES_STT_URL` when no workspace voice credential is configured.
+
+## v0.21.2 / 1.23.2 (2026-12-05)  Fix bulk right-click crash and remove selection pill
+
+- Replaced standalone `ContextMenuLabel` with a plain header in `BulkBotContextMenu` to satisfy Base UI's `MenuGroupLabel` invariant, and removed the floating bottom selection pill.
+
+## v0.21.1 / 1.23.1 (2026-12-05)  Refined bulk selection & model/prompt dialogs
+
+- Removed the top selection bar and inline checkboxes so sidebar rows stay stationary; turned the header Select toggle into **Select all / Clear**; replaced the bulk Change Model popover with an inline model picker and effort pills; enlarged the bulk Send Prompt dialog.
 
 ## v0.21.0 / 1.23.0 (2026-12-05)  Multi-bot bulk selection & VPN alert fix
 
-- Multi-bot selection: Windows-style selection in the sidebar with click-and-drag marquee boxes, `Ctrl/Cmd+click` toggle, `Shift+click` range, `Ctrl/Cmd+A` / **All** select-all, `Escape` clear, and a **Select bots** toggle.
-- Bulk actions: right-click selected bots (or use the selection bar) to open bulk **Change Model** (model + effort level, Space default, or effort-only), **Send Prompt** (with confirmation warning for 5+ bots), **Move to** section, **Pin/Unpin all**, **Mark as Read/Unread**, **Archive**, and **Delete** with bounded concurrency and per-bot retry on failure.
+- Multi-bot selection: Windows-style selection in the sidebar with click-and-drag marquee boxes, `Ctrl/Cmd+click` toggle, `Shift+click` range, `Ctrl/Cmd+A`, `Escape` clear, and a header **Select all** toggle.
+- Bulk actions: right-click selected bots to open bulk **Change Model** (model + effort level, Space default, or effort-only), **Send Prompt** (with confirmation warning for 5+ bots), **Move to** section, **Pin/Unpin all**, **Mark as Read/Unread**, **Archive**, and **Delete** with bounded concurrency and per-bot retry on failure.
 - VPN alerts: bots without a VPN profile or Kill Switch stay in `direct` state and no longer show `VPN stopped working` / `VPN BLOCKED` alerts when unreachable.
+- Settings & releases: added opt-in BondBot switches for **Timezone prompt**, **Bot-coloured bubbles**, and **Connect apps button** (with connected app logos), passed `RAKAZO_CLOUD_URL` and `RAKAZO_PASSKEY_RP_ID` into Windows and Linux release builds, and published Linux AppImage builds.
 
 ## v0.20.1 / 1.22.1 (2026-12-05)  Hide the sidebar
 
-- Sidebar: a new button in the sidebar header hides the whole sidebar on desktop, leaving the chat the full window (the Chats/Board rail stays). A show button at the top left of the chat and Multiview headers brings it back at its previous width, icon strip included. The choice is remembered per account, and the sidebar toggle and New shortcuts also bring it back.
+- Sidebar: a new button in the sidebar footer hides the whole sidebar on desktop, leaving the chat the full window (the Chats/Board rail stays). A show button at the top left of the chat and Multiview headers brings it back at its previous width, icon strip included. The choice is remembered per account, and the sidebar toggle and New shortcuts also bring it back.
 
 ## v0.20.0 / 1.22.0 (2026-12-05)  Rakazo update, privacy checks, network card, pixel model-switch wave
 

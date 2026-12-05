@@ -266,11 +266,12 @@ export function RenameChatDialog({
   const { t } = useLingui();
   const nameId = useId();
   const [name, setName] = useState(item.name);
-  const save = useSave({ save: (next: string) => onConfirm(next), closesScreen: true });
+  const save = useSave({
+    save: (next: string) => onConfirm(next),
+    closesScreen: true,
+    failed: noun === "group" ? t`Could not rename group` : t`Could not rename bot`,
+  });
   const saving = save.pending;
-  const error =
-    save.error &&
-    errorText(save.error, noun === "group" ? t`Could not rename group` : t`Could not rename bot`);
   const trimmed = name.trim();
   const unchanged = trimmed === item.name.trim();
 
@@ -301,11 +302,6 @@ export function RenameChatDialog({
               autoFocus
             />
           </label>
-          {error ? (
-            <p role="alert" className="text-body text-destructive">
-              {error}
-            </p>
-          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
               <Trans>Cancel</Trans>

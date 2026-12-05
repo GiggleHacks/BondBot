@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -299,6 +299,54 @@ describe("BulkSendPromptDialog", () => {
       '[data-testid="bulk-send-prompt-input"]',
     ) as HTMLTextAreaElement;
     expect(textarea.value).toBe("Check all bots status now");
+  });
+
+  it("sends voice stop-and-send prompt only once under StrictMode", async () => {
+    const { dictation } = await import("../../../lib/calls/dictation");
+    let capturedOnFinal: ((text: string) => void) | undefined;
+    let notify:
+      | ((snap: { status: "idle" | "listening" | "transcribing"; transcript: string }) => void)
+      | undefined;
+    vi.spyOn(dictation, "subscribe").mockImplementation((fn) => {
+      notify = fn;
+      fn({ status: "idle", transcript: "" });
+      return () => {};
+    });
+    vi.spyOn(dictation, "listen").mockImplementation(async (opts) => {
+      capturedOnFinal = opts.onFinal;
+      notify?.({ status: "listening", transcript: "deploy now" });
+    });
+    vi.spyOn(dictation, "submitHold").mockImplementation(() => {
+      notify?.({ status: "idle", transcript: "" });
+      capturedOnFinal?.("Deploy now");
+    });
+
+    const send = vi.fn(async () => ({}));
+    const onClose = vi.fn();
+    const rpc = { threads: { send } } as unknown as Parameters<
+      typeof BulkSendPromptDialog
+    >[0]["rpc"];
+    act(() => {
+      root.render(
+        <StrictMode>
+          <BulkSendPromptDialog bots={makeBots(2)} rpc={rpc} onClose={onClose} />
+        </StrictMode>,
+      );
+    });
+
+    const micBtn = container.querySelector('[data-testid="bulk-voice-mic"]') as HTMLButtonElement;
+    await act(async () => {
+      micBtn.click();
+    });
+    const sendVoiceBtn = container.querySelector(
+      '[data-testid="bulk-voice-send"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      sendVoiceBtn.click();
+    });
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 

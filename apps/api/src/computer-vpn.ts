@@ -104,8 +104,7 @@ function supervisorCredentials(
   env: SupervisorVpnEnv | undefined,
 ): { url: string; token: string } | undefined {
   if (
-    !env ||
-    env.sandboxProvider !== "docker" ||
+    env?.sandboxProvider !== "docker" ||
     !env.sandboxSupervisorToken ||
     !env.sandboxSupervisorUrl
   ) {
