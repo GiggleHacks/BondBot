@@ -18,7 +18,7 @@ import {
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
-import { FIXED_USER_BUBBLE } from "../use-active-chat";
+import { useUserBubble } from "../use-active-chat";
 import {
   MULTIVIEW_DEFAULT_CHAT_HEIGHT,
   MULTIVIEW_MAX_CHAT_HEIGHT,
@@ -192,7 +192,7 @@ export function MultiviewMiniChat({
     }),
     [],
   );
-  const userBubble = FIXED_USER_BUBBLE;
+  const userBubble = useUserBubble(bot);
   const draftKey = composerDraftKey({ botId: bot.id });
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
   function editDraft(text: string) {
