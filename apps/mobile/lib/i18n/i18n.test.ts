@@ -74,15 +74,10 @@ describe("mobile i18n", () => {
     ["zh-TW", "公開伺服器需要使用 https://。HTTP 僅適用於區域網路。"],
   ] as const)("shows the HTTPS validation error in %s", async (locale, error) => {
     const { resetI18nForTests } = await import("./i18n");
-    const { probeApiBase } = await import("../api/endpoint");
+    const { normalizeApiBase } = await import("../api/endpoint");
     resetI18nForTests(locale);
 
-    const fetchImpl = vi.fn<typeof fetch>();
-    await expect(probeApiBase("http://public.example", fetchImpl)).resolves.toEqual({
-      ok: false,
-      error,
-    });
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(normalizeApiBase("http://public.example")).toEqual({ ok: false, error });
   });
 
   it.each([

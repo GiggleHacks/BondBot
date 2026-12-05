@@ -30,9 +30,11 @@ describe("normalizeApiBase", () => {
       ok: true,
       url: "http://192.168.1.20:3100",
     });
-    expect(normalizeApiBase("http://app.example.com")).toEqual({
-      ok: false,
-      error: "Public servers need https://. HTTP only works on your local network.",
+    expect(
+      normalizeApiBase("http://app.example.com:8443/rpc", { upgradePublicHttp: true }),
+    ).toEqual({
+      ok: true,
+      url: "https://app.example.com:8443",
     });
   });
 
@@ -108,16 +110,16 @@ describe("display and warnings", () => {
 });
 
 describe("probeApiBase", () => {
-  it("accepts a Rakazo /rpc/health response", async () => {
+  it("probes a public HTTP input over HTTPS and saves the HTTPS origin", async () => {
     const fetchImpl = vi.fn(
       async () =>
         new Response(JSON.stringify({ json: { ok: true, version: "0.1.0" } }), { status: 200 }),
     ) as unknown as typeof fetch;
-    await expect(probeApiBase("https://app.example.com", fetchImpl)).resolves.toEqual({
+    await expect(probeApiBase("http://app.example.com", fetchImpl)).resolves.toEqual({
       ok: true,
       url: "https://app.example.com",
     });
-    expect(fetchImpl).toHaveBeenCalledWith(
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
       "https://app.example.com/rpc/health",
       expect.objectContaining({ method: "POST" }),
     );

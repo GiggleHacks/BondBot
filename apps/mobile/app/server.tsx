@@ -70,7 +70,7 @@ export default function ServerScreen() {
     announceToScreenReader(message);
   }
 
-  const parsedDraft = normalizeApiBase(draft);
+  const parsedDraft = normalizeApiBase(draft, { upgradePublicHttp: true });
   const warning = parsedDraft.ok ? apiBaseWarning(parsedDraft.url) : null;
 
   // A saved server brings the headers it was set up with; typing an address uses the rows.
