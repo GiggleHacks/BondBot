@@ -43,3 +43,13 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - After opening a PR, follow `.agents/skills/pr-watch/SKILL.md` until CI and review bots finish. Before fixing a bot finding, decide whether the code belongs; refute wrong findings with evidence instead of adding guards, and fix real ones in one push.
 - When reviewing a PR, judge it against this file and recommend removing code that does not belong.
 - New convention that can be checked mechanically: add a check under `scripts/checks/` (see its README) instead of prose here.
+
+## BondBot fork
+
+These rules are for BondBot, this fork of Rakazo. Where they differ from the rules above, they win.
+
+- Pull requests go to `main` on `GiggleHacks/BondBot`. Never commit or push to `main` directly. Work on a feature branch, and delete it once its PR is merged or closed.
+- Never hardcode a hostname, IP address or private network name in tracked files, docs and examples included. Read it from an env var set in an untracked `.env` file (or a CI variable), and commit only a `.env.example` with the value left empty.
+- One PR may batch up to 5 or 6 small features. A large feature gets a PR of its own.
+- Request a Copilot review on every PR (`gh pr edit <number> --add-reviewer @copilot`). The repository does not request one by itself.
+- A release bumps the BondBot version in `apps/web/src/lib/bondbot-version.ts` and `apps/desktop/package.json`, bumps the API version in `packages/contracts/src/bondbot-version.ts`, and adds an entry to `docs/bondbot/CHANGELOG-BONDBOT.md`. A version bump that lands on `main` builds the Windows release.

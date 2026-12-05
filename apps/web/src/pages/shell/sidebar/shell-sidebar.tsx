@@ -23,6 +23,7 @@ import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
+import { useBotsSidebarHidden } from "./sidebar-layout";
 import type { SidebarSearch } from "./use-sidebar-search";
 
 /** Focuses the search box once it renders, its text selected so typing replaces it. */
@@ -109,6 +110,7 @@ export function ShellSidebar({
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
+  const { hidden } = useBotsSidebarHidden();
   const {
     query,
     setQuery,
@@ -144,19 +146,19 @@ export function ShellSidebar({
         }`}
       />
       <Sidebar
-        collapsible={isMobile ? "none" : "icon"}
+        collapsible={isMobile ? "none" : hidden ? "offcanvas" : "icon"}
         side={document.documentElement.dir === "rtl" ? "right" : "left"}
         data-testid="bots-sidebar"
         data-space-switch="sidebar"
-        inert={isMobile && !mobileOpen ? true : undefined}
-        aria-hidden={isMobile && !mobileOpen ? true : undefined}
+        inert={(isMobile && !mobileOpen) || hidden ? true : undefined}
+        aria-hidden={(isMobile && !mobileOpen) || hidden ? true : undefined}
         data-bots-sidebar-density={density}
         data-collapsed={collapsed ? "true" : "false"}
         className={
           isMobile
             ? `absolute inset-y-0 start-0 z-40 flex w-full shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
             : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
-              `h-full overflow-hidden border-sidebar-border ${rail ? "data-[side=left]:left-18 data-[side=right]:right-18" : ""}`
+              `h-full overflow-hidden border-sidebar-border ${rail && !hidden ? "data-[side=left]:left-18 data-[side=right]:right-18" : ""}`
         }
       >
         <SidebarHeader

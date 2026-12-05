@@ -20,6 +20,16 @@ export function writeBotsSidebarCollapsed(
   if (storageKey) writeStoredString(storageKey, collapsed ? "1" : null);
 }
 
+const HIDDEN_PREFIX = "rakazo:bots-sidebar-hidden:";
+
+export function readBotsSidebarHidden(userId: string | null | undefined): boolean {
+  return userId ? readStoredString(`${HIDDEN_PREFIX}${userId}`) === "1" : false;
+}
+
+export function writeBotsSidebarHidden(userId: string | null | undefined, hidden: boolean): void {
+  if (userId) writeStoredString(`${HIDDEN_PREFIX}${userId}`, hidden ? "1" : null);
+}
+
 export const BOTS_SIDEBAR_MINI_WIDTH = 72;
 export const BOTS_SIDEBAR_DEFAULT_WIDTH = 316;
 export const BOTS_SIDEBAR_MIN_WIDTH = 240;

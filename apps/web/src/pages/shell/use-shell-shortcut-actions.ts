@@ -9,6 +9,7 @@ import type { Panel } from "./right-panel-state";
 import type { ShellOverlay } from "./shell-overlay-url";
 import { cycleBotId, findPanelAction, useShellShortcuts } from "./shell-shortcuts";
 import { focusSidebarSearch } from "./sidebar/shell-sidebar";
+import type { SidebarView } from "./sidebar/use-sidebar-view";
 
 /**
  * What each shell shortcut does, and the state the shortcuts open: the shortcut list, the chat's
@@ -34,8 +35,7 @@ export function useShellShortcutActions({
   isMobileSidebar,
   mobileSidebarOpen,
   setMobileSidebarOpen,
-  sidebarCollapsed,
-  setSidebarCollapsed,
+  sidebar,
   openSidebarSearch,
   modelShortcuts,
   refreshThread,
@@ -60,8 +60,7 @@ export function useShellShortcutActions({
   isMobileSidebar: boolean;
   mobileSidebarOpen: boolean;
   setMobileSidebarOpen: Dispatch<SetStateAction<boolean>>;
-  sidebarCollapsed: boolean;
-  setSidebarCollapsed: (collapsed: boolean) => void;
+  sidebar: Pick<SidebarView, "collapsed" | "setCollapsedPref" | "hidden" | "setHiddenPref">;
   openSidebarSearch: () => void;
   modelShortcuts: {
     open: boolean;
@@ -114,6 +113,8 @@ export function useShellShortcutActions({
           setCommandPaletteOpen((open) => !open);
           return true;
         case "new":
+          // The menu opens from the sidebar's own button.
+          if (sidebar.hidden) sidebar.setHiddenPref(false);
           setCreateMenuOpen(true);
           return true;
         case "shortcuts":
@@ -128,12 +129,16 @@ export function useShellShortcutActions({
       if (computerOpen) return false;
       if (shortcut.type === "toggle-sidebar") {
         if (isMobileSidebar) setMobileSidebarOpen((open) => !open);
-        else setSidebarCollapsed(!sidebarCollapsed);
+        else if (sidebar.hidden) sidebar.setHiddenPref(false);
+        else sidebar.setCollapsedPref(!sidebar.collapsed);
         return true;
       }
       if (shortcut.type === "search") {
         if (isMobileSidebar) setMobileSidebarOpen(true);
-        else if (sidebarCollapsed) setSidebarCollapsed(false);
+        else {
+          if (sidebar.hidden) sidebar.setHiddenPref(false);
+          if (sidebar.collapsed) sidebar.setCollapsedPref(false);
+        }
         openSidebarSearch();
         focusSidebarSearch();
         return true;

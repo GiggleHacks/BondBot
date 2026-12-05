@@ -22,6 +22,7 @@ import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/com
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
+import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MessagePinsMenu } from "./message-pins";
 
@@ -92,12 +93,13 @@ export function ChatHeader({
           variant="floating"
           size="icon-lg"
           data-navigation-trigger=""
-          aria-label="Back to chats"
+          aria-label={t`Open navigation`}
           onClick={onOpenNavigation}
           className="app-no-drag md:hidden"
         >
           <ChevronLeft strokeWidth={1.75} className="size-5" />
         </Button>
+        <ShowSidebarButton />
         <MessagePinsMenu />
       </div>
       <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">

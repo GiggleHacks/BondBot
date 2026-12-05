@@ -5,13 +5,15 @@ import { useMemo, useState } from "react";
 import { useDesktopBadge } from "../../../lib/platform/use-desktop-badge";
 import {
   readBotsSidebarCollapsed,
+  readBotsSidebarHidden,
   writeBotsSidebarCollapsed,
+  writeBotsSidebarHidden,
 } from "../../../lib/preferences/bots-sidebar-pref";
 import type { SnoozedChat } from "./snoozed-chats";
 import { countUnreadChats, sidebarGroupsForSpaces } from "./space-sidebar";
 
 /**
- * What the sidebar shows: whether it is collapsed, every space's chats grouped for the roster, the
+ * What the sidebar shows: whether it is collapsed or hidden, every space's chats grouped for the roster, the
  * snoozed ones, and the unread count on the Dock badge.
  */
 export function useSidebarView({
@@ -38,14 +40,20 @@ export function useSidebarView({
   const { t } = useLingui();
   // Read while rendering, so returning to chats does not animate the sidebar shut.
   const [collapsed, setCollapsed] = useState(() => readBotsSidebarCollapsed(userId));
+  const [hidden, setHidden] = useState(() => readBotsSidebarHidden(userId));
   const [collapsedFor, setCollapsedFor] = useState(userId);
   if (collapsedFor !== userId) {
     setCollapsedFor(userId);
     setCollapsed(readBotsSidebarCollapsed(userId));
+    setHidden(readBotsSidebarHidden(userId));
   }
   function setCollapsedPref(next: boolean) {
     setCollapsed(next);
     writeBotsSidebarCollapsed(userId, next);
+  }
+  function setHiddenPref(next: boolean) {
+    setHidden(next);
+    writeBotsSidebarHidden(userId, next);
   }
   const mini = collapsed && !isMobile;
 
@@ -97,5 +105,17 @@ export function useSidebarView({
       .map((chat) => ({ kind: "group" as const, chat })),
   ]);
 
-  return { collapsed, setCollapsed, setCollapsedPref, mini, sidebarGroups, snoozed };
+  return {
+    collapsed,
+    setCollapsed,
+    setCollapsedPref,
+    // The phone drawer has its own open state.
+    hidden: hidden && !isMobile,
+    setHiddenPref,
+    mini,
+    sidebarGroups,
+    snoozed,
+  };
 }
+
+export type SidebarView = ReturnType<typeof useSidebarView>;

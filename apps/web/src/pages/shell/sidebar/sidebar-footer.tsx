@@ -12,6 +12,7 @@ import {
   Link2,
   LogOut,
   MonitorDown,
+  PanelLeftClose,
   Plus,
   ScrollText,
   Settings,
@@ -25,6 +26,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useDesktopBuilds } from "../../../lib/platform/desktop-download";
 import type { Organization } from "../../../lib/spaces/organizations";
+import { useBotsSidebarHidden } from "./sidebar-layout";
 
 type Props = {
   mini?: boolean;
@@ -97,6 +99,7 @@ export function SidebarFooter({
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
+  const { setHidden } = useBotsSidebarHidden();
   const [failedImage, setFailedImage] = useState<string | null>(null);
   return (
     <div
@@ -289,6 +292,18 @@ export function SidebarFooter({
           </Button>
         </IconTooltip>
       ) : null}
+      <IconTooltip label={t`Hide sidebar`}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t`Hide sidebar`}
+          data-testid="sidebar-hide"
+          onClick={() => setHidden(true)}
+          className={`text-muted-foreground max-md:hidden ${mini || update.available ? "" : "ms-auto"}`}
+        >
+          <PanelLeftClose className="rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+      </IconTooltip>
     </div>
   );
 }

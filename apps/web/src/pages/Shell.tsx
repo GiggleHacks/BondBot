@@ -391,8 +391,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     isMobileSidebar,
     mobileSidebarOpen,
     setMobileSidebarOpen,
-    sidebarCollapsed: sidebar.collapsed,
-    setSidebarCollapsed: sidebar.setCollapsedPref,
+    sidebar,
     openSidebarSearch: () => search.setSearchOpen(true),
     modelShortcuts,
     refreshThread,
@@ -657,9 +656,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const shell = (
     <BotsSidebarLayout
       userId={userId}
-      collapsed={sidebar.collapsed}
-      onCollapsedChange={sidebar.setCollapsedPref}
-      onPreviewCollapsedChange={sidebar.setCollapsed}
+      sidebar={sidebar}
       computerOpen={computerOpen}
       data-testid="shell-root"
       data-ready={shellReady}
