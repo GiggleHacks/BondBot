@@ -685,8 +685,9 @@ it.each([true, false])(
       ),
     ).toMatchObject({
       reasoning,
-      // BondBot offers thinking on every compatible model, whatever the connection saved.
-      thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+      thinkingLevels: reasoning
+        ? ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        : ["off"],
     });
   },
 );
