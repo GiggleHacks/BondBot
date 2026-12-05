@@ -198,9 +198,9 @@ function buildManualCommands(mode: BondbotUpdateMode): string[] {
     ];
   }
   return [
-    `git clone --branch ${BONDBOT_GITHUB_BRANCH} --single-branch ${BONDBOT_REPO_URL}.git /tmp/bondbot-src`,
-    "docker build -f /tmp/bondbot-src/infra/compose/Dockerfile -t rakazo-voice:local /tmp/bondbot-src",
-    "docker compose up -d --no-build api worker web supervisor",
+    "docker compose pull api worker web supervisor computer",
+    "docker compose run --rm migrate",
+    "docker compose up -d api worker web supervisor",
   ];
 }
 

@@ -12,6 +12,12 @@ const BUILDS = [
     contentType: "application/vnd.microsoft.portable-executable",
   },
   {
+    route: "/api/desktop/linux",
+    file: "BondBot.AppImage",
+    label: "Linux",
+    contentType: "application/octet-stream",
+  },
+  {
     route: "/api/desktop/mac",
     file: "BondBot.dmg",
     label: "macOS",

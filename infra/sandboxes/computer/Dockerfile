@@ -88,6 +88,19 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     jq \
     openssh-client \
     unzip \
+    zip \
+    wget \
+    tmux \
+    nano \
+    dnsutils \
+    iputils-ping \
+    ffmpeg \
+    yt-dlp \
+    nodejs \
+    npm \
+    python3-pip \
+    python3-venv \
+    sudo \
     xclip \
     xsel \
     poppler-utils \
@@ -110,6 +123,11 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
   && sqlite3 --version \
   && groupadd --gid 1000 rakazo \
   && useradd --uid 1000 --gid rakazo --create-home --shell /bin/bash rakazo \
+  && printf 'rakazo ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/rakazo \
+  && chmod 440 /etc/sudoers.d/rakazo \
+  && node --version \
+  && ffmpeg -version | head -n 1 \
+  && yt-dlp --version \
   && mkdir -p /etc/rakazo/fluxbox /etc/chromium/policies/managed /etc/brave/policies/managed /etc/opt/chrome/policies/managed \
   && printf '%s\n' '#!/bin/sh' 'exec xsetroot -solid "#111113" "$@"' > /usr/bin/fbsetbg \
   && chmod +x /usr/bin/fbsetbg \

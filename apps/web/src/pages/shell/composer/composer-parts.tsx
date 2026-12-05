@@ -3,8 +3,9 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, MicOff, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
+import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
@@ -212,6 +213,7 @@ export function ComposerActions({
   talk,
   running,
   showTalk,
+  talkUnavailableHint,
   talkDisabled,
   sendDisabled,
   stopDisabled,
@@ -226,6 +228,8 @@ export function ComposerActions({
   running: boolean;
   /** Hold-to-talk shows beside Send whenever voice notes are enabled. */
   showTalk: boolean;
+  /** Shown on a disabled mic button when voice notes are on in settings but blocked (e.g. plain HTTP). */
+  talkUnavailableHint?: string;
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   stopDisabled: boolean;
@@ -245,6 +249,23 @@ export function ComposerActions({
     : undefined;
   // An empty draft keeps the quiet disabled look either way; the bot's color shows once it can go.
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
+  const talkControl = showTalk ? (
+    <HoldToTalkControls talk={talk} disabled={talkDisabled} />
+  ) : talkUnavailableHint ? (
+    <IconTooltip label={talkUnavailableHint}>
+      <span className="inline-flex">
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled
+          aria-label={talkUnavailableHint}
+          className="rounded-full text-muted-foreground opacity-50"
+        >
+          <MicOff size={16} strokeWidth={2} aria-hidden="true" />
+        </Button>
+      </span>
+    </IconTooltip>
+  ) : null;
   return (
     <div
       ref={actionsRef}
@@ -257,7 +278,7 @@ export function ComposerActions({
         <HoldToTalkControls talk={talk} />
       ) : running ? (
         <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
+          {talkControl}
           <Button
             size="icon"
             aria-label={t`Send`}
@@ -281,7 +302,7 @@ export function ComposerActions({
         </>
       ) : (
         <>
-          {showTalk ? <HoldToTalkControls talk={talk} disabled={talkDisabled} /> : null}
+          {talkControl}
           <Button
             size="icon"
             aria-label={t`Send`}

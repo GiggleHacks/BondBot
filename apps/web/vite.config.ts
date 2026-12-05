@@ -17,6 +17,7 @@ import { apiProxy } from "./server/api-proxy.js";
 import { withInstanceThemeLink } from "./server/instance-theme.js";
 import {
   attachDesktopStackProbe,
+  attachHostStats,
   attachNovncProxy,
   attachPreviewMiddleware,
   sharedPageHeaders,
@@ -106,6 +107,7 @@ export default defineConfig(({ command, mode }) => {
             next();
           });
           server.middlewares.use(sharedPageHeaders);
+          attachHostStats(server, settings);
           if (instanceTheme) server.middlewares.use(instanceTheme);
           attachDesktopStackProbe(server, settings);
           // The hosts the running server allows, as Vite resolved them, for proxied upgrades.

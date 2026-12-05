@@ -969,6 +969,14 @@ const ComposerBody = memo(function Composer({
           talk={talk}
           running={running}
           showTalk={canRecordVoiceNote}
+          talkUnavailableHint={
+            voiceNotesEnabled &&
+            !canRecordVoiceNote &&
+            typeof window !== "undefined" &&
+            !window.isSecureContext
+              ? "Voice notes require HTTPS or localhost."
+              : undefined
+          }
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           stopDisabled={sending}
