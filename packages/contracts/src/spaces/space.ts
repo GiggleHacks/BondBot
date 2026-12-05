@@ -162,6 +162,7 @@ export const SpaceChangeKind = z.enum([
   "messagePins",
   "integrations",
   "vault",
+  "vpn",
   /** Work is waiting for one of the user's paired phones. */
   "deviceWork",
 ]);

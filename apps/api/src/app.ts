@@ -118,7 +118,6 @@ import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
 import { mountVoiceHttpRoutes } from "./calls/voice.js";
-import { reconcileAllComputerVpns } from "./computer-vpn.js";
 import { homeRetentionSweep } from "./computers/home-retention.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
@@ -171,6 +170,7 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
 import { mountVoiceNotes } from "./voice/mount-voice-notes.js";
+import { startComputerVpnRuntime } from "./vpn/vpn-monitor.js";
 import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
@@ -656,7 +656,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
 
-  void reconcileAllComputerVpns(prisma, env);
+  startComputerVpnRuntime({ prisma, env, events, signal: shutdown.signal });
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&

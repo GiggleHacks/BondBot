@@ -1,20 +1,28 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { BotVpnStatus, ComputerVpnOverview, SetComputerVpnInput } from "@rakazo/contracts";
+import type {
+  BotVpnStatus,
+  ComputerVpnOverview,
+  ResolveVpnSwitchPromptInput,
+  SetComputerVpnInput,
+} from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { countryNameFor, UNKNOWN_COUNTRY } from "../../components/vpn/vpn-labels";
+import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import type { OpsecWarning } from "../../components/vpn/vpn-opsec";
 import { vpnOpsecWarnings } from "../../components/vpn/vpn-opsec";
 import type { createSpaceRpc } from "../../lib/query/rpc";
+import { vpnChanges } from "../../lib/query/space-changes";
 import { useEventListener } from "../../lib/use-event-listener";
 import { playVpnSound, primeVpnAudio } from "../../lib/vpn-sounds";
 
 export interface ComputerVpnController {
   overview: ComputerVpnOverview | null;
   pendingBotId: string | null;
+  resolvingPromptId?: string | null;
   refreshVpn: () => Promise<void>;
   setBotVpn: (input: SetComputerVpnInput) => Promise<BotVpnStatus | null>;
+  /** Approves switching to a fallback VPN or declines and keeps the current state/Kill Switch. */
+  resolveSwitchPrompt?: (input: ResolveVpnSwitchPromptInput) => Promise<ComputerVpnOverview | null>;
   /** Applies a fresh overview returned by a mutation such as one-click VPN setup. */
   applyOverview?: (next: ComputerVpnOverview) => void;
   /** Optional override for tests; production uses `rpc.computer.setupVpn()` via `useSave`. */
@@ -26,10 +34,7 @@ export interface ComputerVpnController {
   openVpnSettings?: () => void;
 }
 
-const POLL_MS = 15_000;
-
-/** Nobody looks at a hidden tab, and an offline browser cannot answer. */
-function pollingAllowed(): boolean {
+function activeTabOnline(): boolean {
   return document.visibilityState !== "hidden" && navigator.onLine !== false;
 }
 
@@ -90,7 +95,10 @@ export function isBotVpnBroken(status: BotVpnStatus | undefined): boolean {
   );
 }
 
-/** Polls live per-computer VPN state and exit IPs, and exposes mutations. */
+/**
+ * Tracks live per-computer VPN state, exit IPs, and fallback switch prompts.
+ * Updates reactively from server `"vpn"` Space signals and on tab focus/reconnect (no 15s polling).
+ */
 export function useComputerVpn({
   rpc,
   spaceId,
@@ -110,14 +118,16 @@ export function useComputerVpn({
   const overviewRef = useRef<ComputerVpnOverview | null>(null);
   overviewRef.current = overview;
   const [pendingBotId, setPendingBotId] = useState<string | null>(null);
+  const [resolvingPromptId, setResolvingPromptId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [polling, setPolling] = useState(pollingAllowed);
   // Counts requests, so an answer arriving after a newer request (or a space change) is dropped.
   const latestRequest = useRef(0);
   const previousStates = useRef(new Map<string, BotVpnStatus["state"]>());
   const alertedOutages = useRef(new Map<string, string>());
-  const hasPolled = useRef(false);
+  const hasLoaded = useRef(false);
 
+  const rpcRef = useRef(rpc);
+  rpcRef.current = rpc;
   const botNamesRef = useRef(botNames);
   botNamesRef.current = botNames;
   const onOpenBotVpnRef = useRef(onOpenBotVpn);
@@ -131,17 +141,15 @@ export function useComputerVpn({
     }
     alertedOutages.current.clear();
     previousStates.current.clear();
-    hasPolled.current = false;
+    hasLoaded.current = false;
   }, []);
-
-  const updatePolling = () => setPolling(pollingAllowed());
-  useEventListener(document, "visibilitychange", updatePolling);
-  useEventListener(window, "online", updatePolling);
-  useEventListener(window, "offline", updatePolling);
 
   const notifyOutages = useCallback((next: ComputerVpnOverview) => {
     if (!next.supported) return;
     const seen = new Set<string>();
+    const promptsByComputer = new Map(
+      (next.pendingPrompts ?? []).map((prompt) => [prompt.computerId, prompt]),
+    );
     let playedSound = false;
     for (const [botId, status] of Object.entries(next.bots)) {
       seen.add(botId);
@@ -153,11 +161,12 @@ export function useComputerVpn({
         }
         continue;
       }
-      const outageKey = `${status.state}:${status.vpnProfile ?? ""}`;
+      const prompt = promptsByComputer.get(status.computerId);
+      const outageKey = `${status.state}:${status.vpnProfile ?? ""}:${prompt?.id ?? ""}`;
       if (alertedOutages.current.get(botId) === outageKey) continue;
       alertedOutages.current.set(botId, outageKey);
 
-      if (hasPolled.current && prevState && prevState !== "blocked" && prevState !== "fallback") {
+      if (hasLoaded.current && prevState && prevState !== "blocked" && prevState !== "fallback") {
         if (!playedSound) {
           playVpnSound("error");
           playedSound = true;
@@ -166,12 +175,20 @@ export function useComputerVpn({
       const botName = botNamesRef.current?.get(botId) ?? "Bot";
       const label = vpnOutageLabel(status, next);
       const where = label ? ` (${label})` : "";
+      const suggested = prompt?.suggestedProfile
+        ? next.profiles.find((p) => p.id === prompt.suggestedProfile)
+        : undefined;
       const message =
-        status.state === "blocked"
-          ? `${botName}'s VPN${where} stopped working. Internet is blocked by Kill Switch.`
-          : `${botName}'s VPN${where} dropped. Traffic fell back to direct connection.`;
+        suggested && status.state === "blocked"
+          ? `${botName}'s VPN${where} stopped working. Switch to ${vpnProfileLabel(suggested)}?`
+          : status.state === "blocked"
+            ? `${botName}'s VPN${where} stopped working. Internet is blocked by Kill Switch.`
+            : `${botName}'s VPN${where} dropped. Traffic fell back to direct connection.`;
       const action = onOpenBotVpnRef.current
-        ? { label: "Fix VPN", onClick: () => onOpenBotVpnRef.current?.(botId) }
+        ? {
+            label: suggested ? "Review switch" : "Fix VPN",
+            onClick: () => onOpenBotVpnRef.current?.(botId),
+          }
         : openSettings.current
           ? { label: "VPN settings", onClick: () => openSettings.current?.() }
           : undefined;
@@ -189,34 +206,40 @@ export function useComputerVpn({
         toast.dismiss(vpnToastId(botId));
       }
     }
-    hasPolled.current = true;
+    hasLoaded.current = true;
   }, []);
 
-  const refreshVpn = useCallback(async () => {
-    if (!spaceId) return;
-    const request = ++latestRequest.current;
-    try {
-      const next = await rpc.computer.vpnState();
-      if (request !== latestRequest.current) return;
+  const commitOverview = useCallback(
+    (next: ComputerVpnOverview) => {
       setLoadError(null);
       notifyOutages(next);
       toastNewOpsecWarnings(
         vpnOpsecWarnings(next, (botId) => botNamesRef.current?.get(botId) ?? "A bot"),
         onOpenBotVpnRef.current,
       );
-      // Same answer as the last one: keep the object so nothing downstream re-renders.
       setOverview((current) =>
         current && JSON.stringify(current) === JSON.stringify(next) ? current : next,
       );
+    },
+    [notifyOutages],
+  );
+
+  const refreshVpn = useCallback(async () => {
+    if (!spaceId) return;
+    const request = ++latestRequest.current;
+    try {
+      const next = await rpcRef.current.computer.vpnState();
+      if (request !== latestRequest.current) return;
+      commitOverview(next);
     } catch (error) {
       if (request === latestRequest.current && !overviewRef.current) {
         setLoadError(
           error instanceof Error ? error.message : "Could not check the server's VPN status.",
         );
       }
-      // Transient status poll failure should not break the shell.
+      // Transient status fetch failure should not break the shell.
     }
-  }, [notifyOutages, rpc, spaceId]);
+  }, [commitOverview, spaceId]);
 
   // Another space's computers must not show while this one loads (or if it never answers).
   useEffect(() => {
@@ -226,23 +249,19 @@ export function useComputerVpn({
     setLoadError(null);
   }, [spaceId, dismissTrackedToasts]);
 
+  useEffect(() => {
+    if (spaceId && activeTabOnline()) void refreshVpn();
+  }, [spaceId, refreshVpn]);
+
   useEffect(() => dismissTrackedToasts, [dismissTrackedToasts]);
 
-  // Refreshes at once, then every 15 s; stops while the tab is hidden or offline and
-  // refreshes once more when it comes back. A server without VPN support is not asked again.
-  const [polls, setPolls] = useState(0);
-  const unsupported = overview?.supported === false;
-  useEffect(() => {
-    if (spaceId && polling) void refreshVpn();
-  }, [spaceId, polling, refreshVpn]);
-  useTimeout(
-    () => {
-      void refreshVpn();
-      setPolls((count) => count + 1);
-    },
-    spaceId && polling && !unsupported ? POLL_MS : null,
-    `${spaceId}:${polls}`,
-  );
+  // Realtime updates from the server's VPN monitor and mutations, plus focus/reconnect catch-up.
+  const handleWakeRefresh = useCallback(() => {
+    if (spaceId && activeTabOnline()) void refreshVpn();
+  }, [spaceId, refreshVpn]);
+  useEventListener(vpnChanges, "change", handleWakeRefresh);
+  useEventListener(document, "visibilitychange", handleWakeRefresh);
+  useEventListener(window, "online", handleWakeRefresh);
 
   const setBotVpn = useCallback(
     async (input: SetComputerVpnInput): Promise<BotVpnStatus | null> => {
@@ -250,7 +269,7 @@ export function useComputerVpn({
       const previous = overviewRef.current?.bots[input.botId];
       setPendingBotId(input.botId);
       try {
-        const updated = await rpc.computer.setVpn(input);
+        const updated = await rpcRef.current.computer.setVpn(input);
         if (input.profile === null) {
           playVpnSound("vpn-off");
         } else if (
@@ -276,13 +295,44 @@ export function useComputerVpn({
         setPendingBotId((current) => (current === input.botId ? null : current));
       }
     },
-    [refreshBots, refreshVpn, rpc],
+    [refreshBots, refreshVpn],
   );
 
-  const applyOverview = useCallback((next: ComputerVpnOverview) => {
-    setLoadError(null);
-    setOverview(next);
-  }, []);
+  const resolveSwitchPrompt = useCallback(
+    async (input: ResolveVpnSwitchPromptInput): Promise<ComputerVpnOverview | null> => {
+      primeVpnAudio();
+      setResolvingPromptId(input.promptId);
+      try {
+        const next = await rpcRef.current.computer.resolveVpnSwitchPrompt(input);
+        latestRequest.current += 1;
+        commitOverview(next);
+        if (input.action === "switch") {
+          playVpnSound("vpn-on");
+        } else {
+          playVpnSound("lock-on");
+        }
+        return next;
+      } catch (error) {
+        playVpnSound("error");
+        const message =
+          error instanceof Error ? error.message : "Could not update the fallback VPN";
+        toast.error(message);
+        return null;
+      } finally {
+        setResolvingPromptId((current) => (current === input.promptId ? null : current));
+      }
+    },
+    [commitOverview],
+  );
+
+  const applyOverview = useCallback(
+    (next: ComputerVpnOverview) => {
+      // Advance request counter so an older in-flight vpnState() response cannot overwrite this.
+      latestRequest.current += 1;
+      commitOverview(next);
+    },
+    [commitOverview],
+  );
 
   const openVpnSettingsStable = useCallback(() => openSettings.current?.(), []);
   const opsec = useMemo(
@@ -293,8 +343,10 @@ export function useComputerVpn({
     () => ({
       overview,
       pendingBotId,
+      resolvingPromptId,
       refreshVpn,
       setBotVpn,
+      resolveSwitchPrompt,
       applyOverview,
       loadError,
       opsec,
@@ -303,8 +355,10 @@ export function useComputerVpn({
     [
       overview,
       pendingBotId,
+      resolvingPromptId,
       refreshVpn,
       setBotVpn,
+      resolveSwitchPrompt,
       applyOverview,
       loadError,
       opsec,

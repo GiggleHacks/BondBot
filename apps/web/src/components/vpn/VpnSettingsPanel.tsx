@@ -27,11 +27,22 @@ export function VpnSettingsPanel({
   botNames: ReadonlyMap<string, string>;
 }) {
   const [lastUpload, setLastUpload] = useState<AddVpnProfilesResult | null>(null);
-  // Test all goes one file at a time: `turn` names the row testing, `step` restarts it each time.
-  const [testAll, setTestAll] = useState<{ index: number; step: number } | null>(null);
+  // Test all tracks a snapshot of profile IDs so removing a profile mid-batch cannot stall the queue.
+  const [testAll, setTestAll] = useState<{ ids: string[]; index: number; step: number } | null>(
+    null,
+  );
   const failures = useRef(0);
   const overview = vpn.overview;
   const profiles = useMemo(() => sortVpnProfiles(overview?.profiles ?? []), [overview?.profiles]);
+  const profileIds = useMemo(() => new Set(profiles.map((p) => p.id)), [profiles]);
+  const activeTestId = useMemo(() => {
+    if (!testAll) return null;
+    for (let i = testAll.index; i < testAll.ids.length; i += 1) {
+      const candidate = testAll.ids[i];
+      if (candidate && profileIds.has(candidate)) return candidate;
+    }
+    return null;
+  }, [testAll, profileIds]);
   const users = useMemo(
     () => botsByVpnProfile(overview?.bots ?? {}, botNames),
     [overview?.bots, botNames],
@@ -71,14 +82,20 @@ export function VpnSettingsPanel({
         <Button
           variant="secondary"
           size="sm"
-          disabled={testAll !== null}
+          disabled={activeTestId !== null}
           onClick={() => {
             primeVpnAudio();
             failures.current = 0;
-            setTestAll((now) => ({ index: 0, step: (now?.step ?? 0) + 1 }));
+            setTestAll((now) => ({
+              ids: profiles.map((p) => p.id),
+              index: 0,
+              step: (now?.step ?? 0) + 1,
+            }));
           }}
         >
-          {testAll ? `Testing ${testAll.index + 1} of ${profiles.length}` : "Test all"}
+          {activeTestId && testAll
+            ? `Testing ${Math.min(testAll.index + 1, testAll.ids.length)} of ${testAll.ids.length}`
+            : "Test all"}
         </Button>
       ) : null}
       <VpnUploadButton
@@ -137,22 +154,27 @@ export function VpnSettingsPanel({
             </EmptyHeader>
           </Empty>
         ) : (
-          profiles.map((profile, index) => (
+          profiles.map((profile) => (
             <VpnProfileRow
               key={profile.id}
               profile={profile}
               usedBy={users.get(profile.id) ?? []}
               sharedIp={Boolean(profile.exitIp && duplicateIps.has(profile.exitIp))}
               testNow={justAdded.has(profile.id)}
-              turn={testAll?.index === index ? testAll.step : 0}
+              turn={activeTestId === profile.id && testAll ? testAll.step : 0}
               onChanged={() => {
-                if (!testAll) void vpn.refreshVpn();
+                if (!activeTestId) void vpn.refreshVpn();
               }}
               onSettled={(connected) => {
-                if (testAll?.index !== index) return;
+                if (!testAll || activeTestId !== profile.id) return;
                 if (!connected) failures.current += 1;
-                if (index + 1 < profiles.length) {
-                  setTestAll({ index: index + 1, step: testAll.step });
+                const currentIdx = testAll.ids.indexOf(profile.id);
+                let nextIndex = (currentIdx === -1 ? testAll.index : currentIdx) + 1;
+                while (nextIndex < testAll.ids.length && !profileIds.has(testAll.ids[nextIndex]!)) {
+                  nextIndex += 1;
+                }
+                if (nextIndex < testAll.ids.length) {
+                  setTestAll({ ids: testAll.ids, index: nextIndex, step: testAll.step });
                   return;
                 }
                 setTestAll(null);

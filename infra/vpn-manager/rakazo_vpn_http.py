@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import queue
 import re
 import socketserver
+import time
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import unquote
@@ -62,7 +64,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.send_json(200, {"ok": True})
             return
         if path == "/profiles":
-            snap = manager.build_snapshot()
+            snap = manager.get_snapshot()
             self.send_json(200, {
                 "hostIp": snap["hostIp"],
                 "hostCountry": snap["hostCountry"],
@@ -70,7 +72,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             })
             return
         if path in ("/status", "/status.json"):
-            self.send_json(200, manager.build_snapshot())
+            self.send_json(200, manager.get_snapshot())
+            return
+        if path == "/events":
+            self.stream_events()
             return
         if path in ("/", "/index.html"):
             body = render_dashboard_html().encode("utf-8")
@@ -82,6 +87,33 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         self.send_json(404, {"error": "Not found"})
+
+    def stream_events(self) -> None:
+        """Stream NDJSON notifications on state changes so callers do not poll."""
+        self.close_connection = True
+        self.connection.settimeout(None)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        sub = manager.events.subscribe()
+        try:
+            ready = json.dumps({"type": "ready", "updated": int(time.time())}) + "\n"
+            self.wfile.write(ready.encode("utf-8"))
+            self.wfile.flush()
+            while True:
+                try:
+                    line = sub.get(timeout=manager.events.HEARTBEAT_SEC)
+                except queue.Empty:
+                    line = json.dumps({"type": "ping", "updated": int(time.time())}) + "\n"
+                self.wfile.write(line.encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            manager.events.unsubscribe(sub)
 
     def do_PUT(self) -> None:
         path = self.path.split("?", 1)[0]
@@ -203,13 +235,13 @@ h1,h2{margin:0 0 10px;font-size:16px}
 table{width:100%;border-collapse:collapse}th,td{padding:8px 6px;border-bottom:1px solid var(--bd);text-align:left}
 th{color:var(--mut);font-weight:500;font-size:12px}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;color:#fff}
-.vpn{background:var(--ok)}.direct{background:var(--dir)}.fallback{background:var(--warn)}.blocked{background:var(--bad)}.stopped{background:#475467}
+.vpn{background:var(--ok)}.direct{background:var(--dir)}.starting{background:var(--dir)}.fallback{background:var(--warn)}.blocked{background:var(--bad)}.stopped{background:#475467}
 </style></head><body><main>
 <div class="card"><h1>Rakazo Per-Computer VPN Manager</h1><div id="host" style="color:var(--mut)">Loading...</div></div>
 <div class="card"><h2>WireGuard Tunnels</h2><table><thead><tr><th>Profile</th><th>Country</th><th>Interface</th><th>Handshake</th><th>Endpoint</th></tr></thead><tbody id="tunnels"></tbody></table></div>
 <div class="card"><h2>Bot Computers</h2><table><thead><tr><th>Container</th><th>Bridge</th><th>Config</th><th>Lock</th><th>State</th><th>Exit IP</th></tr></thead><tbody id="bridges"></tbody></table></div>
 </main><script>
-const STATES=["vpn","direct","fallback","blocked","stopped"];
+const STATES=["vpn","direct","starting","fallback","blocked","stopped"];
 function cell(v,tag){const td=document.createElement("td");if(tag){const e=document.createElement(tag);e.textContent=v;td.appendChild(e)}else{td.textContent=v}return td}
 function row(cells){const tr=document.createElement("tr");cells.forEach(c=>tr.appendChild(c));return tr}
 async function tick(){

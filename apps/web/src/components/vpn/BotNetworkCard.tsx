@@ -45,13 +45,19 @@ export function BotNetworkCard({
   const [route, routeDetail] =
     status.state === "vpn"
       ? ["VPN", profile ? vpnProfileLabel(profile) : null]
-      : status.state === "fallback"
-        ? ["VPN down", "server's own IP"]
-        : status.state === "blocked"
-          ? ["Offline", "Kill Switch"]
-          : status.state === "stopped"
-            ? ["Asleep", `wakes on ${profile ? vpnProfileLabel(profile) : "Direct"}`]
-            : ["Direct", "server's own IP"];
+      : status.state === "starting"
+        ? ["Connecting", profile ? vpnProfileLabel(profile) : null]
+        : status.state === "fallback"
+          ? ["VPN down", "server's own IP"]
+          : status.state === "blocked"
+            ? ["Offline", "Kill Switch"]
+            : status.state === "stopped"
+              ? ["Asleep", `wakes on ${profile ? vpnProfileLabel(profile) : "Direct"}`]
+              : ["Direct", "server's own IP"];
+  const fallbackLabels = (status.fallbackProfiles ?? [])
+    .map((id) => overview.profiles.find((entry) => entry.id === id))
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+    .map(vpnProfileLabel);
   const warnings = (vpn.opsec ?? []).filter(
     // A dropped VPN already has its own alert at the top of the panel.
     (warning) => warning.kind !== "leak" && warning.botIds.includes(botId),
@@ -106,6 +112,15 @@ export function BotNetworkCard({
             {status.vpnLocked ? "On: never online without the VPN" : "Off"}
           </span>
         </Row>
+        {status.vpnProfile ? (
+          <Row label="Backups">
+            <span className="truncate text-muted-foreground">
+              {fallbackLabels.length
+                ? `${fallbackLabels.join(", ")} (${status.autoFallback ? "auto" : "ask first"})`
+                : "None (ask before switching)"}
+            </span>
+          </Row>
+        ) : null}
         <Row label="Computer">
           <span className="truncate text-muted-foreground">
             {status.computerMode === "team" ? "Team computer (shares its IP)" : "Own computer"}

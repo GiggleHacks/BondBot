@@ -92,8 +92,13 @@ class FakeHost:
             elif a[0] in ("-A", "-N"):
                 if a[0] == "-A":
                     self.rules(key).append(f"-A {a[1]} " + " ".join(a[2:]))
-            if key == ("iptables", "filter", "FORWARD"):
-                n = sum(1 for l in self.rules(key) if "-j RAKAZO-VPN-KS" in l)
+            if key in (("iptables", "filter", "FORWARD"), ("iptables", "filter", "DOCKER-USER")):
+                n = sum(
+                    1
+                    for k in (("iptables", "filter", "FORWARD"), ("iptables", "filter", "DOCKER-USER"))
+                    for l in self.rules(k)
+                    if "-j RAKAZO-VPN-KS" in l
+                )
                 if n or self.forward_min is not None:
                     self.forward_min = n if self.forward_min is None else min(self.forward_min, n)
             return 0, "", ""
@@ -139,6 +144,8 @@ def reset():
     mgr.LAST_GOOD.clear()
     mgr.PROBE_FAILS.clear()
     mgr.TUNNEL_PROBE_CACHE.clear()
+    mgr.TUNNEL_RETRY.clear()
+    mgr.events.reset_events()
     mgr.HOST_IP_CACHE.update(ip=None, country=None, at=0.0)
 
 
@@ -269,8 +276,11 @@ class PolicyTests(Base):
         self.host.forward_min = 2
         with mock.patch.object(mgr, "tunnel_status", lambda p: {"id": p["id"], "up": True}):
             mgr.apply_iptables_policies()
-        self.assertEqual(fwd, ["-A FORWARD -i rakazo-c+ -j RAKAZO-VPN-KS",
-                               "-A FORWARD -j DOCKER-USER", "-A FORWARD -j DOCKER-FORWARD"])
+        # With DOCKER-USER present, the Kill Switch jump moves into DOCKER-USER so Docker restarts
+        # cannot preempt it, while remaining active at every step of the transition.
+        self.assertEqual(self.host.rules(("iptables", "filter", "DOCKER-USER")),
+                         ["-A DOCKER-USER -i rakazo-c+ -j RAKAZO-VPN-KS"])
+        self.assertEqual(fwd, ["-A FORWARD -j DOCKER-USER", "-A FORWARD -j DOCKER-FORWARD"])
         self.assertGreaterEqual(self.host.forward_min, 1)
 
     def test_steady_state_makes_no_hook_changes(self):
@@ -821,6 +831,80 @@ class ProbeTests(Base):
             snap = mgr.build_snapshot()
         self.assertEqual(snap["bridges"][BR_A]["state"], "blocked")
         self.assertEqual(snap["bridges"][BR_B]["state"], "direct")
+
+    def test_tunnel_setup_adds_oif_rule_and_relaxes_strict_rp_filter(self):
+        p1 = profile("p1", 0x7101)
+        def fake_host(args, timeout=12, input_text=None):
+            if args == ["sysctl", "-n", "net.ipv4.conf.all.rp_filter"]:
+                return 0, "1", ""
+            return self.host(args, timeout=timeout, input_text=input_text)
+        with mock.patch.object(mgr, "sh", fake_host):
+            mgr.ensure_tunnel_up(p1)
+        cmds = [a for a, _ in self.host.calls]
+        self.assertIn(["ip", "rule", "add", "oif", p1["iface"], "lookup", str(p1["table"]), "priority", mgr.RULE_PRIO], cmds)
+        self.assertIn(["sysctl", "-qw", "net.ipv4.ip_forward=1"], cmds)
+        self.assertIn(["sysctl", "-qw", "net.ipv4.conf.all.rp_filter=2"], cmds)
+        self.assertIn("upAt", p1)
+
+    def test_container_discovery_uses_bot_id_label(self):
+        long_id = "Bot_With.Upper_And_Long_Identifier_0123456789"
+        docker_out = f"rakazo-bot-truncated-name\t{long_id}\nrakazo-bot-legacy\t\n"
+        with mock.patch.object(mgr, "sh", return_value=(0, docker_out, "")):
+            ok, mapping = mgr.list_bot_containers_checked()
+        self.assertTrue(ok)
+        self.assertEqual(mapping[mgr.bridge_for_home_key(long_id)], "rakazo-bot-truncated-name")
+        self.assertEqual(mapping[mgr.bridge_for_home_key("legacy")], "rakazo-bot-legacy")
+
+    def test_unprobed_running_bridge_is_starting_and_unlocked_unreachable_is_fallback(self):
+        mgr.HOST_IP_CACHE.update(ip="198.51.100.1", country="US", at=time.time())
+        mgr.PROFILES = {"p1": profile("p1", 0x7101)}
+        mgr.STATE = {
+            "bridges": {
+                BR_A: {"profile": "p1", "locked": True},
+                BR_B: {"profile": "p1", "locked": False},
+            }
+        }
+        mgr.PROBE_CACHE[BR_B] = {
+            "containerName": "rakazo-bot-b",
+            "exitIp": None,
+            "exitCountry": None,
+            "reachable": False,
+            "probedAt": int(time.time()),
+        }
+        with mock.patch.object(
+            mgr,
+            "list_bot_containers_checked",
+            return_value=(True, {BR_A: "rakazo-bot-a", BR_B: "rakazo-bot-b"}),
+        ), mock.patch.object(mgr, "collect_tunnel_statuses", return_value=[{"id": "p1", "up": True}]):
+            snap = mgr.build_snapshot()
+        self.assertEqual(snap["bridges"][BR_A]["state"], "starting")
+        self.assertEqual(snap["bridges"][BR_B]["state"], "fallback")
+
+    def test_retry_missing_tunnels_rebuilds_stalled_tunnel(self):
+        p1 = profile("p1", 0x7101)
+        mgr.PROFILES = {"p1": p1}
+        mgr.record_tunnel_probe(mgr.TUNNEL_PROBE_CACHE, "p1", False, 100.0)
+        mgr.record_tunnel_probe(mgr.TUNNEL_PROBE_CACHE, "p1", False, 112.0)
+        with mock.patch.object(mgr, "sh", return_value=(0, "1: wgrk_p1 UP", "")), \
+             mock.patch.object(mgr, "ensure_tunnel_up") as up:
+            mgr.retry_missing_tunnels(120.0)
+        up.assert_called_once()
+        self.assertNotIn("p1", mgr.TUNNEL_PROBE_CACHE)
+
+    def test_events_cache_and_subscribers(self):
+        sub = mgr.events.subscribe()
+        try:
+            snap1 = {"hostIp": "1.2.3.4", "hostCountry": "US", "profiles": [], "bridges": {}, "updated": 100}
+            snap2 = {"hostIp": "1.2.3.4", "hostCountry": "US", "profiles": [{"id": "p1", "up": False}], "bridges": {}, "updated": 101}
+            self.assertFalse(mgr.events.publish_snapshot(snap1))
+            self.assertEqual(mgr.events.get_cached_snapshot(), snap1)
+            self.assertTrue(mgr.events.publish_snapshot(snap2))
+            frame = json.loads(sub.get(timeout=1))
+            self.assertEqual(frame["type"], "snapshot")
+            mgr.events.invalidate_snapshot()
+            self.assertIsNone(mgr.events.get_cached_snapshot())
+        finally:
+            mgr.events.unsubscribe(sub)
 
 
 class DashboardTests(unittest.TestCase):
