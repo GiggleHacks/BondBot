@@ -151,6 +151,7 @@ import {
   activateWarmServerWindow,
   buildSwitchTransition,
   commitServerSwitchWindow,
+  emitServerListChanged,
   registerServerSwitcherIpc,
   revealSwitchedWindow,
   takeWarmServerWindow,
@@ -902,6 +903,10 @@ app.whenReady().then(async () => {
       }),
     settleLocalStack,
     onAppReady: () => deepLinks?.applyPending(),
+    onServersChanged: () => {
+      emitServerListChanged();
+      installApplicationMenu();
+    },
   });
   const openInitialServer = async (url: string) => {
     if (!(await appOpener.open(url))) return;

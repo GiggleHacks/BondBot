@@ -3,10 +3,10 @@ import type { DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
-import { app, BrowserWindow, screen, shell } from "electron";
+import { app, BrowserWindow, dialog, screen, shell } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "../i18n.js";
-import { handleIpc } from "../ipc/ipc.js";
+import { handleIpc, sentFrom } from "../ipc/ipc.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-cli.js";
 import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
@@ -14,11 +14,12 @@ import { destroyWarmServerWindows, markOnce, windowIcon } from "../windows/app-w
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
+  normalizeServerUrl,
   parseSetupInput,
   RAKAZO_CLOUD_URL,
   serversAfterSwitch,
 } from "./setup-config.js";
-import { writeSetup } from "./setup-store.js";
+import { removeSavedServer, writeSetup } from "./setup-store.js";
 
 let setupSaveInProgress = false;
 let switchServer: ((payload: unknown) => Promise<{ ok: boolean; error?: string }>) | undefined;
@@ -186,6 +187,7 @@ type SetupIpcDeps = {
   settleLocalStack: () => Promise<void>;
   /** Runs once the app window is committed and setup is closed (e.g. pending deep link). */
   onAppReady?: () => void;
+  onServersChanged?: () => void;
 };
 
 /** The setup window's IPC. The channel map keeps a connected Rakazo server from calling any of it. */
@@ -201,6 +203,7 @@ export function registerSetupIpc({
   stopStackLeftBehind,
   settleLocalStack,
   onAppReady,
+  onServersChanged,
 }: SetupIpcDeps) {
   onAppReadyCallback = onAppReady;
   // Synchronous so the setup page has its language before it first paints.
@@ -221,6 +224,50 @@ export function registerSetupIpc({
     const parsedHeaders = parseServerHeaders(headers ?? {});
     if (parsedHeaders === null) return { ok: false, error: t("Invalid custom headers") };
     return probeServer(url, undefined, parsedHeaders);
+  });
+
+  let confirmingRemoval = false;
+  handleIpc("desktop.server.remove", async (event, url) => {
+    const current = desktop.currentSetup;
+    const win = desktop.mainWindow;
+    const busy = () => desktop.quitting || setupSaveInProgress || appOpener.busy();
+    if (typeof url !== "string" || !current || !win || busy() || confirmingRemoval) {
+      return { ok: false };
+    }
+    const key = (server: DesktopSetup) => normalizeServerUrl(server.serverUrl) ?? server.serverUrl;
+    const saved = desktop.savedServers.find((entry) => key(entry) === url);
+    if (!saved || key(current) === url) return { ok: false };
+
+    confirmingRemoval = true;
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: "warning",
+        message: t("Remove from this device?"),
+        detail: url,
+        buttons: [t("Cancel"), t("Remove")],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (response !== 1) return { ok: true };
+      if (busy() || desktop.currentSetup !== current || !sentFrom("app", event)) {
+        return { ok: false };
+      }
+      setupSaveInProgress = true;
+      try {
+        const remaining = await removeSavedServer(userDataDir, current, desktop.savedServers, url);
+        if (remaining === null) return { ok: false };
+        desktop.savedServers = remaining;
+        const warm = desktop.warmServerWindows.get(url);
+        desktop.warmServerWindows.delete(url);
+        if (warm && warm !== desktop.mainWindow && !warm.isDestroyed()) warm.destroy();
+        onServersChanged?.();
+        return { ok: true };
+      } finally {
+        setupSaveInProgress = false;
+      }
+    } finally {
+      confirmingRemoval = false;
+    }
   });
 
   const saveFromSetup = (payload: unknown) => {

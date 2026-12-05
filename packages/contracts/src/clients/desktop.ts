@@ -173,6 +173,7 @@ export interface RakazoDesktop {
     /** Connected / saved servers in a stable order for quick switching. */
     list?: () => Promise<DesktopServerSummary[]>;
     /** Switches to a connected or saved server by its URL without reopening setup. */
+    remove?: (serverUrl: string) => Promise<{ ok: boolean }>;
     switchTo?: (serverUrl: string) => Promise<{ ok: boolean; error?: string }>;
     /** Fires in the incoming window right before reveal with the outgoing window snapshot. */
     onTransition?: (listener: (transition: DesktopServerTransition) => void) => () => void;

@@ -104,6 +104,9 @@ export const ipcChannels = {
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
   "desktop.server.change": appPage<NonNullable<Desktop["server"]>["change"]>(undefined),
   "desktop.server.list": appPage<NonNullable<NonNullable<Desktop["server"]>["list"]>>([]),
+  "desktop.server.remove": appPage<NonNullable<NonNullable<Desktop["server"]>["remove"]>>({
+    ok: false,
+  }),
   "desktop.server.switchTo": appPage<NonNullable<NonNullable<Desktop["server"]>["switchTo"]>>({
     ok: false,
   }),

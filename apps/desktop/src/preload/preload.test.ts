@@ -112,6 +112,7 @@ describe("desktop preload bridge", () => {
     await bridge.update.install();
     await bridge.server!.change();
     await bridge.server!.list!();
+    await bridge.server!.remove!("https://two.example.com");
     await bridge.server!.switchTo!("https://two.example.com");
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
       "desktop.appIcon.get",
@@ -135,6 +136,7 @@ describe("desktop preload bridge", () => {
       "desktop.update.install",
       "desktop.server.change",
       "desktop.server.list",
+      "desktop.server.remove",
       "desktop.server.switchTo",
     ]);
   });

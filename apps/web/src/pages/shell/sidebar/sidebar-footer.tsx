@@ -350,6 +350,7 @@ export function SidebarFooter({
               </a>
               <div className="my-1 border-t border-border" />
               <DesktopServerAccountItems
+                onRemoveServer={serverSwitcher.removeServer}
                 servers={serverSwitcher.servers}
                 switchingUrl={serverSwitcher.switchingUrl}
                 onSelectServer={(url) => {
