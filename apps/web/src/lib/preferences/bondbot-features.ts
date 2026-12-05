@@ -33,6 +33,8 @@ export const bondbotFeatures = {
   botTintedBubbles: flag("botTintedBubbles", false),
   /** A "Connect apps" button beside the account menu at the bottom of the sidebar. */
   connectAppsButton: flag("connectAppsButton", false),
+  /** Ask before switching your account's timezone when this device is in another zone. */
+  timezonePrompt: flag("timezonePrompt", false),
 } as const;
 
 export type BondBotFeatureKey = keyof typeof bondbotFeatures;

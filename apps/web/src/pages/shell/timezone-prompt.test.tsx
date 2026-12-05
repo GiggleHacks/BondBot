@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { keptTimezones } from "../../lib/locale/kept-timezone";
+import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
 import { TimezonePrompt } from "./timezone-prompt";
 
@@ -53,6 +54,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   keptTimezones.set({});
+  bondbotFeatures.timezonePrompt.set(false);
   document.body.innerHTML = "";
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -69,7 +71,13 @@ it("asks nothing while the account uses the device zone", async () => {
   expect(prompt()).toBeNull();
 });
 
-it("switches the account to the device zone", async () => {
+it("does not ask to switch when the BondBot timezone prompt toggle is off", async () => {
+  await show("Europe/London");
+  expect(prompt()).toBeNull();
+});
+
+it("switches the account to the device zone when the prompt is enabled", async () => {
+  bondbotFeatures.timezonePrompt.set(true);
   await show("Europe/London");
   expect(prompt()?.textContent).toContain("Switch to Tokyo time?");
   await act(async () => button("Switch")?.click());
@@ -78,6 +86,7 @@ it("switches the account to the device zone", async () => {
 });
 
 it("remembers Keep for this device zone and asks again once the device moves", async () => {
+  bondbotFeatures.timezonePrompt.set(true);
   await show("Europe/London");
   await act(async () => button("Keep")?.click());
   expect(keptTimezones.get()).toEqual({

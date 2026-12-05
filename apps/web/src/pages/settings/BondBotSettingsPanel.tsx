@@ -94,6 +94,11 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
       flagSwitch("largeUploads", "Large uploads", "Send files up to 10 GiB in resumable pieces.", {
         hideInAndroidApp: true,
       }),
+      flagSwitch(
+        "timezonePrompt",
+        "Timezone prompt",
+        "Ask to switch when your device is in another timezone.",
+      ),
     ],
   },
   {
