@@ -1,9 +1,11 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, ChatAlert, Group } from "@rakazo/contracts";
 import { externalConversationAsksPath } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEventListener } from "../../lib/use-event-listener";
 import type { ShellOverlay } from "./shell-overlay-url";
 import {
   readShellOverlay,
@@ -35,16 +37,31 @@ export function useShellNavigation() {
       ),
     [],
   );
-  /** Set while closing an overlay steps back in history, until that step lands. */
-  const pendingBack = useRef<Promise<void> | null>(null);
+  /** Navigations held while closing an overlay steps back in history; null when no step is due. */
+  const held = useRef<(() => void)[] | null>(null);
+  /** Names the step being waited for, so each one gets its own time limit. */
+  const [stepBack, setStepBack] = useState<number | null>(null);
+  const landStepBack = useCallback(() => {
+    const waiting = held.current;
+    if (!waiting) return;
+    held.current = null;
+    setStepBack(null);
+    // The router takes in the step first.
+    queueMicrotask(() => {
+      for (const go of waiting) go();
+    });
+  }, []);
+  useEventListener(window, "popstate", landStepBack);
+  // History steps land within a frame or two; never hold navigation for long.
+  useTimeout(landStepBack, stepBack === null ? null : 500, stepBack);
   const navigate = useMemo<NavigateFunction>(
     () => (to: To | number, options?: NavigateOptions) => {
       navigationRevision.current += 1;
       const go = () =>
         typeof to === "number" ? guardedNavigate(to) : guardedNavigate(to, options);
       // A navigation made before the overlay's step back lands would be undone by it.
-      if (pendingBack.current) {
-        void pendingBack.current.then(go);
+      if (held.current) {
+        held.current.push(go);
         return;
       }
       return go();
@@ -79,17 +96,8 @@ export function useShellNavigation() {
     }
     if (next === null && overlayEntry.current !== null && historyKey() === overlayEntry.current) {
       overlayEntry.current = null;
-      const landed = new Promise<void>((resolve) => {
-        const done = () => {
-          window.removeEventListener("popstate", done);
-          if (pendingBack.current === landed) pendingBack.current = null;
-          resolve();
-        };
-        window.addEventListener("popstate", done);
-        // History steps land within a frame or two; never hold navigation for long.
-        window.setTimeout(done, 500);
-      });
-      pendingBack.current = landed;
+      held.current ??= [];
+      setStepBack(overlayRevision.current);
       guardedNavigate(-1);
       return;
     }

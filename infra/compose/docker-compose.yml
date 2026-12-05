@@ -666,6 +666,8 @@ services:
       WEB_ORIGIN:
       GRAPHILE_WORKER_CONCURRENCY:
       RUN_DRAIN_ENABLED:
+      # As on the api, so both treat the speech server's bare host name as private.
+      VOICE_NOTES_STT_URL: ${VOICE_NOTES_STT_URL:-http://stt:8000/v1}
     volumes:
       - ../../data:/data
     depends_on:
