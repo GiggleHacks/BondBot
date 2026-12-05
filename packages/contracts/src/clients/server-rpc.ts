@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
+  BondbotReadinessSchema,
   BondbotUpdateApplyRequestSchema,
   BondbotUpdateAvailabilitySchema,
   BondbotUpdateCheckRequestSchema,
@@ -42,5 +43,6 @@ export const serverRpc = {
     status: oc.input(BondbotUpdateCheckRequestSchema).output(BondbotUpdateAvailabilitySchema),
     apply: oc.input(BondbotUpdateApplyRequestSchema).output(BondbotUpdateJobSchema),
     progress: oc.output(BondbotUpdateJobSchema),
+    readiness: oc.output(BondbotReadinessSchema),
   },
 };

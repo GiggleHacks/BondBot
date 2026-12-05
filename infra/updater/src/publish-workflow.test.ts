@@ -116,7 +116,7 @@ describe("server image publish workflow", () => {
     for (const step of after.filter((step) => step.id !== "depot")) {
       expect(step.if).toContain("steps.build.outcome == 'success'");
     }
-    expect(Object.keys(depot.outputs ?? {}).sort()).toEqual(["app", "computer", "updater"]);
+    expect(Object.keys(depot.outputs ?? {}).sort()).toEqual(["app", "computer", "updater", "vpn"]);
     const fallback = workflow.jobs.build;
     expect(fallback.needs).toEqual(["build-depot"]);
     expect(fallback.if).toContain("!cancelled()");

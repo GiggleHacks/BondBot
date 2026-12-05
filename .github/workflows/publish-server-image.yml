@@ -27,6 +27,7 @@ on:
       - "infra/compose/**"
       - "infra/sandboxes/**"
       - "infra/updater/**"
+      - "infra/vpn-manager/**"
       - "patches/**"
       - "**/package.json"
       - "pnpm-lock.yaml"
@@ -78,6 +79,9 @@ jobs:
           - name: computer
             dockerfile: infra/sandboxes/computer/Dockerfile
             context: infra/sandboxes/computer
+          - name: vpn
+            dockerfile: infra/vpn-manager/Dockerfile
+            context: .
     steps:
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.
@@ -146,7 +150,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [app, updater, computer]
+        name: [app, updater, computer, vpn]
         arch: [amd64, arm64]
         include:
           # Only the updater image contains the Docker CLI; the application image stays unprivileged.
@@ -160,6 +164,9 @@ jobs:
           - name: computer
             dockerfile: infra/sandboxes/computer/Dockerfile
             context: infra/sandboxes/computer
+          - name: vpn
+            dockerfile: infra/vpn-manager/Dockerfile
+            context: .
           - arch: amd64
             runner: ubuntu-latest
           - arch: arm64
@@ -239,6 +246,7 @@ jobs:
       app: ${{ steps.depot.outputs.app }}
       updater: ${{ steps.depot.outputs.updater }}
       computer: ${{ steps.depot.outputs.computer }}
+      vpn: ${{ steps.depot.outputs.vpn }}
     concurrency:
       group: publish-image-${{ github.ref }}-${{ matrix.name }}
       cancel-in-progress: false
@@ -256,6 +264,9 @@ jobs:
           - name: computer
             dockerfile: infra/sandboxes/computer/Dockerfile
             context: infra/sandboxes/computer
+          - name: vpn
+            dockerfile: infra/vpn-manager/Dockerfile
+            context: .
     steps:
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.
@@ -354,6 +365,7 @@ jobs:
           - name: app
           - name: updater
           - name: computer
+          - name: vpn
     steps:
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.

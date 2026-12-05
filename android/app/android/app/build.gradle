@@ -1,11 +1,12 @@
 apply plugin: 'com.android.application'
 
-// Read from android/.env, which build.sh loads (see android/.env.example). Never hardcode a host here.
-def bondbotServerUrl = System.getenv('BONDBOT_SERVER_URL') ?: ''
-def bondbotUpdateUrl = System.getenv('BONDBOT_UPDATE_URL') ?: ''
-if (!bondbotServerUrl) {
-    throw new GradleException('Set BONDBOT_SERVER_URL in android/.env (see android/.env.example)')
+// Optional build-time default server & update URLs (see android/.env.example).
+// When unset, the app prompts for a server address at first launch and supports switching servers.
+def escapeJavaString = { String value ->
+    (value ?: '').replace('\\', '\\\\').replace('"', '\\"').replace('\n', '').replace('\r', '')
 }
+def bondbotServerUrl = escapeJavaString((System.getenv('BONDBOT_SERVER_URL') ?: '').trim())
+def bondbotUpdateUrl = escapeJavaString((System.getenv('BONDBOT_UPDATE_URL') ?: '').trim())
 
 android {
     namespace "app.bondbot.pixel"
@@ -14,8 +15,8 @@ android {
         applicationId "app.bondbot.pixel"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "1.10"
+        versionCode 12
+        versionName "1.11"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "SERVER_URL", "\"${bondbotServerUrl}\""
         buildConfigField "String", "UPDATE_URL", "\"${bondbotUpdateUrl}\""

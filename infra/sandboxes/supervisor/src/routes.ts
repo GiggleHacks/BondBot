@@ -41,6 +41,7 @@ import {
   screenUrlWithToken,
   xdotoolCommand,
 } from "./computer-spec.js";
+import { computerSudoMatches } from "./computer-sudo.js";
 import {
   computerBrowserProxyPacUrl,
   computerComputeGpus,
@@ -423,6 +424,7 @@ app.post("/computers", async (c) => {
             (containerNetworkName(info) === networkMode &&
               (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
           restrictedBridgeOk &&
+          computerSudoMatches(info.HostConfig) &&
           info.Config.User === computerUser &&
           // DNS is fixed when a container is created, so a changed setting replaces it.
           computerDnsMatches(info.HostConfig.Dns, computerDns) &&

@@ -7,6 +7,8 @@ import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRo
 type AndroidApp = {
   appVersion?: () => string;
   checkUpdate?: () => void;
+  switchServer?: () => void;
+  currentServerUrl?: () => string;
   /** False when the app was built without an update server. Older apps lack it and always have one. */
   updatesEnabled?: () => boolean;
 };
@@ -61,11 +63,14 @@ export function AppUpdateSetting() {
     started.current,
   );
 
-  if (!app?.checkUpdate || app.updatesEnabled?.() === false) return null;
-  const version = app.appVersion?.() ?? "";
+  const canCheckUpdate = Boolean(app?.checkUpdate && app.updatesEnabled?.() !== false);
+  const canSwitchServer = typeof app?.switchServer === "function";
+  if (!canCheckUpdate && !canSwitchServer) return null;
+  const version = app?.appVersion?.() ?? "";
+  const serverUrl = app?.currentServerUrl?.() ?? "";
 
   function check() {
-    if (checking) return;
+    if (checking || !canCheckUpdate) return;
     navigator.vibrate?.(15);
     started.current = Date.now();
     setOutcome(null);
@@ -76,42 +81,60 @@ export function AppUpdateSetting() {
   return (
     <SettingsGroup title="BondBot app" data-testid="app-update-setting">
       <style>{`@keyframes bb-pop{0%{opacity:0;transform:translateY(6px) scale(.9)}60%{transform:translateY(0) scale(1.04)}100%{opacity:1;transform:none}}@keyframes bb-sweep{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}.bb-pop{animation:bb-pop .45s ease-out both}.bb-sweep{animation:bb-sweep 1.1s ease-in-out infinite}`}</style>
-      <SettingsRow
-        label="Updates"
-        control={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={checking}
-            onClick={check}
-            data-testid="app-update-check"
-            className="min-w-40 gap-2 active:scale-95"
-          >
-            {checking ? (
-              <>
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                Checking…
-              </>
-            ) : (
-              "Check for updates"
-            )}
-          </Button>
-        }
-      >
-        {version ? (
-          <p className="mt-1 text-body-sm text-muted-foreground">Installed version: {version}</p>
-        ) : null}
-        {checking ? (
-          <div
-            className="relative mt-3 h-1 w-full overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-label="Checking for updates"
-          >
-            <div className="bb-sweep absolute inset-y-0 w-2/5 rounded-full bg-primary" />
-          </div>
-        ) : null}
-        {outcome ? <Result outcome={outcome} onRetry={check} /> : null}
-      </SettingsRow>
+      {canSwitchServer ? (
+        <SettingsRow
+          label="Server"
+          description={serverUrl || "Switch between BondBot servers."}
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => app?.switchServer?.()}
+              data-testid="android-switch-server"
+            >
+              Switch server
+            </Button>
+          }
+        />
+      ) : null}
+      {canCheckUpdate ? (
+        <SettingsRow
+          label="Updates"
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={checking}
+              onClick={check}
+              data-testid="app-update-check"
+              className="min-w-40 gap-2 active:scale-95"
+            >
+              {checking ? (
+                <>
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                  Checking…
+                </>
+              ) : (
+                "Check for updates"
+              )}
+            </Button>
+          }
+        >
+          {version ? (
+            <p className="mt-1 text-body-sm text-muted-foreground">Installed version: {version}</p>
+          ) : null}
+          {checking ? (
+            <div
+              className="relative mt-3 h-1 w-full overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label="Checking for updates"
+            >
+              <div className="bb-sweep absolute inset-y-0 w-2/5 rounded-full bg-primary" />
+            </div>
+          ) : null}
+          {outcome ? <Result outcome={outcome} onRetry={check} /> : null}
+        </SettingsRow>
+      ) : null}
     </SettingsGroup>
   );
 }
@@ -138,7 +161,7 @@ function Result({ outcome, onRetry }: { outcome: Outcome; onRetry: () => void })
       <CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
       <div>
         {outcome.status === "offline"
-          ? "Can't reach the update server. Check that Tailscale is on."
+          ? "Can't reach the update server. Check your connection and try again."
           : "The app didn't answer. Update BondBot by hand once, then try again."}
         <div>
           <button type="button" onClick={onRetry} className="mt-1 text-body-sm underline">

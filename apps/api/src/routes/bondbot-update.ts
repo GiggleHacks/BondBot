@@ -1,3 +1,4 @@
+import { getBondbotReadiness } from "../bondbot-update/bondbot-readiness.js";
 import {
   applyBondbotUpdate,
   getBondbotUpdateAvailability,
@@ -17,6 +18,9 @@ export function bondbotUpdateRoutes(ctx: RouterContext) {
       ),
       progress: authed.bondbotUpdate.progress.handler(({ context }) =>
         getBondbotUpdateProgress(deps, context.actor),
+      ),
+      readiness: authed.bondbotUpdate.readiness.handler(({ context }) =>
+        getBondbotReadiness(deps, context.actor),
       ),
     },
   };

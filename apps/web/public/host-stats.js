@@ -86,12 +86,13 @@
       return;
     }
     const footer = document.querySelector('[data-testid="sidebar-footer"]');
-    if (!footer || footer.className.indexOf("flex-col") !== -1) {
+    if (!footer || footer.className.indexOf("flex-col") !== -1 || footer.closest("[inert]")) {
       el.remove();
       return;
     }
     if (el.nextElementSibling !== footer) footer.before(el);
   }
+  let inFlight = false;
   function tick() {
     if (!enabled()) {
       el.remove();
@@ -100,7 +101,8 @@
     // Nobody sees a hidden tab's meters, so it does not ask the server.
     if (document.visibilityState === "hidden") return;
     place();
-    if (!el.isConnected) return;
+    if (!el.isConnected || inFlight) return;
+    inFlight = true;
     const sent = performance.now();
     // Older iOS has no AbortSignal.timeout; the request then simply has no time limit.
     const signal =
@@ -115,18 +117,21 @@
         if (typeof s.cpu === "number") {
           const pct = Math.round(s.cpu * 100);
           const cpu = el.querySelector('[data-k="cpu"]');
-          cpu.textContent = pct + "%";
+          cpu.textContent = `${pct}%`;
           paint(cpu, el.querySelector('[data-k="cpu-bar"]'), pct);
         }
         if (s.ramTotal) {
           const used = Math.round((s.ramUsed / s.ramTotal) * 100);
           const ram = el.querySelector('[data-k="ram"]');
-          ram.textContent = gb(s.ramUsed) + "/" + gb(s.ramTotal) + "G";
+          ram.textContent = `${gb(s.ramUsed)}/${gb(s.ramTotal)}G`;
           paint(ram, el.querySelector('[data-k="ram-bar"]'), used);
-          el.title = "RAM available: " + gb(s.ramAvailable) + " GB";
+          el.title = `RAM available: ${gb(s.ramAvailable)} GB`;
         }
       })
-      .catch(() => connection(null));
+      .catch(() => connection(null))
+      .finally(() => {
+        inFlight = false;
+      });
   }
   function boot() {
     const old = document.getElementById("bb-host-stats-style");

@@ -1,0 +1,78 @@
+name: BondBot Android Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - android/app/**
+      - android/version.json
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bondbot-android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android:
+    name: Build & publish BondBot.apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Install Android wrapper dependencies
+        working-directory: android/app
+        run: npm ci
+
+      - name: Build universal BondBot APK
+        working-directory: android/app/android
+        env:
+          BONDBOT_SERVER_URL: ${{ vars.BONDBOT_SERVER_URL }}
+          BONDBOT_UPDATE_URL: ${{ vars.BONDBOT_UPDATE_URL }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Upload APK artifact & GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          apk="android/app/android/app/build/outputs/apk/release/app-release.apk"
+          out_apk="android/BondBot.apk"
+          cp "$apk" "$out_apk"
+          version=$(node -p 'require("./apps/desktop/package.json").version')
+          tag="v$version"
+          hash=$(sha256sum "$out_apk" | cut -d' ' -f1)
+          meta="android/BondBot.apk.json"
+          printf '{\n  "version": "%s",\n  "sha256": "%s"\n}\n' "$version" "$hash" > "$meta"
+
+          if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$REPO" --target "$SHA" --title "BondBot $tag" \
+              --notes "Automated BondBot build for $tag." || true
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload "$tag" "$out_apk" "$meta" --clobber --repo "$REPO"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 3
+          done
