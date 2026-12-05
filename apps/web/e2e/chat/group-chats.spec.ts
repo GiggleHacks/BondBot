@@ -329,6 +329,8 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(page.getByRole("combobox", { name: "Message Draft team" })).toBeVisible();
 
   await rpc(page, "groups/remove", { groupId: reviewGroup.id });
+  // A phone opens on the chat list after a page load, so check the redirect at desktop width.
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(`/app/g/${reviewGroup.id}`);
   await page.waitForURL(/\/app\/(?!g\/)[^/]+$/);
   await expect(page.getByRole("combobox", { name: /Message/ })).toBeVisible();

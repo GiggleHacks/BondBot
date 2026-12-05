@@ -35,10 +35,19 @@ export function useShellNavigation() {
       ),
     [],
   );
+  /** Set while closing an overlay steps back in history, until that step lands. */
+  const pendingBack = useRef<Promise<void> | null>(null);
   const navigate = useMemo<NavigateFunction>(
     () => (to: To | number, options?: NavigateOptions) => {
       navigationRevision.current += 1;
-      return typeof to === "number" ? guardedNavigate(to) : guardedNavigate(to, options);
+      const go = () =>
+        typeof to === "number" ? guardedNavigate(to) : guardedNavigate(to, options);
+      // A navigation made before the overlay's step back lands would be undone by it.
+      if (pendingBack.current) {
+        void pendingBack.current.then(go);
+        return;
+      }
+      return go();
     },
     [guardedNavigate],
   );
@@ -70,6 +79,17 @@ export function useShellNavigation() {
     }
     if (next === null && overlayEntry.current !== null && historyKey() === overlayEntry.current) {
       overlayEntry.current = null;
+      const landed = new Promise<void>((resolve) => {
+        const done = () => {
+          window.removeEventListener("popstate", done);
+          if (pendingBack.current === landed) pendingBack.current = null;
+          resolve();
+        };
+        window.addEventListener("popstate", done);
+        // History steps land within a frame or two; never hold navigation for long.
+        window.setTimeout(done, 500);
+      });
+      pendingBack.current = landed;
       guardedNavigate(-1);
       return;
     }

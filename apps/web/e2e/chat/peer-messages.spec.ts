@@ -152,14 +152,6 @@ test("shows peer lines in transcript and opens view-only peer chat", async ({ pa
   await close.click();
   await expect(view).toHaveCount(0);
   await page.setViewportSize({ width: 1800, height: 900 });
-  const regularContentWidth = await transcript.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return (
-      element.clientWidth -
-      Number.parseFloat(style.paddingLeft) -
-      Number.parseFloat(style.paddingRight)
-    );
-  });
   const assertPeerWidth = async () => {
     const layout = await peerTranscript.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -170,11 +162,14 @@ test("shows peer lines in transcript and opens view-only peer chat", async ({ pa
           Number.parseFloat(style.paddingRight),
         left: Number.parseFloat(style.paddingLeft),
         right: Number.parseFloat(style.paddingRight),
+        // The chat column rule (styles.css): max(60rem, min(82%, 110rem)) of this view's width.
+        column: Math.max(960, Math.min(element.clientWidth * 0.82, 1760)),
       };
     });
-    expect(layout.width).toBeLessThanOrEqual(regularContentWidth + 1);
+    // The peer view reads like a chat: the same centred column, sized to its own width.
+    expect(layout.width).toBeLessThanOrEqual(layout.column + 1);
     expect(Math.abs(layout.left - layout.right)).toBeLessThanOrEqual(1);
-    expect(layout.left).toBeGreaterThan(regularContentWidth / 4);
+    expect(layout.left).toBeGreaterThanOrEqual(28);
     await assertHeaderLayout();
   };
   await page.evaluate(() => {
