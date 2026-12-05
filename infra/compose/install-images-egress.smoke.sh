@@ -61,10 +61,12 @@ STUB
 }
 
 egress_of() { grep -E '^SANDBOX_COMPUTER_EGRESS=' "$tmp/$1/cwd/.env" | tail -1 | cut -d= -f2; }
+dns_of() { grep -E '^SANDBOX_COMPUTER_DNS=' "$tmp/$1/cwd/.env" | tail -1 | cut -d= -f2; }
 script_ran() { [[ -s "$tmp/$1/script.log" ]]; }
 
 run_case linux Linux "Ubuntu 24.04 LTS" 1 0 ""
 [[ "$(egress_of linux)" == restricted ]] || fail "Linux Engine should record restricted"
+[[ "$(dns_of linux)" == "1.1.1.1,1.0.0.1" ]] || fail "Linux Engine should record default VPN DNS"
 script_ran linux || fail "Linux Engine should run the egress script"
 
 run_case rules-fail Linux "Ubuntu 24.04 LTS" 1 1 ""

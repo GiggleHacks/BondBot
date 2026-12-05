@@ -459,3 +459,43 @@ it("keeps the organization options in the page header, on the main Organization 
     await cleanup();
   }
 });
+
+it("keeps Settings > VPN visible with guided setup when the server VPN manager is not ready", async () => {
+  const vpnController = {
+    overview: {
+      supported: false,
+      killSwitchAvailable: false,
+      hostIp: null,
+      hostCountry: null,
+      profiles: [],
+      bots: {},
+      setup: {
+        dockerComputers: true,
+        supervisorReachable: true,
+        restrictedEgress: false,
+        dnsConfigured: false,
+        vpnManagerRunning: false,
+        canAutoInstall: true,
+        canManageSetup: true,
+        reason: null,
+      },
+    },
+    pendingBotId: null,
+    refreshVpn: vi.fn(async () => undefined),
+    setBotVpn: vi.fn(async () => null),
+    setupVpn: vi.fn(async () => undefined),
+  };
+  const { container, cleanup } = await render({ section: "vpn", vpn: vpnController });
+  try {
+    expect(container.querySelector('[data-testid="settings-nav-vpn"]')).not.toBeNull();
+    expect(
+      container.querySelector("[data-settings-section]")?.getAttribute("data-settings-section"),
+    ).toBe("vpn");
+    expect(container.querySelector('[data-testid="vpn-setup-guide"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="vpn-setup-install"]')?.textContent).toContain(
+      "Install & Enable VPNs",
+    );
+  } finally {
+    await cleanup();
+  }
+});

@@ -180,7 +180,7 @@ export function SettingsOverlay({
     thisComputer !== null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
-  const showVpn = Boolean(vpn?.overview?.supported);
+  const showVpn = Boolean(vpn);
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
     (requestedSection === "computer" && !showComputer) ||

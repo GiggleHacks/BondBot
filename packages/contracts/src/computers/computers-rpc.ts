@@ -63,6 +63,8 @@ export const computersRpc = {
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),
     vpnState: oc.output(ComputerVpnOverviewSchema),
+    /** Builds and starts the host VPN manager and firewall prerequisites when missing. */
+    setupVpn: oc.output(ComputerVpnOverviewSchema),
     setVpn: oc.input(SetComputerVpnInputSchema).output(BotVpnStatusSchema),
     /** Uploads WireGuard files for this Space's bots; each one that is valid gets a tunnel. */
     addVpnProfiles: oc.input(AddVpnProfilesInputSchema).output(AddVpnProfilesResultSchema),

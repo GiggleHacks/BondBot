@@ -249,6 +249,18 @@ export const BotVpnStatusSchema = z.object({
 });
 export type BotVpnStatus = z.infer<typeof BotVpnStatusSchema>;
 
+export const VpnSetupStatusSchema = z.object({
+  dockerComputers: z.boolean(),
+  supervisorReachable: z.boolean(),
+  restrictedEgress: z.boolean(),
+  dnsConfigured: z.boolean(),
+  vpnManagerRunning: z.boolean(),
+  canAutoInstall: z.boolean(),
+  reason: z.string().nullable().optional(),
+  canManageSetup: z.boolean().optional(),
+});
+export type VpnSetupStatus = z.infer<typeof VpnSetupStatusSchema>;
+
 export const ComputerVpnOverviewSchema = z.object({
   supported: z.boolean(),
   /** Whether a computer can be locked to its VPN so it never goes online without it. */
@@ -257,6 +269,7 @@ export const ComputerVpnOverviewSchema = z.object({
   hostCountry: z.string().nullable(),
   profiles: z.array(VpnProfileInfoSchema),
   bots: z.record(z.string(), BotVpnStatusSchema),
+  setup: VpnSetupStatusSchema.optional(),
 });
 export type ComputerVpnOverview = z.infer<typeof ComputerVpnOverviewSchema>;
 

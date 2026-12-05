@@ -10,9 +10,11 @@ server, and so on).
 
 ## One-time server setup
 
-The VPN needs a small helper, the **VPN manager**, running on the machine that runs the bot
-computers. It needs Linux with Docker (WireGuard is built into Linux 5.6 and newer) and the
-restricted computer network.
+**Settings › VPN** is always visible under **Computers** and shows a checklist of what your server needs. On a Linux host running Docker Engine:
+
+1. Open **Settings › VPN** and click **Install & Enable VPNs** (available to server admins). BondBot builds the VPN manager container, applies the host firewall rules (`DOCKER-USER` / `INPUT`), sets public DNS (`1.1.1.1, 1.0.0.1`) for the Kill Switch, and starts the manager automatically.
+
+Or configure it manually on the host:
 
 1. Turn on the restricted computer network if you have not already, and give computers their
    own DNS servers (the Kill Switch needs both). Run once, from the repository:

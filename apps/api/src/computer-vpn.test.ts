@@ -4,6 +4,7 @@ import {
   assembleVpnOverview,
   bridgeNameForHomeKey,
   endpointHost,
+  fetchSupervisorVpnStatus,
   reconcileAllComputerVpns,
   visibleVpnProfiles,
 } from "./computer-vpn.js";
@@ -135,4 +136,12 @@ it("keeps a bot without a VPN or Kill Switch in direct state even if the host br
   );
   expect(overview.bots["bot-vpn"]?.state).toBe("blocked");
   expect(overview.bots["bot-direct"]?.state).toBe("direct");
+});
+
+it("explains missing Docker computers in setup diagnostics when sandboxProvider is not docker", async () => {
+  const status = await fetchSupervisorVpnStatus({ sandboxProvider: "e2b" });
+  expect(status.supported).toBe(false);
+  expect(status.setup?.dockerComputers).toBe(false);
+  expect(status.setup?.canAutoInstall).toBe(false);
+  expect(status.setup?.reason).toContain("SANDBOX_PROVIDER=docker");
 });

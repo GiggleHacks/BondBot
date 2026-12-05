@@ -49,6 +49,7 @@ import {
   recordComputerRunEnd,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { canManageBondbotUpdate } from "../bondbot-update/bondbot-update-service.js";
 import {
   addVpnProfiles,
   assembleVpnOverview,
@@ -57,6 +58,7 @@ import {
   fetchSupervisorVpnStatus,
   removeVpnProfile,
   setSupervisorHomeVpn,
+  setupSupervisorVpn,
   testVpnProfile,
 } from "../computer-vpn.js";
 import {
@@ -139,7 +141,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
       }),
       vpnState: authed.computer.vpnState.handler(async ({ context }) => {
-        const [bots, supervisorStatus] = await Promise.all([
+        const [bots, supervisorStatus, canManageSetup] = await Promise.all([
           deps.prisma.bot.findMany({
             where: { spaceId: context.actor.spaceId, archivedAt: null },
             select: {
@@ -157,8 +159,36 @@ export function computerRoutes(ctx: RouterContext) {
             },
           }),
           fetchSupervisorVpnStatus(deps.env),
+          canManageBondbotUpdate(deps, context.actor),
         ]);
-        return assembleVpnOverview(bots, supervisorStatus, context.actor.spaceId);
+        return assembleVpnOverview(bots, supervisorStatus, context.actor.spaceId, canManageSetup);
+      }),
+      setupVpn: authed.computer.setupVpn.handler(async ({ context }) => {
+        if (!(await canManageBondbotUpdate(deps, context.actor))) {
+          throw new ORPCError("FORBIDDEN", {
+            message: "Only this server's admin can install or enable VPN support.",
+          });
+        }
+        const [supervisorStatus, bots] = await Promise.all([
+          setupSupervisorVpn(deps.env),
+          deps.prisma.bot.findMany({
+            where: { spaceId: context.actor.spaceId, archivedAt: null },
+            select: {
+              id: true,
+              computer: {
+                select: {
+                  id: true,
+                  scope: true,
+                  homeKey: true,
+                  state: true,
+                  vpnProfile: true,
+                  vpnLocked: true,
+                },
+              },
+            },
+          }),
+        ]);
+        return assembleVpnOverview(bots, supervisorStatus, context.actor.spaceId, true);
       }),
       addVpnProfiles: authed.computer.addVpnProfiles.handler(({ context, input }) =>
         addVpnProfiles(deps.env, context.actor.spaceId, input),
