@@ -11,6 +11,9 @@ vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
       parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
+    i18n: {
+      date: (value: Date) => value.toISOString(),
+    },
   }),
 }));
 
@@ -71,8 +74,15 @@ vi.mock("../../../lib/query/query", () => ({
     },
     me: { queryOptions: () => ({ queryKey: ["me"] }) },
   }),
+  useSave: ({ save }: { save: (val: unknown, client: unknown) => Promise<void> }) => ({
+    pending: false,
+    error: null,
+    run: (val: unknown) => void save(val, {}),
+  }),
 }));
 
+import { BotContextMenu } from "../chat/bot-context-menu";
+import { RenameChatDialog } from "../create-delete-dialogs";
 import type { BulkBotTarget } from "./bulk-bot-actions";
 import { BulkBotContextMenu } from "./bulk-bot-context-menu";
 import { BulkChangeModelDialog, BulkSendPromptDialog } from "./bulk-bot-dialogs";
@@ -201,5 +211,83 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
     expect(modelDialog?.querySelector('[data-testid="bulk-model-list"]')).not.toBeNull();
     expect(promptDialog).not.toBeNull();
     expect(promptDialog?.querySelector('[data-testid="bulk-send-prompt-input"]')).not.toBeNull();
+  });
+
+  it("renders BotContextMenu with Rename and Edit Profile and saves RenameChatDialog", async () => {
+    const onRename = vi.fn();
+    const onEdit = vi.fn();
+    const onConfirm = vi.fn(async () => undefined);
+
+    act(() => {
+      root.render(
+        <ContextMenu open>
+          <ContextMenuTrigger render={<button type="button" />}>Trigger</ContextMenuTrigger>
+          <BotContextMenu
+            bot={{ name: "Alpha", pinned: false, sectionId: null, unread: false }}
+            onClose={vi.fn()}
+            onTogglePinned={vi.fn()}
+            sections={[]}
+            onMoveToSection={vi.fn()}
+            onCreateSection={vi.fn()}
+            onToggleUnread={vi.fn()}
+            snoozed={false}
+            onSnooze={vi.fn()}
+            onRename={onRename}
+            onEdit={onEdit}
+            onDuplicate={vi.fn()}
+            onClear={vi.fn()}
+            onArchive={vi.fn()}
+            onDelete={vi.fn()}
+          />
+        </ContextMenu>,
+      );
+    });
+
+    const renameItem = document.body.querySelector(
+      '[data-testid="bot-menu-rename"]',
+    ) as HTMLElement;
+    const editItem = document.body.querySelector(
+      '[data-testid="bot-menu-edit-profile"]',
+    ) as HTMLElement;
+    expect(renameItem?.textContent).toContain("Rename");
+    expect(editItem?.textContent).toContain("Edit Profile");
+
+    act(() => {
+      renameItem.click();
+      editItem.click();
+    });
+    expect(onRename).toHaveBeenCalledOnce();
+    expect(onEdit).toHaveBeenCalledOnce();
+
+    act(() => {
+      root.render(
+        <RenameChatDialog
+          item={{ name: "Alpha" }}
+          noun="bot"
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+        />,
+      );
+    });
+
+    const input = document.body.querySelector(
+      '[data-testid="rename-chat-input"]',
+    ) as HTMLInputElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(input, "Omega");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const submit = document.body.querySelector(
+      '[data-testid="rename-chat-submit"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      submit.form?.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    });
+    expect(onConfirm).toHaveBeenCalledWith("Omega");
   });
 });

@@ -329,6 +329,10 @@ export function ChatContextMenu({
         if (section && spaceId) dialogs.setRenameSectionTarget({ section, spaceId });
         onClose();
       }}
+      onRename={() => {
+        dialogs.setRenameTarget(target);
+        onClose();
+      }}
       onEdit={() => {
         openChatSettings(singleBot ? "bot" : "group", chat.id);
         onClose();

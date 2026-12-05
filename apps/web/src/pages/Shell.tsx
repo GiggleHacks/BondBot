@@ -578,6 +578,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setSendError: composer.setSendError,
   });
   function openChatSettings(kind: "bot" | "group", id: string) {
+    multiviewOpenPreference.set(false);
+    setMobileSidebarOpen(false);
     const destKey =
       userId && bootstrapMe?.spaceId
         ? rightPanelStorageKey(userId, bootstrapMe.spaceId, kind, id)
