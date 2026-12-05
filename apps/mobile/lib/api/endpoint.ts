@@ -13,7 +13,10 @@ export function defaultApiBase() {
   return originOnly(DEFAULT_API) ?? LOCAL_API;
 }
 
-export function normalizeApiBase(input: string): EndpointResult {
+export function normalizeApiBase(
+  input: string,
+  { upgradePublicHttp = false } = {},
+): EndpointResult {
   const trimmed = input.trim();
   if (!trimmed) return { ok: false, error: t`Enter a server URL` };
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
@@ -28,10 +31,10 @@ export function normalizeApiBase(input: string): EndpointResult {
   }
   if (!parsed.hostname) return { ok: false, error: t`That URL is missing a host` };
   if (parsed.protocol === "http:" && !isPrivateNetworkHost(parsed.hostname)) {
-    return { ok: false, error: publicHttpMessage() };
+    if (!upgradePublicHttp) return { ok: false, error: publicHttpMessage() };
+    parsed.protocol = "https:";
   }
-  const url = `${parsed.protocol}//${parsed.host}`;
-  return { ok: true, url };
+  return { ok: true, url: parsed.origin };
 }
 
 export function displayApiHost(url: string) {
@@ -73,7 +76,7 @@ export async function probeApiBase(
   fetchImpl: typeof fetch = fetch,
   headers: Record<string, string> = {},
 ): Promise<EndpointResult> {
-  const parsed = normalizeApiBase(input);
+  const parsed = normalizeApiBase(input, { upgradePublicHttp: true });
   if (!parsed.ok) return parsed;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_PROBE_TIMEOUT_MS);

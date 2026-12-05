@@ -121,6 +121,9 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
         );
         if (image.isEmpty()) throw new Error("Desktop tray icon could not be loaded");
         tray = new Tray(isMac ? image : image.resize({ width: 18, height: 18 }));
+        if (!isMac) {
+          tray.on("click", () => reveal(false));
+        }
         const detachLocale = onDesktopLocaleChange(() => {
           void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
         });
@@ -129,7 +132,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
           tray?.destroy();
           tray = undefined;
         });
-        tray.setToolTip("Rakazo");
+        tray.setToolTip("BondBot");
         if (isMac) updateUnreadTitle();
         refreshMenu();
       })(),

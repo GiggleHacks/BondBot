@@ -47,12 +47,13 @@ function normalizeSha256(raw: unknown): string | null {
   return VALID_SHA256.test(trimmed) ? trimmed.toLowerCase() : null;
 }
 
-async function readLocalWindowsMetadata(
+async function readLocalBuildMetadata(
   downloadsDir: string,
-): Promise<{ hasExe: boolean; version: string | null; sha256: string | null }> {
-  const exePath = path.join(downloadsDir, "BondBot.exe");
-  const jsonPath = `${exePath}.json`;
-  const hasExe = await stat(exePath)
+  fileName: string,
+): Promise<{ hasBinary: boolean; version: string | null; sha256: string | null }> {
+  const binPath = path.join(downloadsDir, fileName);
+  const jsonPath = `${binPath}.json`;
+  const hasBinary = await stat(binPath)
     .then((info) => info.isFile())
     .catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return false;
@@ -63,15 +64,15 @@ async function readLocalWindowsMetadata(
     const raw = await readFile(jsonPath, "utf8");
     const parsed = JSON.parse(raw) as { version?: unknown; sha256?: unknown };
     return {
-      hasExe,
+      hasBinary,
       version: normalizeVersion(parsed.version),
       sha256: normalizeSha256(parsed.sha256),
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { hasExe, version: null, sha256: null };
+      return { hasBinary, version: null, sha256: null };
     }
-    return { hasExe, version: null, sha256: null };
+    return { hasBinary, version: null, sha256: null };
   }
 }
 
@@ -99,19 +100,27 @@ function combinedSignal(parent: AbortSignal | undefined, timeoutMs: number): Abo
   return parent ? AbortSignal.any([parent, timeout]) : timeout;
 }
 
+function githubHeaders(): Record<string, string> {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  return token
+    ? { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` }
+    : { Accept: "application/vnd.github+json" };
+}
+
 /**
- * Checks GitHub Releases for a newer Windows `BondBot.exe` build and caches it atomically inside
- * `<dataDir>/downloads` so desktop clients can fetch updates fast from their BondBot server.
+ * Checks GitHub Releases for a newer desktop installer asset (such as `BondBot.exe` or
+ * `BondBot.AppImage`) and caches it atomically inside `<dataDir>/downloads`.
  */
-export async function syncWindowsDesktopBinaryFromGithub(options: {
+export async function syncDesktopBinaryFromGithub(options: {
   dataDir: string;
+  fileName: string;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<DesktopSyncResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const releaseUrl = `https://api.github.com/repos/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/releases/latest`;
   const releaseRes = await fetchImpl(releaseUrl, {
-    headers: { Accept: "application/vnd.github+json" },
+    headers: githubHeaders(),
     cache: "no-store",
     signal: combinedSignal(options.signal, MANIFEST_TIMEOUT_MS),
   });
@@ -129,22 +138,23 @@ export async function syncWindowsDesktopBinaryFromGithub(options: {
   }
 
   const assets = release.assets as GithubReleaseAsset[];
-  const exeAsset = assets.find(
-    (asset) => asset.name === "BondBot.exe" && typeof asset.browser_download_url === "string",
+  const binaryAsset = assets.find(
+    (asset) => asset.name === options.fileName && typeof asset.browser_download_url === "string",
   );
-  if (!exeAsset || typeof exeAsset.browser_download_url !== "string") {
-    return { updated: false, version: null, reason: "no-windows-asset" };
+  if (!binaryAsset || typeof binaryAsset.browser_download_url !== "string") {
+    return { updated: false, version: null, reason: "no-matching-asset" };
   }
 
   let remoteVersion = normalizeVersion(release.tag_name);
-  let expectedSha = normalizeSha256(exeAsset.digest);
+  let expectedSha = normalizeSha256(binaryAsset.digest);
 
+  const sidecarName = `${options.fileName}.json`;
   const sidecarAsset = assets.find(
-    (asset) => asset.name === "BondBot.exe.json" && typeof asset.browser_download_url === "string",
+    (asset) => asset.name === sidecarName && typeof asset.browser_download_url === "string",
   );
   if (sidecarAsset && typeof sidecarAsset.browser_download_url === "string") {
     const sidecarRes = await bestEffort(
-      "fetch BondBot.exe.json release asset",
+      `fetch ${sidecarName} release asset`,
       fetchImpl(sidecarAsset.browser_download_url, {
         cache: "no-store",
         signal: combinedSignal(options.signal, MANIFEST_TIMEOUT_MS),
@@ -153,7 +163,7 @@ export async function syncWindowsDesktopBinaryFromGithub(options: {
     if (sidecarRes?.ok) {
       const parsed =
         (await bestEffort(
-          "parse BondBot.exe.json release asset",
+          `parse ${sidecarName} release asset`,
           sidecarRes.json() as Promise<{ version?: unknown; sha256?: unknown }>,
         )) ?? {};
       remoteVersion = normalizeVersion(parsed.version) ?? remoteVersion;
@@ -166,9 +176,9 @@ export async function syncWindowsDesktopBinaryFromGithub(options: {
   }
 
   const downloadsDir = path.join(options.dataDir, "downloads");
-  const local = await readLocalWindowsMetadata(downloadsDir);
+  const local = await readLocalBuildMetadata(downloadsDir, options.fileName);
   if (
-    local.hasExe &&
+    local.hasBinary &&
     local.version !== null &&
     compareBondbotSemver(remoteVersion, local.version) <= 0
   ) {
@@ -176,21 +186,21 @@ export async function syncWindowsDesktopBinaryFromGithub(options: {
   }
 
   await mkdir(downloadsDir, { recursive: true });
-  const exePath = path.join(downloadsDir, "BondBot.exe");
-  const exeTmpPath = path.join(downloadsDir, `BondBot.exe.${Date.now()}.tmp`);
-  const jsonPath = `${exePath}.json`;
+  const binPath = path.join(downloadsDir, options.fileName);
+  const binTmpPath = path.join(downloadsDir, `${options.fileName}.${Date.now()}.tmp`);
+  const jsonPath = `${binPath}.json`;
   const jsonTmpPath = `${jsonPath}.${Date.now()}.tmp`;
 
-  const downloadRes = await fetchImpl(exeAsset.browser_download_url, {
+  const downloadRes = await fetchImpl(binaryAsset.browser_download_url, {
     cache: "no-store",
     signal: combinedSignal(options.signal, DOWNLOAD_TIMEOUT_MS),
   });
   if (!downloadRes.ok || downloadRes.body === null) {
-    throw new Error(`Windows installer download failed with HTTP ${downloadRes.status}.`);
+    throw new Error(`${options.fileName} download failed with HTTP ${downloadRes.status}.`);
   }
 
   const hash = createHash("sha256");
-  const writer = createWriteStream(exeTmpPath);
+  const writer = createWriteStream(binTmpPath);
   writer.on("error", () => {});
   const reader = downloadRes.body.getReader();
 
@@ -210,7 +220,7 @@ export async function syncWindowsDesktopBinaryFromGithub(options: {
     const actualSha = hash.digest("hex");
     if (expectedSha && actualSha !== expectedSha) {
       throw new Error(
-        `Downloaded BondBot.exe checksum mismatch (expected ${expectedSha}, got ${actualSha}).`,
+        `Downloaded ${options.fileName} checksum mismatch (expected ${expectedSha}, got ${actualSha}).`,
       );
     }
 
@@ -219,20 +229,35 @@ export async function syncWindowsDesktopBinaryFromGithub(options: {
       `${JSON.stringify({ version: remoteVersion, sha256: actualSha }, null, 2)}\n`,
       "utf8",
     );
-    await rename(exeTmpPath, exePath);
+    await rename(binTmpPath, binPath);
     await rename(jsonTmpPath, jsonPath);
     return { updated: true, version: remoteVersion };
   } catch (error) {
     writer.destroy();
-    await bestEffort("remove partial BondBot.exe sync", rm(exeTmpPath, { force: true }));
-    await bestEffort("remove partial BondBot.exe.json sync", rm(jsonTmpPath, { force: true }));
+    await bestEffort(`remove partial ${options.fileName} sync`, rm(binTmpPath, { force: true }));
+    await bestEffort(`remove partial ${sidecarName} sync`, rm(jsonTmpPath, { force: true }));
     throw error;
   }
 }
 
 /**
- * Starts a periodic background sync that keeps `<dataDir>/downloads/BondBot.exe` updated from
- * GitHub Releases whenever a newer release is published.
+ * Checks GitHub Releases for a newer Windows `BondBot.exe` build and caches it atomically inside
+ * `<dataDir>/downloads` so desktop clients can fetch updates fast from their BondBot server.
+ */
+export async function syncWindowsDesktopBinaryFromGithub(options: {
+  dataDir: string;
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<DesktopSyncResult> {
+  const result = await syncDesktopBinaryFromGithub({ ...options, fileName: "BondBot.exe" });
+  return result.reason === "no-matching-asset" ? { ...result, reason: "no-windows-asset" } : result;
+}
+
+const SYNCED_DESKTOP_BINARIES = ["BondBot.exe", "BondBot.AppImage"] as const;
+
+/**
+ * Starts a periodic background sync that keeps `<dataDir>/downloads/BondBot.exe` and
+ * `BondBot.AppImage` updated from GitHub Releases whenever a newer release is published.
  */
 export function startDesktopDownloadSync(options: {
   dataDir: string;
@@ -249,20 +274,25 @@ export function startDesktopDownloadSync(options: {
       await abortableDelay(initialDelayMs, stopping.signal);
     }
     while (!stopping.signal.aborted) {
-      try {
-        const result = await syncWindowsDesktopBinaryFromGithub({
-          dataDir: options.dataDir,
-          fetchImpl: options.fetchImpl,
-          signal: stopping.signal,
-        });
-        if (result.updated) {
-          getLogger().info("synced BondBot.exe from GitHub release", {
-            "bondbot.version": result.version,
+      for (const fileName of SYNCED_DESKTOP_BINARIES) {
+        if (stopping.signal.aborted) break;
+        try {
+          const result = await syncDesktopBinaryFromGithub({
+            dataDir: options.dataDir,
+            fileName,
+            fetchImpl: options.fetchImpl,
+            signal: stopping.signal,
           });
-        }
-      } catch (error) {
-        if (!stopping.signal.aborted) {
-          getLogger().warn("desktop installer sync failed", { error });
+          if (result.updated) {
+            getLogger().info("synced desktop installer from GitHub release", {
+              "bondbot.file": fileName,
+              "bondbot.version": result.version,
+            });
+          }
+        } catch (error) {
+          if (!stopping.signal.aborted) {
+            getLogger().warn("desktop installer sync failed", { "bondbot.file": fileName, error });
+          }
         }
       }
       await abortableDelay(intervalMs, stopping.signal);

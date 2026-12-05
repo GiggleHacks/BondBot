@@ -309,6 +309,7 @@ function killProcessTree(pid: number | undefined) {
     const killer = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
       stdio: "ignore",
       shell: false,
+      windowsHide: true,
     });
     killer.unref();
     return;

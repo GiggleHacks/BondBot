@@ -394,7 +394,6 @@ export function applicationMenuInstaller({
               label: t("Window"),
               submenu: [
                 { role: "minimize", label: t("Minimize") },
-                { role: "zoom", label: t("Zoom") },
                 { role: "close", label: t("Close") },
               ],
             },

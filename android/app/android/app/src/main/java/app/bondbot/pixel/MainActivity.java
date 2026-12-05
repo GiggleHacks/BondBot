@@ -2,12 +2,13 @@ package app.bondbot.pixel;
 
 import android.content.ContentValues;
 import android.content.Context;
-import android.media.AudioManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -23,6 +25,7 @@ import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,56 +39,195 @@ import androidx.core.content.FileProvider;
 
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.OutputStream;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public class MainActivity extends BridgeActivity {
-    // Both come from android/.env at build time (see android/.env.example).
-    // The update server is optional; when unset the app never checks for updates.
+    private static final String PREFS_NAME = "bondbot_server_prefs";
+    private static final String KEY_ACTIVE_SERVER = "active_server_url";
+    private static final String KEY_SAVED_SERVERS = "saved_servers";
+
+    // Optional build-time defaults from android/.env (see android/.env.example).
+    // When unset, users configure and switch between one or more BondBot servers at runtime.
     private static final String UPDATE_BASE = BuildConfig.UPDATE_URL.replaceAll("/+$", "");
-    private static final String APP_URL = BuildConfig.SERVER_URL.replaceAll("/+$", "") + "/";
+    private static final String BUILD_SERVER_URL = normalizeOrigin(BuildConfig.SERVER_URL);
     private static final String READY_JS =
             "(function(){var e=document.querySelector('[data-rakazo-app-state]');return e?e.getAttribute('data-rakazo-app-state'):''})()";
     private static final int BLUE = 0xFF3B82F6;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private AlertDialog progress;
+    private DownloadBridge downloadBridge;
 
     // Opening screen
     private FrameLayout overlay;
     private ProgressBar bar;
     private TextView title, subtitle, step1, step2, step3;
     private Button retry;
+    private Button switchServerBtn;
     private volatile boolean reachable, failed, ready;
     private long startedAt, loadedAt;
     private int attempt;
 
+    private static String normalizeOrigin(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return "";
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            trimmed = "https://" + trimmed;
+        }
+        try {
+            URL u = new URL(trimmed);
+            String proto = u.getProtocol().toLowerCase();
+            if (!"http".equals(proto) && !"https".equals(proto)) return "";
+            if (u.getHost() == null || u.getHost().isEmpty()) return "";
+            String port = u.getPort() > 0 ? ":" + u.getPort() : "";
+            return proto + "://" + u.getHost() + port;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private SharedPreferences serverPrefs() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+    }
+
+    private String activeServerOrigin() {
+        String stored = normalizeOrigin(serverPrefs().getString(KEY_ACTIVE_SERVER, ""));
+        if (!stored.isEmpty()) return stored;
+        return BUILD_SERVER_URL;
+    }
+
+    private String activeAppUrl() {
+        String origin = activeServerOrigin();
+        return origin.isEmpty() ? "" : origin + "/";
+    }
+
+    private List<String> savedServers() {
+        List<String> list = new ArrayList<>();
+        String raw = serverPrefs().getString(KEY_SAVED_SERVERS, "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String norm = normalizeOrigin(arr.optString(i, ""));
+                if (!norm.isEmpty() && !list.contains(norm)) list.add(norm);
+            }
+        } catch (Exception ignored) {
+        }
+        String current = activeServerOrigin();
+        if (!current.isEmpty() && !list.contains(current)) list.add(0, current);
+        return list;
+    }
+
+    private void saveActiveServer(String rawUrl) {
+        String origin = normalizeOrigin(rawUrl);
+        if (origin.isEmpty()) return;
+        List<String> list = savedServers();
+        list.remove(origin);
+        list.add(0, origin);
+        while (list.size() > 6) list.remove(list.size() - 1);
+        JSONArray arr = new JSONArray();
+        for (String item : list) arr.put(item);
+        serverPrefs()
+                .edit()
+                .putString(KEY_ACTIVE_SERVER, origin)
+                .putString(KEY_SAVED_SERVERS, arr.toString())
+                .apply();
+    }
+
+    private void connectToServer(String origin) {
+        saveActiveServer(origin);
+        WebView w = getBridge() != null ? getBridge().getWebView() : null;
+        String url = activeAppUrl();
+        if (w != null && !url.isEmpty()) {
+            w.loadUrl(url);
+        }
+        startOpening();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        downloadBridge = new DownloadBridge();
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
-            getBridge().getWebView().addJavascriptInterface(new DownloadBridge(), "BondBotNative");
+            WebView w = getBridge().getWebView();
+            w.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            w.addJavascriptInterface(downloadBridge, "BondBotNative");
         }
         try {
             buildOverlay();
-            startOpening();
+            String appUrl = activeAppUrl();
+            if (appUrl.isEmpty()) {
+                showFailed("Connect to a BondBot server", "Enter your BondBot server address to get started.");
+                ui.post(this::showServerPickerDialog);
+            } else {
+                WebView w = getBridge() != null ? getBridge().getWebView() : null;
+                if (w != null) {
+                    String current = w.getUrl();
+                    if (current == null || current.isEmpty() || current.startsWith("http://localhost") || current.startsWith("https://localhost") || current.equals("about:blank")) {
+                        w.loadUrl(appUrl);
+                    }
+                }
+                startOpening();
+            }
         } catch (Throwable t) {
             // The opening screen must never take the app down: fall back to the plain page.
             if (overlay != null) overlay.setVisibility(View.GONE);
         }
         new Thread(() -> checkForUpdate(false)).start();
         installBackHandler();
+        handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
+    }
+
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri data = intent.getData();
+        if (!"bondbot".equalsIgnoreCase(data.getScheme())) return;
+        String serverParam = data.getQueryParameter("server");
+        if (serverParam != null && !normalizeOrigin(serverParam).isEmpty()) {
+            connectToServer(serverParam);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        attempt++;
+        ui.removeCallbacksAndMessages(null);
+        dismissProgressSafely();
+        if (downloadBridge != null) {
+            downloadBridge.closeAll();
+        }
+        super.onDestroy();
+    }
+
+    private void dismissProgressSafely() {
+        if (progress != null) {
+            try {
+                if (progress.isShowing()) progress.dismiss();
+            } catch (Exception ignored) {
+            }
+            progress = null;
+        }
     }
 
     /**
@@ -188,20 +330,101 @@ public class MainActivity extends BridgeActivity {
         retry.setBackgroundColor(BLUE);
         retry.setVisibility(View.GONE);
         retry.setOnClickListener(v -> {
+            String url = activeAppUrl();
+            if (url.isEmpty()) {
+                showServerPickerDialog();
+                return;
+            }
             WebView w = getBridge() != null ? getBridge().getWebView() : null;
-            if (w != null) w.loadUrl(APP_URL);
+            if (w != null) w.loadUrl(url);
             startOpening();
         });
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(150), dp(44));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(170), dp(44));
         rLp.topMargin = dp(24);
         col.addView(retry, rLp);
+
+        switchServerBtn = new Button(this);
+        switchServerBtn.setText("Switch server");
+        switchServerBtn.setAllCaps(false);
+        switchServerBtn.setTextColor(0xFFD4D4DC);
+        switchServerBtn.setBackgroundColor(0xFF1F1F24);
+        switchServerBtn.setVisibility(View.GONE);
+        switchServerBtn.setOnClickListener(v -> showServerPickerDialog());
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(170), dp(42));
+        swLp.topMargin = dp(10);
+        col.addView(switchServerBtn, swLp);
 
         overlay.addView(col, colLp);
         addContentView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    private void showServerPickerDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        List<String> servers = savedServers();
+        String current = activeServerOrigin();
+        if (servers.isEmpty()) {
+            showAddServerDialog(current);
+            return;
+        }
+        String[] labels = new String[servers.size() + 1];
+        for (int i = 0; i < servers.size(); i++) {
+            String s = servers.get(i);
+            labels[i] = s.equals(current) ? s + " (current)" : s;
+        }
+        labels[servers.size()] = "+ Add another server...";
+
+        new AlertDialog.Builder(this)
+                .setTitle("BondBot servers")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == servers.size()) {
+                        showAddServerDialog("");
+                    } else {
+                        connectToServer(servers.get(which));
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showAddServerDialog(String initialValue) {
+        if (isFinishing() || isDestroyed()) return;
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint("https://bondbot.example.com");
+        if (initialValue != null && !initialValue.isEmpty()) {
+            input.setText(initialValue);
+        }
+        int pad = dp(20);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, dp(12), pad, 0);
+        box.addView(input);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Connect to BondBot server")
+                .setMessage("Enter the HTTPS or local network address of your BondBot server.")
+                .setView(box)
+                .setPositiveButton("Connect", (d, w) -> {
+                    String entered = input.getText().toString();
+                    String normalized = normalizeOrigin(entered);
+                    if (normalized.isEmpty()) {
+                        Toast.makeText(this, "Enter a valid http:// or https:// server address.", Toast.LENGTH_LONG).show();
+                        showAddServerDialog(entered);
+                        return;
+                    }
+                    connectToServer(normalized);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void startOpening() {
+        final String targetUrl = activeAppUrl();
+        if (targetUrl.isEmpty()) {
+            showFailed("No server configured", "Tap Switch server to enter your BondBot server address.");
+            return;
+        }
         final int mine = ++attempt;
         reachable = false;
         failed = false;
@@ -211,30 +434,34 @@ public class MainActivity extends BridgeActivity {
         overlay.setAlpha(1f);
         overlay.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
+        switchServerBtn.setVisibility(View.GONE);
         bar.setVisibility(View.VISIBLE);
         bar.setIndeterminate(true);
         title.setTextColor(Color.WHITE);
         render("Connecting to BondBot...", "Reaching the BondBot server", 0, 0);
         new Thread(() -> {
             boolean ok = false;
+            HttpURLConnection c = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(APP_URL).openConnection();
+                c = (HttpURLConnection) new URL(targetUrl).openConnection();
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(12000);
-                c.getResponseCode();
-                ok = true;
+                int status = c.getResponseCode();
+                ok = status >= 200 && status < 400;
             } catch (Exception ignored) {
+            } finally {
+                if (c != null) c.disconnect();
             }
             final boolean reached = ok;
             ui.post(() -> {
-                if (mine != attempt) return;
+                if (mine != attempt || isFinishing() || isDestroyed()) return;
                 if (reached) reachable = true; else failed = true;
             });
         }).start();
         ui.post(new Runnable() {
             @Override
             public void run() {
-                if (mine != attempt) return;
+                if (mine != attempt || isFinishing() || isDestroyed()) return;
                 boolean again;
                 try {
                     again = tick();
@@ -254,21 +481,24 @@ public class MainActivity extends BridgeActivity {
         WebView w = getBridge() != null ? getBridge().getWebView() : null;
         int pct = w != null ? w.getProgress() : 0;
         if (failed || (!reachable && now - startedAt > 13000)) {
-            showFailed("Can't reach BondBot", "Is Tailscale turned on?");
+            showFailed("Can't reach BondBot", "Check that your server is online and reachable.");
             return false;
         }
         if (!reachable) {
             render("Connecting to BondBot...", "Reaching the BondBot server (" + secs + " s)", 0, 0);
             return true;
         }
-        if (pct < 100) {
+        String currentUrl = w != null ? w.getUrl() : null;
+        String activeOrigin = activeServerOrigin();
+        boolean onTargetOrigin = currentUrl != null && !activeOrigin.isEmpty() && currentUrl.startsWith(activeOrigin);
+        if (!onTargetOrigin || pct < 100) {
             if (now - startedAt > 45000) {
                 showFailed("BondBot is taking too long", "Check your connection, then try again.");
                 return false;
             }
-            bar.setIndeterminate(false);
-            bar.setProgress(pct);
-            render("Loading BondBot... " + pct + "%", "", 1, 0);
+            bar.setIndeterminate(!onTargetOrigin);
+            if (onTargetOrigin) bar.setProgress(pct);
+            render("Loading BondBot... " + (onTargetOrigin ? pct + "%" : ""), "", 1, 0);
             return true;
         }
         if (loadedAt == 0) loadedAt = now;
@@ -277,7 +507,7 @@ public class MainActivity extends BridgeActivity {
         render("Opening your chats...", "", 2, 0);
         if (w != null) {
             w.evaluateJavascript(READY_JS, value -> {
-                if (value != null && value.contains("ready")) ready = true;
+                if (value != null && (value.contains("ready") || value.contains("failed"))) ready = true;
             });
         }
         if (ready || now - loadedAt > 8000) {
@@ -321,6 +551,7 @@ public class MainActivity extends BridgeActivity {
         step2.setVisibility(View.GONE);
         step3.setVisibility(View.GONE);
         retry.setVisibility(View.VISIBLE);
+        switchServerBtn.setVisibility(View.VISIBLE);
     }
 
     private String currentVersionName() {
@@ -343,8 +574,9 @@ public class MainActivity extends BridgeActivity {
 
     private void checkForUpdate(final boolean manual) {
         if (UPDATE_BASE.isEmpty()) return;
+        HttpURLConnection c = null;
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_BASE + "/version.json").openConnection();
+            c = (HttpURLConnection) new URL(UPDATE_BASE + "/version.json").openConnection();
             c.setConnectTimeout(4000);
             c.setReadTimeout(4000);
             InputStream in = c.getInputStream();
@@ -366,12 +598,15 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {
             // offline or server off: no prompt unless asked
             if (manual) reportToPage("offline", "");
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 
     /** Tells the Settings page how a manual update check ended, so it can show it. */
     private void reportToPage(final String status, final String text) {
         runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
             WebView w = getBridge() != null ? getBridge().getWebView() : null;
             if (w == null) return;
             w.evaluateJavascript("window.bondbotUpdateResult&&window.bondbotUpdateResult("
@@ -380,7 +615,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void showUpdateDialog(String name, String notes) {
-        if (isFinishing()) return;
+        if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
                 .setTitle("Update available")
                 .setMessage("BondBot " + name + (notes.isEmpty() ? "" : "\n\n" + notes))
@@ -390,18 +625,21 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void startUpdate() {
+        if (isFinishing() || isDestroyed()) return;
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             Toast.makeText(this, "Allow installs from BondBot, then reopen the app and tap Update", Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
             return;
         }
+        dismissProgressSafely();
         progress = new AlertDialog.Builder(this).setTitle("Updating").setMessage("Downloading BondBot...").setCancelable(false).show();
         new Thread(() -> {
+            HttpURLConnection c = null;
             try {
                 File dir = new File(getCacheDir(), "update");
                 dir.mkdirs();
                 File apk = new File(dir, "BondBot.apk");
-                HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_BASE + "/BondBot.apk").openConnection();
+                c = (HttpURLConnection) new URL(UPDATE_BASE + "/BondBot.apk").openConnection();
                 c.setConnectTimeout(8000);
                 c.setReadTimeout(30000);
                 InputStream in = c.getInputStream();
@@ -412,14 +650,18 @@ public class MainActivity extends BridgeActivity {
                 fo.close();
                 in.close();
                 runOnUiThread(() -> {
-                    if (progress != null) progress.dismiss();
-                    installApk(apk);
+                    dismissProgressSafely();
+                    if (!isFinishing() && !isDestroyed()) installApk(apk);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    if (progress != null) progress.dismiss();
-                    Toast.makeText(this, "Update failed. Check Tailscale and try again.", Toast.LENGTH_LONG).show();
+                    dismissProgressSafely();
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, "Update failed. Check your connection and try again.", Toast.LENGTH_LONG).show();
+                    }
                 });
+            } finally {
+                if (c != null) c.disconnect();
             }
         }).start();
     }
@@ -432,6 +674,34 @@ public class MainActivity extends BridgeActivity {
         startActivity(i);
     }
 
+    /** Ensures only the configured BondBot server origin can invoke native bridge methods. */
+    private boolean isAllowedOrigin() {
+        final String expected = activeServerOrigin();
+        if (expected.isEmpty()) return false;
+        final String[] current = new String[]{""};
+        final Object lock = new Object();
+        final boolean[] done = new boolean[]{false};
+        runOnUiThread(() -> {
+            WebView w = getBridge() != null ? getBridge().getWebView() : null;
+            current[0] = w != null && w.getUrl() != null ? normalizeOrigin(w.getUrl()) : "";
+            synchronized (lock) {
+                done[0] = true;
+                lock.notifyAll();
+            }
+        });
+        synchronized (lock) {
+            long deadline = System.currentTimeMillis() + 500;
+            while (!done[0] && System.currentTimeMillis() < deadline) {
+                try {
+                    lock.wait(100);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        }
+        return expected.equals(current[0]);
+    }
+
     /**
      * Saves files the page builds in memory (an HTML page, a document) into Downloads/BondBot.
      * The page hands them over in pieces; a WebView cannot save a blob link by itself.
@@ -440,12 +710,26 @@ public class MainActivity extends BridgeActivity {
         private final Map<String, OutputStream> streams = new HashMap<>();
         private final Map<String, String> names = new HashMap<>();
 
+        void closeAll() {
+            synchronized (this) {
+                for (OutputStream os : streams.values()) {
+                    try {
+                        os.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+                streams.clear();
+                names.clear();
+            }
+        }
+
         /**
          * After a recording: leave call mode so the next sound plays on the connected headphones
          * and not through a call route or the earpiece.
          */
         @JavascriptInterface
         public void resetAudio() {
+            if (!isAllowedOrigin()) return;
             try {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 if (am == null) return;
@@ -462,6 +746,7 @@ public class MainActivity extends BridgeActivity {
         /** Before a recording: leave call mode and drop any Bluetooth call route, so the phone's own microphone is used. */
         @JavascriptInterface
         public void prepareRecording() {
+            if (!isAllowedOrigin()) return;
             try {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 if (am == null) return;
@@ -474,9 +759,24 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        /** Opens the native server picker so users can switch between saved BondBot servers. */
+        @JavascriptInterface
+        public void switchServer() {
+            if (!isAllowedOrigin()) return;
+            runOnUiThread(MainActivity.this::showServerPickerDialog);
+        }
+
+        /** Returns the active server origin currently loaded by the Android wrapper. */
+        @JavascriptInterface
+        public String currentServerUrl() {
+            if (!isAllowedOrigin()) return "";
+            return activeServerOrigin();
+        }
+
         /** A short message on screen, so the page can show which microphone it got. */
         @JavascriptInterface
         public void toast(final String message) {
+            if (!isAllowedOrigin()) return;
             runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
         }
 
@@ -495,11 +795,13 @@ public class MainActivity extends BridgeActivity {
         /** Settings: "Check for updates". Shows the update box, or says the app is up to date. */
         @JavascriptInterface
         public void checkUpdate() {
+            if (!isAllowedOrigin()) return;
             new Thread(() -> checkForUpdate(true)).start();
         }
 
         @JavascriptInterface
         public String begin(String name, String mime) {
+            if (!isAllowedOrigin()) return "";
             try {
                 if (Build.VERSION.SDK_INT < 29) return "";
                 String safe = name == null || name.isEmpty() ? "file" : name.replaceAll("[\\\\/:*?\"<>|]", "_");
@@ -524,6 +826,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean chunk(String id, String base64) {
+            if (!isAllowedOrigin()) return false;
             try {
                 OutputStream os;
                 synchronized (this) {
@@ -533,12 +836,28 @@ public class MainActivity extends BridgeActivity {
                 os.write(Base64.decode(base64, Base64.DEFAULT));
                 return true;
             } catch (Exception e) {
+                abortStream(id);
                 return false;
+            }
+        }
+
+        private void abortStream(String id) {
+            OutputStream os;
+            synchronized (this) {
+                os = streams.remove(id);
+                names.remove(id);
+            }
+            if (os != null) {
+                try {
+                    os.close();
+                } catch (Exception ignored) {
+                }
             }
         }
 
         @JavascriptInterface
         public boolean end(String id) {
+            if (!isAllowedOrigin()) return false;
             try {
                 OutputStream os;
                 String name;

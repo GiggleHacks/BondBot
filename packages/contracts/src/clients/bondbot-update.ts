@@ -72,3 +72,22 @@ export const BondbotUpdateJobSchema = z.object({
   etaSeconds: z.number().nonnegative().optional(),
 });
 export type BondbotUpdateJob = z.infer<typeof BondbotUpdateJobSchema>;
+
+export const BondbotReadinessStateSchema = z.enum(["ready", "optional", "needs_setup"]);
+export type BondbotReadinessState = z.infer<typeof BondbotReadinessStateSchema>;
+
+export const BondbotReadinessItemSchema = z.object({
+  id: z.string().max(64),
+  label: z.string().max(120),
+  state: BondbotReadinessStateSchema,
+  detail: z.string().max(300),
+  actionHint: z.string().max(300).nullable().optional(),
+  settingsSection: z.string().max(64).nullable().optional(),
+});
+export type BondbotReadinessItem = z.infer<typeof BondbotReadinessItemSchema>;
+
+export const BondbotReadinessSchema = z.object({
+  checkedAt: z.string(),
+  items: z.array(BondbotReadinessItemSchema),
+});
+export type BondbotReadiness = z.infer<typeof BondbotReadinessSchema>;

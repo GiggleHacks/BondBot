@@ -981,6 +981,7 @@ model Space {
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
+  vpnSwitchPrompts            VpnSwitchPrompt[]
   botSections                 BotSection[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
@@ -2368,6 +2369,10 @@ model Computer {
   diskDismissedPercent    Int?
   vpnProfile              String?
   vpnLocked               Boolean                  @default(false)
+  /// Ordered fallback VPN profile ids tried (or suggested) when `vpnProfile` drops.
+  vpnFallbackProfiles     Json                     @default("[]")
+  /// When true, automatically fail over to the first healthy configured fallback; when false, prompt first.
+  vpnAutoFallback         Boolean                  @default(false)
   /// The running machine is on a provider account its owner connected, which pays for it.
   ownConnection           Boolean                  @default(false)
   createdAt               DateTime                 @default(now())
@@ -2378,6 +2383,7 @@ model Computer {
   updates                 ComputerUpdate[]
   homeDeletionNotice      HomeDeletionNotice?
   homeVersions            ComputerHomeVersion[]
+  vpnSwitchPrompts        VpnSwitchPrompt[]
 
   @@index([spaceId, scope])
   @@index([userId])
@@ -2406,6 +2412,29 @@ model HomeDeletionNotice {
   createdAt      DateTime  @default(now())
 
   @@map("home_deletion_notices")
+}
+
+/// Pending or resolved permission prompt asking whether to switch a computer to a fallback VPN.
+model VpnSwitchPrompt {
+  id               String    @id @default(cuid())
+  spaceId          String
+  space            Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  computerId       String
+  computer         Computer  @relation(fields: [computerId], references: [id], onDelete: Cascade)
+  botId            String?
+  failedProfile    String
+  suggestedProfile String?
+  /// pending | switched | auto_switched | declined | recovered
+  status           String    @default("pending")
+  failureReason    String?
+  resolvedByUserId String?
+  resolvedProfile  String?
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
+
+  @@index([spaceId, status])
+  @@index([computerId, status])
+  @@map("vpn_switch_prompts")
 }
 
 /// One holder at a time for long work across processes. `withLease` in packages/db/src/database/leases.ts

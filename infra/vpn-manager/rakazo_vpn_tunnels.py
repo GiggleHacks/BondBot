@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+import time
 
 # The running manager, set by rakazo-vpn-manager.py before it serves anything.
 manager = None
@@ -74,7 +75,7 @@ def configure_tunnel(profile: dict, stripped: str) -> None:
     rc, _, err = manager.sh(["ip", "link", "set", iface, "mtu", "1420", "up"])
     if rc != 0:
         raise RuntimeError(f"ip link set {iface} up failed: {err}")
-    manager.sh(["sysctl", "-qw", f"net.ipv4.conf.{iface}.rp_filter=2"])
+    ensure_kernel_routing_sysctls(iface)
 
     rc, _, err = manager.sh(["ip", "route", "replace", "blackhole", "default", "table", table, "metric", "4000"])
     if rc != 0:
@@ -82,12 +83,17 @@ def configure_tunnel(profile: dict, stripped: str) -> None:
     rc, _, err = manager.sh(["ip", "route", "replace", "default", "dev", iface, "table", table])
     if rc != 0:
         raise RuntimeError(f"ip route default dev {iface} table {table} failed: {err}")
-    # Any rule left for this mark or table (a profile removed, or numbers that moved after a
-    # restart) would steer traffic into the wrong tunnel, so clear both before adding ours.
-    clear_rules(mark, table)
+    # Any rule left for this mark, table, or interface (a profile removed, or numbers that moved
+    # after a restart) would steer traffic into the wrong tunnel, so clear them before adding ours.
+    clear_rules(mark, table, iface)
     rc, _, err = manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", manager.RULE_PRIO])
     if rc != 0:
         raise RuntimeError(f"ip rule add fwmark {mark} table {table} failed: {err}")
+    # Bind host-originated tunnel probes (`curl --interface <iface>`) to this tunnel's table so
+    # they do not fall through to the host's main table or Tailscale policy rules.
+    rc, _, err = manager.sh(["ip", "rule", "add", "oif", iface, "lookup", table, "priority", manager.RULE_PRIO])
+    if rc != 0:
+        manager.log(f"ip rule add oif {iface} table {table} failed: {err}")
 
     if manager.sh([*manager.IPT, "-t", "nat", "-C", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])[0] != 0:
         rc, _, err = manager.sh([*manager.IPT, "-t", "nat", "-A", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])
@@ -98,9 +104,29 @@ def configure_tunnel(profile: dict, stripped: str) -> None:
         if rc != 0:
             manager.log(f"TCPMSS clamp for {iface} failed: {err}")
 
+    now = time.time()
+    profile["upAt"] = now
+    live = manager.PROFILES.get(profile["id"])
+    if live is not None:
+        live["upAt"] = now
 
-def clear_rules(mark: str, table: str) -> None:
-    for selector in (["fwmark", f"{mark}/0xffff"], ["lookup", table]):
+
+def ensure_kernel_routing_sysctls(iface: str) -> None:
+    """Keep IPv4 forwarding on and relax strict rp_filter, which drops policy-routed WireGuard replies."""
+    manager.sh(["sysctl", "-qw", "net.ipv4.ip_forward=1"])
+    manager.sh(["sysctl", "-qw", f"net.ipv4.conf.{iface}.rp_filter=2"])
+    # Linux uses max(conf.all.rp_filter, conf.<iface>.rp_filter), so strict all.rp_filter=1
+    # silently drops return packets even when the per-interface value is 2 (loose).
+    rc, out, _ = manager.sh(["sysctl", "-n", "net.ipv4.conf.all.rp_filter"])
+    if rc == 0 and out.strip() == "1":
+        manager.sh(["sysctl", "-qw", "net.ipv4.conf.all.rp_filter=2"])
+
+
+def clear_rules(mark: str, table: str, iface: str | None = None) -> None:
+    selectors: list[list[str]] = [["fwmark", f"{mark}/0xffff"], ["lookup", table]]
+    if iface:
+        selectors.append(["oif", iface])
+    for selector in selectors:
         for _ in range(64):
             if manager.sh(["ip", "rule", "del", *selector, "priority", manager.RULE_PRIO])[0] != 0:
                 break
@@ -109,7 +135,7 @@ def clear_rules(mark: str, table: str) -> None:
 def teardown_tunnel(profile: dict) -> None:
     """Undo ensure_tunnel_up for a profile that is being removed."""
     iface = profile["iface"]
-    clear_rules(profile["markHex"], str(profile["table"]))
+    clear_rules(profile["markHex"], str(profile["table"]), iface)
     manager.sh(["ip", "route", "flush", "table", str(profile["table"])])
     while manager.sh([*manager.IPT, "-t", "nat", "-D", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])[0] == 0:
         pass
@@ -125,9 +151,119 @@ def remove_orphan_tunnels() -> None:
         return
     known = {p["iface"] for p in manager.PROFILES.values()}
     for iface in set(re.findall(r"^\d+:\s+(wgrk_[0-9a-f]{6})[:@]", out, re.MULTILINE)) - known:
+        for _ in range(64):
+            if manager.sh(["ip", "rule", "del", "oif", iface, "priority", manager.RULE_PRIO])[0] != 0:
+                break
         while manager.sh([*manager.IPT, "-t", "nat", "-D", "POSTROUTING", "-o", iface, "-j", "MASQUERADE"])[0] == 0:
             pass
         while manager.sh([*manager.IPT, "-t", "mangle", "-D", "FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"])[0] == 0:
             pass
         manager.sh(["ip", "link", "del", iface])
         manager.log(f"removed leftover tunnel {iface}")
+
+
+def flush_bridge_conntrack(bridge: str) -> None:
+    """Drop stale NAT/conntrack flows for a bridge's subnet after a VPN switch so sockets re-route."""
+    rc, out, _ = manager.sh(["ip", "-4", "-o", "addr", "show", "dev", bridge])
+    if rc != 0 or not out:
+        return
+    m = re.search(r"\binet\s+([0-9.]+/\d+)\b", out)
+    if not m:
+        return
+    # Best-effort: hosts without conntrack-tools simply keep existing kernel behavior.
+    manager.sh(["conntrack", "-D", "-s", m.group(1)], timeout=4)
+
+
+def ensure_jump(base: list[str], chain: str, jump: str) -> None:
+    """Keep exactly one `-i rakazo-c+ -j <jump>` rule at the top of `chain`.
+
+    The new rule goes in before any stale copy is deleted (by index), so the jump is never absent.
+    """
+    wanted = f"-A {chain} -i rakazo-c+ -j {jump}"
+    rc, out, err = manager.sh([*base, "-S", chain])
+    if rc != 0:
+        raise RuntimeError(f"{base[0]} -S {chain} failed: {err}")
+    rules = [l.strip() for l in out.splitlines() if l.strip().startswith(f"-A {chain} ")]
+    hits = [i for i, l in enumerate(rules, 1) if l == wanted]
+    if not hits or hits[0] != 1:
+        rc, _, err = manager.sh([*base, "-I", chain, "1", "-i", "rakazo-c+", "-j", jump])
+        if rc != 0:
+            raise RuntimeError(f"{base[0]} -I {chain} failed: {err}")
+        hits = [1] + [h + 1 for h in hits]
+    for idx in reversed(hits[1:]):
+        rc, _, err = manager.sh([*base, "-D", chain, str(idx)])
+        if rc != 0:
+            raise RuntimeError(f"{base[0]} -D {chain} {idx} failed: {err}")
+
+
+def has_docker_user(base: list[str]) -> bool:
+    rc_f, fwd_out, _ = manager.sh([*base, "-S", "FORWARD"])
+    if rc_f != 0 or "-j DOCKER-USER" not in fwd_out:
+        return False
+    return manager.sh([*base, "-S", "DOCKER-USER"])[0] == 0
+
+
+def remove_jumps(base: list[str], chain: str, jump: str) -> None:
+    wanted = f"-A {chain} -i rakazo-c+ -j {jump}"
+    rc, out, _ = manager.sh([*base, "-S", chain])
+    if rc != 0:
+        return
+    rules = [l.strip() for l in out.splitlines() if l.strip().startswith(f"-A {chain} ")]
+    hits = [i for i, l in enumerate(rules, 1) if l == wanted]
+    for idx in reversed(hits):
+        manager.sh([*base, "-D", chain, str(idx)])
+
+
+def ensure_forward_hook_position() -> None:
+    """Keep RAKAZO-VPN-KS in DOCKER-USER (so Docker restarts never preempt it), or FORWARD if absent."""
+    if has_docker_user(manager.IPT):
+        manager.ensure_jump(manager.IPT, "DOCKER-USER", manager.KS_CHAIN)
+        remove_jumps(manager.IPT, "FORWARD", manager.KS_CHAIN)
+    else:
+        manager.ensure_jump(manager.IPT, "FORWARD", manager.KS_CHAIN)
+    manager.ensure_jump([*manager.IPT, "-t", "mangle"], "PREROUTING", manager.MANGLE_CHAIN)
+    try:
+        if has_docker_user(manager.IPT6):
+            manager.ensure_jump(manager.IPT6, "DOCKER-USER", "DROP")
+            remove_jumps(manager.IPT6, "FORWARD", "DROP")
+        else:
+            manager.ensure_jump(manager.IPT6, "FORWARD", "DROP")
+    except RuntimeError as exc:
+        # Hosts without usable ip6tables never carried IPv6 for the computers; do not block IPv4 policy on it.
+        manager.log(f"ipv6 FORWARD drop not ensured: {exc}")
+
+
+def restore_table(payload: str) -> None:
+    """Apply one table's rules in a single atomic iptables-restore transaction (only declared chains are touched)."""
+    rc, _, err = manager.sh(["iptables-restore", "-w", "--noflush"], timeout=20, input_text=payload)
+    if rc != 0:
+        raise RuntimeError(f"iptables-restore failed (rc={rc}), previous rules kept: {err}")
+
+
+def build_policy_payloads(tunnels: dict[str, dict]) -> tuple[str, str]:
+    """iptables-restore payloads (filter, mangle) for RAKAZO-VPN-KS and RAKAZO-VPN-MANGLE from STATE + tunnel health."""
+    mangle_rules: list[str] = []
+    ks_rules = [f"-A {manager.KS_CHAIN} -o rakazo-c+ -j RETURN"]
+
+    for bridge, cfg in sorted(manager.STATE["bridges"].items()):
+        if not manager.BRIDGE_RE.fullmatch(bridge):
+            continue
+        pid = cfg.get("profile")
+        locked = bool(cfg.get("locked", False))
+        prof = manager.PROFILES.get(pid) if pid else None
+        t_info = tunnels.get(pid) if pid else None
+
+        if prof and (locked or (t_info and t_info["up"])):
+            mangle_rules.append(
+                f"-A {manager.MANGLE_CHAIN} -i {bridge} -j MARK --set-xmark {prof['markHex']}/0xffff"
+            )
+
+        if locked:
+            if prof:
+                ks_rules.append(f"-A {manager.KS_CHAIN} -i {bridge} -o {prof['iface']} -j RETURN")
+            ks_rules.append(f"-A {manager.KS_CHAIN} -i {bridge} -j DROP")
+
+    def table(name: str, chain: str, rules: list[str]) -> str:
+        return "\n".join([f"*{name}", f":{chain} - [0:0]", f"-F {chain}", *rules, "COMMIT"]) + "\n"
+
+    return table("filter", manager.KS_CHAIN, ks_rules), table("mangle", manager.MANGLE_CHAIN, mangle_rules)

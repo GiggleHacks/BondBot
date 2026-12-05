@@ -1,4 +1,3 @@
-import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { useMemo, useSyncExternalStore } from "react";
 import type { ResolvedAppearance } from "../appearance/appearance";
 import {
@@ -73,7 +72,8 @@ export function useThemedStyles<T>(factory: () => T): T {
   return useMemo(factory, [resolved, preference]);
 }
 
-/** Subscribe custom surfaces to the same appearance as native navigation. */
+/** Subscribe custom surfaces to the same appearance and named theme palette as native navigation. */
 export function useMobileTokens() {
-  return tokensForAppearance(useResolvedAppearance());
+  useResolvedAppearance();
+  return mobileTokens();
 }

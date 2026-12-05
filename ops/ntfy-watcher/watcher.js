@@ -3,7 +3,13 @@
 const { Client } = require("pg");
 const fs = require("fs");
 const DB = fs.readFileSync("/run/secrets/dburl", "utf8").trim();
-const NTFY = process.env.NTFY || "http://100.106.26.111:2586/bondbot";
+const NTFY = process.env.NTFY?.trim();
+if (!NTFY) {
+  console.error(
+    "Set the NTFY environment variable to your ntfy topic URL (e.g. https://ntfy.example.com/bondbot).",
+  );
+  process.exit(1);
+}
 const STATE = "/data/state.json";
 let last = null;
 try {

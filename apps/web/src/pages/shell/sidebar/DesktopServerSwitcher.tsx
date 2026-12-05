@@ -1,7 +1,7 @@
 import type { DesktopServerSummary } from "@rakazo/contracts";
 import { Button, toast } from "@rakazo/ui-web";
 import { Check, Loader2, Plus, Server } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { desktopBridge } from "../../../lib/platform/desktop";
 
@@ -10,17 +10,21 @@ const MAX_DISPLAY_PILLS = 5;
 export function useDesktopServers() {
   const [servers, setServers] = useState<DesktopServerSummary[]>([]);
   const [switchingUrl, setSwitchingUrl] = useState<string | null>(null);
+  const refreshId = useRef(0);
 
   const refresh = useCallback(() => {
     const serverApi = desktopBridge()?.server;
     if (!serverApi?.list) return;
+    const req = ++refreshId.current;
     void serverApi
       .list()
       .then((list) => {
-        setServers(list);
+        if (req === refreshId.current) setServers(list);
       })
       .catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : "Could not read servers.");
+        if (req === refreshId.current) {
+          toast.error(error instanceof Error ? error.message : "Could not read servers.");
+        }
       });
   }, []);
 
@@ -93,7 +97,12 @@ export function DesktopServerFooterPills({
   onAddServer: () => void;
 }) {
   if (servers.length < 2) return null;
-  const visibleServers = servers.slice(0, MAX_DISPLAY_PILLS);
+  const activeServer = servers.find((entry) => entry.active);
+  const baseVisible = servers.slice(0, MAX_DISPLAY_PILLS);
+  const visibleServers =
+    activeServer && !baseVisible.some((entry) => entry.id === activeServer.id)
+      ? [...baseVisible.slice(0, MAX_DISPLAY_PILLS - 1), activeServer]
+      : baseVisible;
   const canAdd = servers.length < MAX_DISPLAY_PILLS;
 
   if (mini) {
@@ -107,7 +116,7 @@ export function DesktopServerFooterPills({
           return (
             <IconTooltip
               key={server.id}
-              label={`${server.label}${server.active ? " (current)" : " — Switch account"}`}
+              label={`${server.label}${server.active ? " (current)" : ": Switch account"}`}
             >
               <button
                 type="button"
@@ -116,6 +125,7 @@ export function DesktopServerFooterPills({
                 aria-current={server.active ? "true" : undefined}
                 disabled={switchingUrl !== null}
                 onClick={() => onSelectServer(server.serverUrl)}
+                // off-scale: compact 32px circular server switcher pill in collapsed sidebar.
                 className={`relative grid size-8 place-items-center rounded-full text-[11px] font-semibold transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   server.active
                     ? "bg-secondary text-foreground ring-2 ring-foreground/25"
@@ -124,6 +134,7 @@ export function DesktopServerFooterPills({
               >
                 <span
                   aria-hidden="true"
+                  // off-scale: 20px server monogram badge inside collapsed sidebar pill.
                   className={`size-5 rounded-full grid place-items-center text-[10px] font-bold text-white shadow-xs ${busy ? "animate-pulse" : ""}`}
                   style={{ backgroundColor: server.accentColor }}
                 >
@@ -161,7 +172,7 @@ export function DesktopServerFooterPills({
         return (
           <IconTooltip
             key={server.id}
-            label={`${server.label}${server.active ? " (current)" : " — Switch server"}`}
+            label={`${server.label}${server.active ? " (current)" : ": Switch server"}`}
           >
             <button
               type="button"
@@ -170,7 +181,7 @@ export function DesktopServerFooterPills({
               aria-current={server.active ? "true" : undefined}
               disabled={switchingUrl !== null}
               onClick={() => onSelectServer(server.serverUrl)}
-              className={`group flex min-w-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`group flex min-w-0 items-center gap-1.5 rounded-full border px-2 py-1 text-caption font-medium transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 server.active
                   ? "border-border bg-secondary text-foreground shadow-xs"
                   : "border-transparent bg-transparent text-muted-foreground hover:border-border/70 hover:bg-accent hover:text-foreground"
@@ -178,6 +189,7 @@ export function DesktopServerFooterPills({
             >
               <span
                 aria-hidden="true"
+                // off-scale: 16px numbered server dot inside sidebar footer pill.
                 className={`grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ${busy ? "animate-pulse" : ""}`}
                 style={{ backgroundColor: server.accentColor }}
               >
@@ -239,6 +251,7 @@ export function DesktopServerAccountItems({
               >
                 <span
                   aria-hidden="true"
+                  // off-scale: 20px server monogram badge inside account menu row.
                   className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
                   style={{ backgroundColor: server.accentColor }}
                 >

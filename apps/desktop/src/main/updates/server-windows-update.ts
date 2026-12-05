@@ -229,7 +229,7 @@ async function fetchInstaller(
           }
         } else if (receivedBytes - lastReportedBytes >= 262_144) {
           lastReportedBytes = receivedBytes;
-          onProgress(-1, receivedBytes, 0);
+          onProgress(0, receivedBytes, 0);
         }
       }
     }
@@ -243,8 +243,7 @@ async function fetchInstaller(
       );
     }
 
-    await rm(finalPath, { force: true });
-    await rename(partPath, finalPath);
+    await renameWithRetry(partPath, finalPath);
     return finalPath;
   } catch (error) {
     writer.destroy();
@@ -252,6 +251,23 @@ async function fetchInstaller(
     throw error;
   } finally {
     activePartPaths.delete(partPath);
+  }
+}
+
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  // Windows Defender frequently holds a brief scan lock on freshly written `.exe` / `.part` files.
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      await rm(to, { force: true });
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if ((code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") || attempt === 5) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
+    }
   }
 }
 

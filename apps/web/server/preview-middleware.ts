@@ -6,6 +6,7 @@ import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { wuyingScreenPolicy } from "@rakazo/adapters/wuying-screen-policy";
@@ -613,6 +614,31 @@ async function hasLiveSession(api: string, cookie: string): Promise<boolean> {
   }
 }
 
+function readHostStatsFromOs() {
+  const cpus = os.cpus();
+  let idle = 0;
+  let sum = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    sum += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.irq + cpu.times.idle;
+  }
+  let cpu: number | null = hostStatsCache?.value.cpu ?? null;
+  if (hostCpuSample && sum > hostCpuSample.total) {
+    const dTotal = sum - hostCpuSample.total;
+    const dIdle = idle - hostCpuSample.idle;
+    cpu = Math.max(0, Math.min(1, 1 - dIdle / dTotal));
+  }
+  hostCpuSample = { total: sum, idle };
+  const total = os.totalmem();
+  const available = os.freemem();
+  return {
+    cpu,
+    ramUsed: Math.max(0, total - available),
+    ramTotal: total,
+    ramAvailable: available,
+  };
+}
+
 function readHostStats() {
   const now = Date.now();
   if (hostStatsCache && now - hostStatsCache.at < HOST_STATS_CACHE_MS) {
@@ -621,7 +647,7 @@ function readHostStats() {
   try {
     const mem = readFileSync("/proc/meminfo", "utf8");
     const kb = (key: string) => {
-      const match = mem.match(new RegExp("^" + key + ":\\s+(\\d+)", "m"));
+      const match = mem.match(new RegExp(`^${key}:\\s+(\\d+)`, "m"));
       return match ? Number(match[1]) * 1024 : 0;
     };
     const total = kb("MemTotal");
@@ -650,17 +676,14 @@ function readHostStats() {
     hostStatsCache = { at: now, value };
     return value;
   } catch {
-    return { cpu: null, ramUsed: 0, ramTotal: 0, ramAvailable: 0 };
+    const value = readHostStatsFromOs();
+    hostStatsCache = { at: now, value };
+    return value;
   }
 }
 
-export function attachPreviewMiddleware(
-  server: WebServerHost,
-  settings: WebServerSettings,
-  site: { root: string; outDir: string; assetsDir: string; assetsUrl: string },
-): () => void {
-  const { middlewares } = server;
-  middlewares.use((req, res, next) => {
+export function attachHostStats(server: WebServerHost, settings: WebServerSettings): void {
+  server.middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";
     if (pathname !== "/host-stats") return next();
     const cookie = typeof req.headers.cookie === "string" ? req.headers.cookie : "";
@@ -675,6 +698,15 @@ export function attachPreviewMiddleware(
       res.end(JSON.stringify(readHostStats()));
     })();
   });
+}
+
+export function attachPreviewMiddleware(
+  server: WebServerHost,
+  settings: WebServerSettings,
+  site: { root: string; outDir: string; assetsDir: string; assetsUrl: string },
+): () => void {
+  const { middlewares } = server;
+  attachHostStats(server, settings);
   middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";
     if (pathname !== COMPUTER_SCREEN_RUNTIME_PATH) res.setHeader("x-frame-options", "SAMEORIGIN");

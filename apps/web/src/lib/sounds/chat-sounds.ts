@@ -76,6 +76,7 @@ class ChatSounds {
   private lastPlayed = new Map<string, number>();
   private previewSources: AudioBufferSourceNode[] = [];
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
+  private previewToken = 0;
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
@@ -87,6 +88,7 @@ class ChatSounds {
 
   /** Stops any currently playing settings audition sound. */
   stopPreview() {
+    this.previewToken += 1;
     if (this.previewTimer !== null) {
       clearTimeout(this.previewTimer);
       this.previewTimer = null;
@@ -104,21 +106,24 @@ class ChatSounds {
   /** Auditions a file-based cue directly from Settings, even while muted or disabled. */
   async previewCue(cue: ChatSoundCue): Promise<number> {
     this.stopPreview();
+    const token = this.previewToken;
     const ctx = await this.resumeForPreview();
-    if (!ctx) return 0;
+    if (!ctx || token !== this.previewToken) return 0;
     const buffer = await this.cue(ctx, cue);
+    if (token !== this.previewToken) return 0;
     const source = this.start(ctx, buffer, ctx.currentTime, CUE_LEVELS[cue]);
     if (source) this.previewSources.push(source);
     const durationMs = Math.max(250, Math.round(buffer.duration * 1000));
-    this.schedulePreviewCleanup(durationMs);
+    this.schedulePreviewCleanup(durationMs, token);
     return durationMs;
   }
 
   /** Auditions a synthesized thinking or typing voice directly from Settings. */
   async previewVoice(kind: keyof StreamedChars, voiceIndex = 0): Promise<number> {
     this.stopPreview();
+    const token = this.previewToken;
     const ctx = await this.resumeForPreview();
-    if (!ctx) return 0;
+    if (!ctx || token !== this.previewToken) return 0;
     const voices = VOICES[kind];
     const voice = voices[voiceIndex] ?? voices[0];
     if (!voice) return 0;
@@ -136,7 +141,7 @@ class ChatSounds {
       if (source) this.previewSources.push(source);
     }
     const durationMs = Math.round((count * step + voice.length) * 1000);
-    this.schedulePreviewCleanup(durationMs);
+    this.schedulePreviewCleanup(durationMs, token);
     return durationMs;
   }
 
@@ -149,8 +154,13 @@ class ChatSounds {
     return ctx.state === "running" ? ctx : null;
   }
 
-  private schedulePreviewCleanup(durationMs: number) {
+  private schedulePreviewCleanup(durationMs: number, token: number) {
+    if (this.previewTimer !== null) {
+      clearTimeout(this.previewTimer);
+      this.previewTimer = null;
+    }
     this.previewTimer = setTimeout(() => {
+      if (token !== this.previewToken) return;
       this.previewTimer = null;
       this.previewSources = [];
       if (!this.enabled && this.ctx?.state === "running") {

@@ -44,9 +44,15 @@ jobs:
         env:
           NODE_ENV: production
 
+      - name: Typecheck & test desktop app
+        run: |
+          pnpm --filter @rakazo/desktop check
+          pnpm exec vitest run apps/desktop/src/preload/preload.test.ts apps/desktop/src/main/setup/setup-config.test.ts
+
       - name: Build & package Linux AppImage
         working-directory: apps/desktop
         env:
+          RAKAZO_DESKTOP_RELEASE: "1"
           RAKAZO_CLOUD_URL: ${{ vars.RAKAZO_CLOUD_URL }}
           RAKAZO_PASSKEY_RP_ID: ${{ vars.RAKAZO_PASSKEY_RP_ID }}
         run: |

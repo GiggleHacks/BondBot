@@ -9,6 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Disclosure,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -27,6 +28,8 @@ import {
 import { useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
 import { Notice } from "../../components/Notice";
+import { VpnFallbackEditor } from "../../components/vpn/VpnFallbackEditor";
+import { VpnSwitchPromptBanner } from "../../components/vpn/VpnSwitchPromptBanner";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import { duplicateProfileIps } from "../../components/vpn/vpn-opsec";
 import type { ComputerVpnController } from "./use-computer-vpn";
@@ -145,6 +148,17 @@ export function resolveBotVpnDisplay(
       profileHealth,
     };
   }
+  if (state === "starting" && profile) {
+    return {
+      countryCode: profile.countryCode,
+      countryName: profileCountry(profile),
+      serverLabel: profile.serverLabel,
+      state,
+      locked: botVpn.vpnLocked,
+      exitIp: null,
+      profileHealth,
+    };
+  }
   if (state === "stopped" && profile) {
     return {
       countryCode: profile.countryCode,
@@ -196,6 +210,7 @@ export function ComputerVpnFlagChip({
   if (!display) return null;
 
   const isStopped = display.state === "stopped";
+  const isStarting = display.state === "starting";
   const hasProfile = Boolean(botVpn?.vpnProfile);
   const stoppedBroken =
     isStopped && hasProfile && display.profileHealth !== null && display.profileHealth !== "up";
@@ -211,11 +226,13 @@ export function ComputerVpnFlagChip({
     ? "ring-[1.75px] ring-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
     : isWarning
       ? "ring-[1.75px] ring-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.55)] animate-pulse"
-      : isVpn
-        ? "ring-[1.75px] ring-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.55)]"
-        : isArmedStopped
-          ? "ring-[1.5px] ring-emerald-400/70 shadow-[0_0_5px_rgba(52,211,153,0.35)]"
-          : "ring-1 ring-zinc-500/50 opacity-65";
+      : isStarting
+        ? "ring-[1.5px] ring-emerald-400/70 shadow-[0_0_6px_rgba(52,211,153,0.4)] animate-pulse"
+        : isVpn
+          ? "ring-[1.75px] ring-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.55)]"
+          : isArmedStopped
+            ? "ring-[1.5px] ring-emerald-400/70 shadow-[0_0_5px_rgba(52,211,153,0.35)]"
+            : "ring-1 ring-zinc-500/50 opacity-65";
 
   const shortStatus = stoppedBroken
     ? display.locked
@@ -225,15 +242,17 @@ export function ComputerVpnFlagChip({
       ? "VPN BLOCKED"
       : isWarning
         ? "FALLBACK"
-        : isVpn
-          ? display.locked
-            ? "VPN LOCKED"
-            : "VPN ON"
-          : isArmedStopped
+        : isStarting
+          ? "CONNECTING"
+          : isVpn
             ? display.locked
               ? "VPN LOCKED"
-              : "VPN READY"
-            : "VPN OFF";
+              : "VPN ON"
+            : isArmedStopped
+              ? display.locked
+                ? "VPN LOCKED"
+                : "VPN READY"
+              : "VPN OFF";
   // The blocked chip names no country: nothing is getting out.
   const shortCountry = isBlocked && !stoppedBroken ? null : display.countryCode;
 
@@ -244,11 +263,13 @@ export function ComputerVpnFlagChip({
       ? "Kill Switch active: internet blocked"
       : isWarning
         ? `VPN tunnel down. Fell back to ${display.countryName}${exit}`
-        : isVpn
-          ? `VPN ON${display.locked ? " (Locked)" : ""}: ${display.countryName}${exit}`
-          : isArmedStopped
-            ? `VPN ${display.locked ? "Locked" : "Ready"}: ${display.countryName}. The computer is asleep and boots on VPN when woken.`
-            : `VPN OFF: direct from ${display.countryName}${exit}`;
+        : isStarting
+          ? `Connecting to VPN: ${display.countryName}`
+          : isVpn
+            ? `VPN ON${display.locked ? " (Locked)" : ""}: ${display.countryName}${exit}`
+            : isArmedStopped
+              ? `VPN ${display.locked ? "Locked" : "Ready"}: ${display.countryName}. The computer is asleep and boots on VPN when woken.`
+              : `VPN OFF: direct from ${display.countryName}${exit}`;
 
   const iconOnly = compact || iconsOnly;
   const medallion = (
@@ -426,15 +447,17 @@ export function ComputerVpnPopover({
   const statusText =
     display.state === "vpn"
       ? "Protected by VPN"
-      : display.state === "blocked"
-        ? "Kill Switch active — internet blocked"
-        : display.state === "fallback"
-          ? "Tunnel down — fell back to Direct"
-          : display.state === "stopped"
-            ? stoppedProfileBroken
-              ? "Computer stopped — VPN tunnel down"
-              : "Computer stopped"
-            : "Direct connection (No VPN)";
+      : display.state === "starting"
+        ? "Connecting to VPN..."
+        : display.state === "blocked"
+          ? "Kill Switch active: internet blocked"
+          : display.state === "fallback"
+            ? "Tunnel down: fell back to Direct"
+            : display.state === "stopped"
+              ? stoppedProfileBroken
+                ? "Computer stopped: VPN tunnel down"
+                : "Computer stopped"
+              : "Direct connection (No VPN)";
 
   return (
     <Popover
@@ -663,19 +686,53 @@ export function ComputerVpnPopover({
                   <span>Lock to VPN (Kill Switch)</span>
                 </div>
                 <p className="text-label text-muted-foreground">
-                  {selectedProfile
-                    ? "Never fall back to Direct if tunnel drops"
-                    : "Select a VPN country to enable lock"}
+                  {!overview.killSwitchAvailable
+                    ? "Enable restricted egress in VPN settings to use Kill Switch"
+                    : selectedProfile
+                      ? "Never fall back to Direct if tunnel drops"
+                      : "Select a VPN country to enable lock"}
                 </p>
               </div>
               <Switch
                 aria-label="Lock to VPN (Kill Switch)"
                 checked={locked}
-                disabled={busy || !selectedProfile}
+                disabled={busy || !selectedProfile || (!locked && !overview.killSwitchAvailable)}
                 className="data-checked:bg-emerald-500"
                 onCheckedChange={(checked) => void toggleLock(checked)}
               />
             </div>
+
+            {selectedProfile ? (
+              <div className="border-t border-border/60 pt-2.5">
+                <Disclosure
+                  summary={
+                    <span className="text-body-sm text-foreground">
+                      {botVpn.fallbackProfiles?.length
+                        ? `Backup VPNs (${botVpn.fallbackProfiles.length}${botVpn.autoFallback ? ", auto" : ", ask first"})`
+                        : "Backup VPNs (if primary fails)"}
+                    </span>
+                  }
+                  contentClassName="pt-2"
+                >
+                  <VpnFallbackEditor
+                    primaryProfile={selectedProfile}
+                    profiles={overview.profiles}
+                    fallbackProfiles={botVpn.fallbackProfiles ?? []}
+                    autoFallback={Boolean(botVpn.autoFallback)}
+                    disabled={busy}
+                    onChange={(next) =>
+                      void vpn.setBotVpn({
+                        botId,
+                        profile: selectedProfile,
+                        locked,
+                        fallbackProfiles: next.fallbackProfiles,
+                        autoFallback: next.autoFallback,
+                      })
+                    }
+                  />
+                </Disclosure>
+              </div>
+            ) : null}
           </>
         )}
       </PopoverContent>
@@ -697,6 +754,20 @@ export function BotVpnAlertBar({
   const [dismissedOutage, setDismissedOutage] = useState<string | null>(null);
   const overview = vpn.overview;
   const botVpn = overview?.supported ? overview.bots[botId] : undefined;
+  const pendingPrompt =
+    overview?.supported && botVpn
+      ? (overview.pendingPrompts ?? []).find((p) => p.computerId === botVpn.computerId)
+      : undefined;
+  if (pendingPrompt) {
+    return (
+      <VpnSwitchPromptBanner
+        prompt={pendingPrompt}
+        botName={botName}
+        vpn={vpn}
+        className={className}
+      />
+    );
+  }
   if (!overview?.supported || !botVpn || !isBotVpnBroken(botVpn)) return null;
 
   const outageKey = `${botId}:${botVpn.state}:${botVpn.vpnProfile ?? ""}`;

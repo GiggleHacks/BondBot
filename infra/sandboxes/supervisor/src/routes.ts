@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import type Docker from "dockerode";
 import type { Context } from "hono";
@@ -41,11 +41,11 @@ import {
   screenUrlWithToken,
   xdotoolCommand,
 } from "./computer-spec.js";
+import { computerSudoMatches } from "./computer-sudo.js";
 import {
   computerBrowserProxyPacUrl,
   computerComputeGpus,
   computerDns,
-  computerEgressSetting,
   computerGpu,
   computerMounts,
   controlViaLoopback,
@@ -120,16 +120,7 @@ import {
   toSandboxInput,
   workspaceTarget,
 } from "./supervisor-logic.js";
-import {
-  addHostVpnProfile,
-  fetchHostVpnStatus,
-  HostVpnError,
-  reconcileHomeVpnPolicies,
-  removeHostVpnProfile,
-  setHomeVpnPolicy,
-  testHostVpnProfile,
-} from "./vpn-manager.js";
-import { getVpnSetupDiagnostics, setupHostVpn, syncActiveVpnRuntime } from "./vpn-setup.js";
+import { registerVpnRoutes } from "./vpn-routes.js";
 
 const app = new Hono();
 
@@ -163,153 +154,7 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE }));
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
-async function vpnStatusPayload() {
-  await syncActiveVpnRuntime();
-  const [hostStatus, setup] = await Promise.all([fetchHostVpnStatus(), getVpnSetupDiagnostics()]);
-  return {
-    ...hostStatus,
-    killSwitchAvailable: Boolean(computerDns),
-    setup,
-  };
-}
-
-app.get("/vpn/status", async (c) => {
-  try {
-    return c.json(await vpnStatusPayload());
-  } catch (error) {
-    getLogger().error("vpn status lookup failed", error);
-    return c.json({ error: error instanceof Error ? error.message : "vpn status failed" }, 502);
-  }
-});
-
-app.post("/vpn/setup", async (c) => {
-  try {
-    await setupHostVpn();
-    return c.json(await vpnStatusPayload());
-  } catch (error) {
-    getLogger().error("vpn setup failed", error);
-    return c.json({ error: error instanceof Error ? error.message : "vpn setup failed" }, 502);
-  }
-});
-
-const vpnProfileId = /^[a-z0-9_-]{1,64}$/;
-
-/** The request's JSON body, or undefined when it is not JSON (the schema then refuses it). */
-async function jsonBody(c: Context): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch (error) {
-    if (error instanceof SyntaxError) return undefined;
-    throw error;
-  }
-}
-const vpnOwner = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-
-function hostVpnFailure(c: Context, error: unknown, what: string) {
-  if (error instanceof HostVpnError && error.status >= 400 && error.status < 500) {
-    return c.json({ error: error.message }, error.status === 409 ? 409 : 400);
-  }
-  getLogger().error(`vpn ${what} failed`, error);
-  return c.json({ error: error instanceof Error ? error.message : `vpn ${what} failed` }, 502);
-}
-
-app.post("/vpn/profiles", async (c) => {
-  const body = z
-    .object({ name: z.string().max(200), config: z.string().min(1).max(8192), owner: vpnOwner })
-    .safeParse(await jsonBody(c));
-  if (!body.success) return c.json({ error: "invalid VPN profile payload" }, 400);
-  try {
-    return c.json(await addHostVpnProfile(body.data), 201);
-  } catch (error) {
-    return hostVpnFailure(c, error, "profile upload");
-  }
-});
-
-app.delete("/vpn/profiles/:id", async (c) => {
-  const id = c.req.param("id");
-  const body = z.object({ owner: vpnOwner }).safeParse(await jsonBody(c));
-  if (!vpnProfileId.test(id) || !body.success) return c.json({ error: "invalid VPN profile" }, 400);
-  try {
-    await removeHostVpnProfile(id, body.data.owner);
-    return c.json({ ok: true });
-  } catch (error) {
-    return hostVpnFailure(c, error, "profile removal");
-  }
-});
-
-app.post("/vpn/profiles/:id/test", async (c) => {
-  const id = c.req.param("id");
-  if (!vpnProfileId.test(id)) return c.json({ error: "invalid VPN profile" }, 400);
-  try {
-    return c.json(await testHostVpnProfile(id));
-  } catch (error) {
-    return hostVpnFailure(c, error, "profile test");
-  }
-});
-
-app.put("/vpn/homes/:homeKey", async (c) => {
-  const homeKey = c.req.param("homeKey");
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(homeKey)) {
-    return c.json({ error: "invalid homeKey" }, 400);
-  }
-  const body = z
-    .object({
-      profile: z.string().trim().min(1).max(64).nullable(),
-      locked: z.boolean(),
-    })
-    .safeParse(await jsonBody(c));
-  if (!body.success) {
-    return c.json({ error: "invalid VPN policy payload" }, 400);
-  }
-  // Only clearing a policy is always allowed. Choosing a country or locking needs the named
-  // rakazo-c* bridge the host rules match, which only restricted egress gives a computer
-  // network, and a locked computer must resolve DNS from its own network: with no
-  // SANDBOX_COMPUTER_DNS, Docker 28+ forwards from the host namespace, past the Kill Switch.
-  if (body.data.profile !== null || body.data.locked) {
-    if (computerEgressSetting === "auto") {
-      await bestEffort("set up computer egress for a VPN", ensureComputerEgress());
-    }
-    if (computerEgressMode !== "restricted") {
-      return c.json(
-        { error: "VPN needs restricted computer egress (SANDBOX_COMPUTER_EGRESS)" },
-        400,
-      );
-    }
-    if (body.data.locked && !computerDns) {
-      return c.json({ error: "Kill Switch needs SANDBOX_COMPUTER_DNS to be set" }, 400);
-    }
-  }
-  try {
-    const result = await setHomeVpnPolicy(homeKey, body.data);
-    return c.json(result);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "vpn update failed";
-    return c.json({ error: message }, /invalid|unknown|cannot lock/i.test(message) ? 400 : 502);
-  }
-});
-
-app.post("/vpn/reconcile", async (c) => {
-  const body = z
-    .object({
-      homes: z.array(
-        z.object({
-          homeKey: z.string().min(1).max(64),
-          profile: z.string().trim().min(1).max(64).nullable(),
-          locked: z.boolean(),
-        }),
-      ),
-    })
-    .safeParse(await jsonBody(c));
-  if (!body.success) {
-    return c.json({ error: "invalid reconcile payload" }, 400);
-  }
-  try {
-    return c.json(await reconcileHomeVpnPolicies(body.data.homes));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "vpn reconcile failed";
-    return c.json({ error: message }, 502);
-  }
-});
+registerVpnRoutes(app);
 
 app.use("/computers", limitSupervisorRequestBody);
 app.use("/computers/*", limitSupervisorRequestBody);
@@ -423,6 +268,7 @@ app.post("/computers", async (c) => {
             (containerNetworkName(info) === networkMode &&
               (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
           restrictedBridgeOk &&
+          computerSudoMatches(info.HostConfig) &&
           info.Config.User === computerUser &&
           // DNS is fixed when a container is created, so a changed setting replaces it.
           computerDnsMatches(info.HostConfig.Dns, computerDns) &&

@@ -23,6 +23,12 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   // Activity leaves out archived bots.
   "bots.restore": ["runs", "routines"],
   "bots.remove": ["runs", "routines"],
+  "bots.setComputer": ["vpn"],
+  "computer.setupVpn": ["vpn"],
+  "computer.setVpn": ["vpn"],
+  "computer.addVpnProfiles": ["vpn"],
+  "computer.removeVpnProfile": ["vpn"],
+  "computer.resolveVpnSwitchPrompt": ["vpn"],
 };
 
 export function spaceChangesFor(path: readonly string[]): readonly SpaceChangeKind[] {

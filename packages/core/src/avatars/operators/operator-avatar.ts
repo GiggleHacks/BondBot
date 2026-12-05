@@ -9,8 +9,8 @@ import type { OperatorDesign, OperatorMoment, OperatorWeights } from "./operator
 import { OPERATOR_DESIGNS } from "./operator-designs.js";
 import {
   BLACK,
+  blendGlyph,
   dither,
-  glyph,
   hash,
   hex,
   mix,
@@ -222,7 +222,8 @@ function desk(out: Uint32Array, design: OperatorDesign, s: OperatorMoment, flat:
       if (design.claws) front.set(x + k * 2, y + 5 + dip, claw);
     }
   }
-  for (let i = 0; i < PIXELS; i++) if (front.px[i]) out[i] = front.px[i]!;
+  // Desk and typing hands only occupy the bottom rows (y >= 46).
+  for (let i = 46 * N; i < PIXELS; i++) if (front.px[i]) out[i] = front.px[i]!;
 }
 
 /** Symbols that circle the head while the bot thinks. */
@@ -235,12 +236,9 @@ function thoughts(out: Uint32Array, s: OperatorMoment, flat: boolean) {
     const y = Math.round(9 + Math.sin(angle) * 5);
     const character = characters[Math.floor(hash(k, Math.floor(s.t * 5)) * characters.length)]!;
     const near = 0.55 + Math.sin(angle) * 0.45;
-    front.clear(flat);
-    glyph(front, x - 1, y - 2, character, mix(s.acc, WHITE, near * 0.75));
     if (!flat) glow(out, [x, y, 6, s.acc, 0.4 * s.w.look]);
     const visibility = flat ? 1 : s.w.look * (0.45 + near * 0.55);
-    for (let i = 0; i < PIXELS; i++)
-      if (front.px[i]) out[i] = mix(out[i]!, front.px[i]!, visibility);
+    blendGlyph(out, x - 1, y - 2, character, mix(s.acc, WHITE, near * 0.75), visibility);
   }
 }
 

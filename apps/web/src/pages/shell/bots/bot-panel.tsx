@@ -38,6 +38,7 @@ import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBound
 import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { BotNetworkCard } from "../../../components/vpn/BotNetworkCard";
+import { VpnSwitchPromptBanner } from "../../../components/vpn/VpnSwitchPromptBanner";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -648,7 +649,15 @@ export function BotSettings({
           ) : null}
         </div>
         <div className="space-y-6">
-          {vpnOutage && vpn ? (
+          {vpn &&
+          botVpn &&
+          vpn.overview?.pendingPrompts?.some((p) => p.computerId === botVpn.computerId) ? (
+            <VpnSwitchPromptBanner
+              prompt={vpn.overview.pendingPrompts.find((p) => p.computerId === botVpn.computerId)!}
+              botName={bot.name}
+              vpn={vpn}
+            />
+          ) : vpnOutage && vpn ? (
             <div data-testid="bot-panel-vpn-alert" className="space-y-2">
               <Notice tone={vpnOutage.status.state === "blocked" ? "error" : "warning"}>
                 {vpnOutage.status.state === "blocked"

@@ -29,6 +29,7 @@ import {
   ChatPalettePicker,
   TextSizePicker,
 } from "./appearance-pickers";
+import { BondBotReadinessCard } from "./BondBotReadinessCard";
 import { ChatSoundSettings } from "./ChatSoundSettings";
 import { ChatStylePreview } from "./ChatStylePreview";
 import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
@@ -268,6 +269,8 @@ export function BondBotSettingsPanel() {
       ))}
 
       <ChatSoundSettings />
+
+      <BondBotReadinessCard />
 
       <AppUpdateSetting />
 

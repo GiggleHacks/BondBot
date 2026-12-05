@@ -116,6 +116,14 @@ const STAR_INKS = Array.from(
   { length: 101 },
   (_, i) => `rgba(236,235,255,${(i / 100).toFixed(2)})`,
 );
+const SEA_SPECK_INKS = Array.from(
+  { length: 101 },
+  (_, i) => `rgba(63,224,208,${(i / 100).toFixed(2)})`,
+);
+const SEA_JELLY_INKS = Array.from(
+  { length: 101 },
+  (_, i) => `rgba(214,170,255,${(i / 100).toFixed(2)})`,
+);
 
 /** Abyss: glowing specks drifting up through dark water while pixel jellyfish pulse past. */
 function sea(w: number, h: number): BackdropEffect {
@@ -142,13 +150,14 @@ function sea(w: number, h: number): BackdropEffect {
       q.y -= q.v;
       if (q.y < 0) Object.assign(q, { y: h, x: rnd(0, w) });
       const a = 0.4 + 0.6 * Math.max(0, Math.sin(s * 1.6 + q.p));
-      ctx.fillStyle = `rgba(63,224,208,${a.toFixed(2)})`;
+      ctx.fillStyle = SEA_SPECK_INKS[Math.min(100, Math.max(0, Math.round(a * 100)))]!;
       ctx.fillRect((q.x + Math.sin(s + q.p) * 2) | 0, q.y | 0, 1, 1);
     }
     for (const [fx, fy, phase] of jellies) {
       const bob = Math.sin(s * 1.3 + phase);
       const rise = (s * 3 + phase * 9) % (h * 0.3);
-      ctx.fillStyle = `rgba(214,170,255,${(0.75 + bob * 0.25).toFixed(2)})`;
+      const a = 0.75 + bob * 0.25;
+      ctx.fillStyle = SEA_JELLY_INKS[Math.min(100, Math.max(0, Math.round(a * 100)))]!;
       sprite(ctx, jelly, (w * fx) | 0, (h * fy + bob * 4 - rise) | 0);
     }
   };

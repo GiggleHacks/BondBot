@@ -21,6 +21,20 @@ vi.mock("@rakazo/ui-web", () => ({
       {children}
     </button>
   ),
+  Checkbox: ({
+    checked,
+    onCheckedChange,
+    ...props
+  }: Omit<React.ComponentProps<"input">, "onChange"> & {
+    onCheckedChange?: (checked: boolean) => void;
+  }) => (
+    <input
+      type="checkbox"
+      checked={Boolean(checked)}
+      onChange={(event) => onCheckedChange?.(event.target.checked)}
+      {...props}
+    />
+  ),
   cn: (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" "),
   Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -28,6 +42,48 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  Disclosure: ({
+    summary,
+    children,
+  }: {
+    summary: ReactNode;
+    children: ReactNode;
+    contentClassName?: string;
+  }) => (
+    <div>
+      <div>{summary}</div>
+      <div>{children}</div>
+    </div>
+  ),
+  Field: ({ children }: { children: ReactNode; orientation?: string }) => <div>{children}</div>,
+  FieldLabel: ({ children, htmlFor }: React.ComponentProps<"label">) => (
+    <label htmlFor={htmlFor}>{children}</label>
+  ),
+  OptionSelect: ({
+    value,
+    options,
+    onValueChange,
+    ...props
+  }: {
+    value: string;
+    options: Array<{ value: string; label: string }>;
+    onValueChange?: (next: string) => void;
+    disabled?: boolean;
+    "aria-label"?: string;
+  }) => (
+    <select
+      aria-label={props["aria-label"]}
+      disabled={props.disabled}
+      value={value}
+      onChange={(event) => onValueChange?.(event.target.value)}
+    >
+      {options.map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  ),
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: ({ render }: { render: ReactNode }) => <div>{render}</div>,
@@ -167,6 +223,67 @@ describe("BotVpnAlertBar", () => {
       (dismissBtn as HTMLButtonElement | null)?.click();
     });
     expect(container.querySelector('[data-testid="bot-vpn-alert"]')).toBeNull();
+  });
+
+  it("renders the permission-to-switch banner when a pending fallback prompt exists", async () => {
+    const resolveSwitchPrompt = vi.fn(async () => null);
+    const overview = makeOverview("blocked");
+    overview.pendingPrompts = [
+      {
+        id: "prompt-1",
+        computerId: "comp-br",
+        botId: "bot-br",
+        failedProfile: "wg-br-11",
+        suggestedProfile: "wg-jp-412",
+        isConfiguredFallback: true,
+        failureReason: "unreachable",
+        createdAt: "2026-12-05T00:00:00.000Z",
+      },
+    ];
+    const vpn: ComputerVpnController = {
+      overview,
+      pendingBotId: null,
+      refreshVpn: vi.fn(async () => undefined),
+      setBotVpn: vi.fn(async () => null),
+      resolveSwitchPrompt,
+    };
+
+    act(() => {
+      root.render(<BotVpnAlertBar botId="bot-br" botName="BrazilFriend" vpn={vpn} />);
+    });
+
+    const prompt = container.querySelector('[data-testid="vpn-switch-prompt"]');
+    expect(prompt?.textContent).toContain("BrazilFriend's VPN (Brazil (BR#11)) stopped working.");
+    expect(prompt?.textContent).toContain("Allow switching to fallback Japan (JP#412)?");
+
+    const autoCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    act(() => {
+      autoCheckbox?.click();
+    });
+
+    const switchBtn = [...container.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("Switch to Japan (JP#412)"),
+    );
+    await act(async () => {
+      switchBtn?.click();
+    });
+    expect(resolveSwitchPrompt).toHaveBeenCalledWith({
+      promptId: "prompt-1",
+      action: "switch",
+      targetProfile: "wg-jp-412",
+      enableAutoFallback: true,
+    });
+
+    const declineBtn = [...container.querySelectorAll("button")].find(
+      (btn) => btn.textContent === "Keep blocked",
+    );
+    await act(async () => {
+      declineBtn?.click();
+    });
+    expect(resolveSwitchPrompt).toHaveBeenCalledWith({
+      promptId: "prompt-1",
+      action: "decline",
+    });
   });
 });
 

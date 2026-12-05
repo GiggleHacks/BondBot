@@ -29,8 +29,13 @@ export function getEgressCheckState(): EgressCheckState {
   return egressCheck;
 }
 
-export async function ensureComputerEgress(dnsOverride?: string[]) {
-  const needsCheck = screenNetworkMode !== "internal" && computerEgressSetting !== "open";
+export async function ensureComputerEgress(
+  dnsOverride?: string[],
+  options?: { allowOpenOverride?: boolean },
+) {
+  const needsCheck =
+    screenNetworkMode !== "internal" &&
+    (options?.allowOpenOverride === true || computerEgressSetting !== "open");
   try {
     await ensureComputerImage();
   } catch (error) {
@@ -50,7 +55,7 @@ export async function ensureComputerEgress(dnsOverride?: string[]) {
       (error) => {
         const missing = error instanceof EgressNotEnforced;
         egressCheck = missing ? "missing" : "failed";
-        if (missing && computerEgressSetting === "auto") {
+        if (missing && computerEgressSetting === "auto" && !options?.allowOpenOverride) {
           getLogger().warn("computer egress is open: the host firewall rules are not installed", {
             error: error.message,
           });
@@ -65,10 +70,13 @@ export async function ensureComputerEgress(dnsOverride?: string[]) {
 }
 
 /** Re-runs the restricted-egress probe from scratch so newly installed host rules take effect live. */
-export async function recheckComputerEgress(dnsOverride?: string[]): Promise<EgressCheckState> {
+export async function recheckComputerEgress(
+  dnsOverride?: string[],
+  options?: { allowOpenOverride?: boolean },
+): Promise<EgressCheckState> {
   egressAttempt = undefined;
   egressCheck = "pending";
-  await ensureComputerEgress(dnsOverride);
+  await ensureComputerEgress(dnsOverride, options);
   return egressCheck;
 }
 

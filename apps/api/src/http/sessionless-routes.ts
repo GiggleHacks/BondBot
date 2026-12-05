@@ -65,6 +65,8 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
   "GET /api/desktop/windows/version":
     "public: the operator-published Windows build's version, checksum and size, read by the desktop updater",
+  "GET /api/desktop/linux/version":
+    "public: the operator-published Linux AppImage build's version, checksum and size",
   "GET /api/desktop/mac/version":
     "public: the operator-published macOS build's version, checksum and size",
   "GET /api/v1/openapi.json": "public: the API's description, the same for every caller",

@@ -14,6 +14,10 @@ export interface HostVpnProfile {
   up: boolean;
   handshakeAgeSec: number | null;
   endpoint?: string | null;
+  exitIp?: string | null;
+  exitCountry?: string | null;
+  latencyMs?: number | null;
+  failReason?: string | null;
 }
 
 export interface HostVpnBridgeState {
@@ -22,7 +26,7 @@ export interface HostVpnBridgeState {
   locked: boolean;
   running: boolean;
   containerName: string | null;
-  state: "direct" | "vpn" | "fallback" | "blocked" | "stopped";
+  state: "direct" | "vpn" | "starting" | "fallback" | "blocked" | "stopped";
   exitIp: string | null;
   exitCountry: string | null;
   probedAt: number | null;
@@ -229,4 +233,39 @@ export async function removeHostVpnProfile(id: string, owner: string): Promise<v
 export function testHostVpnProfile(id: string): Promise<HostVpnTestResult> {
   // One request through the tunnel (8 s), plus bringing it up and the host's own address.
   return hostVpnCall("POST", `/profiles/${encodeURIComponent(id)}/test`, {}, 30_000);
+}
+
+/**
+ * Opens the host VPN manager's NDJSON `/events` stream over the Unix socket.
+ * Resolves to null when the VPN manager socket is absent or returns a non-200 response.
+ */
+export function openHostVpnEventStream(signal: AbortSignal): Promise<http.IncomingMessage | null> {
+  const socketPath = vpnSocketPath();
+  if (!socketPath || signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath,
+        path: "/events",
+        method: "GET",
+        headers: { accept: "application/x-ndjson" },
+      },
+      (res) => {
+        if ((res.statusCode ?? 500) !== 200) {
+          res.resume();
+          resolve(null);
+          return;
+        }
+        resolve(res);
+      },
+    );
+    const onAbort = () => req.destroy();
+    signal.addEventListener("abort", onAbort, { once: true });
+    req.on("close", () => signal.removeEventListener("abort", onAbort));
+    req.on("error", (error) => {
+      if (signal.aborted) resolve(null);
+      else reject(error);
+    });
+    req.end();
+  });
 }

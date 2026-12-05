@@ -497,7 +497,12 @@
         // The next try asks again.
       }
       if (!reconnecting) return;
-      if (reachable) await save("existing", server.serverUrl, server.headers);
+      if (reachable) {
+        await save("existing", server.serverUrl, server.headers);
+        // Stop auto-retrying after the server answered; if opening still failed, let the user inspect the error.
+        reconnecting = false;
+        return;
+      }
       if (reconnecting) reconnect(server);
     }, RECONNECT_MS);
   }
