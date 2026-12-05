@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppMarkStack } from "./app-mark-stack.js";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -14,6 +15,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
 });
 
 it("uses the same inset tile for artwork, missing artwork, and failed artwork", async () => {
@@ -41,7 +43,7 @@ it("uses the same inset tile for artwork, missing artwork, and failed artwork", 
     expect(tile.style.height).toBe("24px");
     expect(tile.style.padding).toBe("4px");
   }
-  expect(tiles.map((tile) => tile.style.marginLeft)).toEqual(["0px", "-2px", "-2px"]);
+  expect(tiles.map((tile) => tile.style.marginInlineStart)).toEqual(["0px", "-2px", "-2px"]);
   expect(tiles.map((tile) => tile.style.zIndex)).toEqual(["0", "1", "2"]);
   expect(tiles[1]!.textContent).toBe("N");
   await act(async () => tiles[2]!.querySelector("img")!.dispatchEvent(new Event("error")));

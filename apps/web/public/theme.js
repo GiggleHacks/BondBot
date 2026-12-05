@@ -7,6 +7,7 @@
     void: ["dark", "void", "#030208"],
     abyss: ["dark", "abyss", "#020b14"],
     neon: ["dark", "neon", "#0e0a1a"],
+    "proton-mail": ["dark", "proton-mail", "#15141a"],
   };
   let preference = "dark";
   try {
@@ -51,6 +52,7 @@
         "spectrum-cobalt",
         "spectrum-ember",
         "spectrum-matrix",
+        "spectrum-proton",
       ].includes(chatColors)
     )
       root.dataset.chatColors = chatColors;

@@ -162,4 +162,44 @@ describe("useComputerVpn outage alerts", () => {
     // Initial poll on mount does not play a transition sound.
     expect(mocks.playVpnSound).not.toHaveBeenCalled();
   });
+
+  it("never alerts for a bot without a VPN even if its runtime state reports blocked or fallback", async () => {
+    const overview = overviewWith("blocked");
+    overview.bots["bot-direct"] = {
+      botId: "bot-direct",
+      computerId: "comp-team",
+      computerMode: "team",
+      vpnProfile: null,
+      vpnLocked: false,
+      state: "blocked",
+      exitIp: null,
+      exitCountry: null,
+    };
+    const vpnState = vi.fn(async () => overview);
+    const botNames = new Map([
+      ["bot-br", "BrazilFriend"],
+      ["bot-direct", "DirectBot"],
+    ]);
+
+    function Harness() {
+      useComputerVpn({
+        rpc: { computer: { vpnState, setVpn: vi.fn() } } as unknown as Parameters<
+          typeof useComputerVpn
+        >[0]["rpc"],
+        spaceId: "space-1",
+        refreshBots: async () => undefined,
+        botNames,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+
+    expect(mocks.toastError).toHaveBeenCalledTimes(1);
+    expect(mocks.toastError.mock.calls[0]?.[0]).toContain("BrazilFriend");
+    expect(mocks.toastError.mock.calls[0]?.[0]).not.toContain("DirectBot");
+    expect(mocks.toastWarning).not.toHaveBeenCalled();
+  });
 });

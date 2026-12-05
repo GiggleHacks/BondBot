@@ -1,111 +1,111 @@
 /* Spectrum: every kind of thing in a chat has its own hue, drawn as a tinted block. The hues fill
    the variables chat-style.css already colours text with; cards name themselves data-chat-block. */
 [data-chat-colors="spectrum"] {
-  --ccs-think: #a78bfa;
-  --ccs-shell: #4ade80;
+  --ccs-think: #38bdf8;
+  --ccs-shell: #34d399;
   --ccs-web: #22d3ee;
   --ccs-computer: #60a5fa;
-  --ccs-files: #fbbf24;
-  --ccs-memory: #e879f9;
-  --ccs-other: #94a3b8;
-  --ccs-needs: #f472b6;
-  --ccs-helper: #fb923c;
-  --ccs-routine: #2dd4bf;
-  --ccs-heading: #a78bfa;
-  --ccs-strong: #f472b6;
-  --ccs-em: #fbbf24;
+  --ccs-files: #94a3b8;
+  --ccs-memory: #2dd4bf;
+  --ccs-other: #9ca3af;
+  --ccs-needs: #ef4444;
+  --ccs-helper: #f97316;
+  --ccs-routine: #10b981;
+  --ccs-heading: #60a5fa;
+  --ccs-strong: #38bdf8;
+  --ccs-em: #2dd4bf;
   --ccs-code: #4ade80;
   --ccs-number: #22d3ee;
   --ccs-link: #60a5fa;
 }
 
-/* Spectrum Pastel: soft, airy hues across every activity kind. */
+/* Spectrum Pastel: restrained cool slate, ice blue, sage, and seafoam tones. */
 [data-chat-colors="spectrum-pastel"] {
-  --ccs-think: #c4b5fd;
+  --ccs-think: #7dd3fc;
   --ccs-shell: #86efac;
   --ccs-web: #67e8f9;
   --ccs-computer: #93c5fd;
-  --ccs-files: #fde047;
-  --ccs-memory: #f0abfc;
-  --ccs-other: #cbd5e1;
-  --ccs-needs: #fda4af;
-  --ccs-helper: #fdba74;
-  --ccs-routine: #5eead4;
-  --ccs-heading: #c4b5fd;
-  --ccs-strong: #fda4af;
-  --ccs-em: #fde047;
+  --ccs-files: #cbd5e1;
+  --ccs-memory: #5eead4;
+  --ccs-other: #94a3b8;
+  --ccs-needs: #f87171;
+  --ccs-helper: #fb923c;
+  --ccs-routine: #6ee7b7;
+  --ccs-heading: #93c5fd;
+  --ccs-strong: #7dd3fc;
+  --ccs-em: #5eead4;
   --ccs-code: #86efac;
   --ccs-number: #67e8f9;
   --ccs-link: #93c5fd;
 }
 
-/* Spectrum Neon: electric, high-saturation cyber hues. */
+/* Spectrum Neon: high-contrast cyber blue, cyan, laser mint, orange, and crimson. */
 [data-chat-colors="spectrum-neon"] {
-  --ccs-think: #b366ff;
-  --ccs-shell: #00ff9d;
+  --ccs-think: #00d4ff;
+  --ccs-shell: #00ffa3;
   --ccs-web: #00f0ff;
   --ccs-computer: #388bff;
-  --ccs-files: #ffe600;
-  --ccs-memory: #ff2ef5;
+  --ccs-files: #ff7a00;
+  --ccs-memory: #00e5c8;
   --ccs-other: #8ea4c8;
-  --ccs-needs: #ff3e7f;
-  --ccs-helper: #ff7a00;
+  --ccs-needs: #ff3b5c;
+  --ccs-helper: #ff6b2b;
   --ccs-routine: #00ffd5;
   --ccs-heading: #00f0ff;
-  --ccs-strong: #ff3e7f;
-  --ccs-em: #ffe600;
+  --ccs-strong: #38bdf8;
+  --ccs-em: #00ffa3;
   --ccs-code: #00ff9d;
-  --ccs-number: #ff2ef5;
-  --ccs-link: #388bff;
+  --ccs-number: #388bff;
+  --ccs-link: #4da3ff;
 }
 
-/* Tactical: muted military olive, brass, steel blue, and flare orange without pink/purple. */
+/* Tactical: muted military sage, gunmetal slate, steel blue, copper, and flare orange. */
 [data-chat-colors="spectrum-tactical"] {
   --ccs-think: #6b9e78;
-  --ccs-shell: #84cc16;
+  --ccs-shell: #4ade80;
   --ccs-web: #38bdf8;
   --ccs-computer: #60a5fa;
-  --ccs-files: #eab308;
-  --ccs-memory: #d97706;
+  --ccs-files: #a8a29e;
+  --ccs-memory: #d97742;
   --ccs-other: #94a3b8;
   --ccs-needs: #ea580c;
-  --ccs-helper: #f59e0b;
+  --ccs-helper: #e07a38;
   --ccs-routine: #14b8a6;
-  --ccs-heading: #eab308;
+  --ccs-heading: #7dd3fc;
   --ccs-strong: #fb923c;
-  --ccs-em: #a3e635;
+  --ccs-em: #6ee7b7;
   --ccs-code: #4ade80;
   --ccs-number: #38bdf8;
   --ccs-link: #60a5fa;
 }
 
-/* Cobalt: crisp cold steel, cobalt blue, cyan, gold, and signal red. */
+/* Cobalt: crisp cold steel, cobalt blue, cyan, emerald, and signal red. */
 [data-chat-colors="spectrum-cobalt"] {
   --ccs-think: #3b82f6;
   --ccs-shell: #10b981;
   --ccs-web: #06b6d4;
   --ccs-computer: #60a5fa;
-  --ccs-files: #f59e0b;
+  --ccs-files: #7dd3fc;
   --ccs-memory: #0ea5e9;
   --ccs-other: #94a3b8;
   --ccs-needs: #ef4444;
   --ccs-helper: #fb923c;
   --ccs-routine: #2dd4bf;
   --ccs-heading: #38bdf8;
-  --ccs-strong: #f59e0b;
+  --ccs-strong: #60a5fa;
   --ccs-em: #2dd4bf;
   --ccs-code: #34d399;
   --ccs-number: #93c5fd;
   --ccs-link: #3b82f6;
 }
 
-/* Ember: forge orange, crimson, amber gold, iron slate, and quench blue. */
+/* Ember: forge orange, crimson, iron slate, emerald, and quench blue. */
 [data-chat-colors="spectrum-ember"] {
   --ccs-think: #f97316;
-  --ccs-shell: #eab308;
+  --ccs-shell: #4ade80;
   --ccs-web: #38bdf8;
   --ccs-computer: #94a3b8;
-  --ccs-files: #fbbf24;
+  --ccs-files: #cbd5e1;
   --ccs-memory: #dc2626;
   --ccs-other: #a8a29e;
   --ccs-needs: #ef4444;
@@ -113,30 +113,50 @@
   --ccs-routine: #22c55e;
   --ccs-heading: #fb923c;
   --ccs-strong: #ef4444;
-  --ccs-em: #fbbf24;
+  --ccs-em: #38bdf8;
   --ccs-code: #4ade80;
   --ccs-number: #38bdf8;
   --ccs-link: #60a5fa;
 }
 
-/* Matrix: terminal phosphor greens, teal, amber, and zinc slate. */
+/* Matrix: terminal phosphor greens, teal, cyan, and zinc slate. */
 [data-chat-colors="spectrum-matrix"] {
   --ccs-think: #22c55e;
   --ccs-shell: #4ade80;
   --ccs-web: #2dd4bf;
   --ccs-computer: #38bdf8;
-  --ccs-files: #facc15;
-  --ccs-memory: #84cc16;
+  --ccs-files: #94a3b8;
+  --ccs-memory: #10b981;
   --ccs-other: #9ca3af;
-  --ccs-needs: #f97316;
-  --ccs-helper: #eab308;
-  --ccs-routine: #10b981;
+  --ccs-needs: #ef4444;
+  --ccs-helper: #f97316;
+  --ccs-routine: #14b8a6;
   --ccs-heading: #4ade80;
-  --ccs-strong: #facc15;
-  --ccs-em: #2dd4bf;
+  --ccs-strong: #2dd4bf;
+  --ccs-em: #38bdf8;
   --ccs-code: #86efac;
   --ccs-number: #38bdf8;
   --ccs-link: #22d3ee;
+}
+
+/* Proton Mail: matches the Proton Mail Carbon theme with indigo-blue, slate, emerald, azure, and signal red. */
+[data-chat-colors="spectrum-proton"] {
+  --ccs-think: #6d8cff;
+  --ccs-shell: #2ecc8f;
+  --ccs-web: #38a3ff;
+  --ccs-computer: #64b5f6;
+  --ccs-files: #94a3b8;
+  --ccs-memory: #38bdf8;
+  --ccs-other: #969bb0;
+  --ccs-needs: #ef5350;
+  --ccs-helper: #e07a48;
+  --ccs-routine: #26a69a;
+  --ccs-heading: #9d8cff;
+  --ccs-strong: #60a5fa;
+  --ccs-em: #56c2d6;
+  --ccs-code: #34d399;
+  --ccs-number: #7aa2f7;
+  --ccs-link: #9d8cff;
 }
 
 [data-chat-colors^="spectrum"] {

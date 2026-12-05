@@ -48,6 +48,7 @@ import type { RosterDropAction, RosterDropTarget } from "./roster-drop";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import { StopAllButton } from "./stop-all-button";
 import { UnreadBadge } from "./unread-badge";
+import type { BulkBotSelection } from "./use-bulk-bot-selection";
 
 export function SidebarRoster({
   sidebarGroups,
@@ -77,6 +78,7 @@ export function SidebarRoster({
   reorderRosterBot,
   activeSnapshot,
   vpn,
+  bulk,
   mini = false,
 }: {
   sidebarGroups: ReturnType<
@@ -109,6 +111,7 @@ export function SidebarRoster({
   reorderRosterBot: (sourceId: string, targetId: string, groupBotIds: string[]) => void;
   activeSnapshot: ThreadSnapshot | null;
   vpn?: ComputerVpnController;
+  bulk?: BulkBotSelection;
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
@@ -276,6 +279,8 @@ export function SidebarRoster({
                 const selected =
                   (item.kind === "bot" && !inGroup && selectedBotIds.has(item.chat.id)) ||
                   (item.kind === "group" && inGroup && activeGroup?.id === item.chat.id);
+                const bulkSelected =
+                  item.kind === "bot" && Boolean(bulk?.selectedIds.has(item.chat.id));
                 const compact = botsSidebarDensity === "compact";
                 const workStatusLabel =
                   item.kind === "bot" ? rosterWorkStatusLabel(item.chat.status) : null;
@@ -346,8 +351,10 @@ export function SidebarRoster({
                 const chatTrigger = (
                   <ContextMenuTrigger
                     render={<button type="button" />}
-                    draggable={item.kind === "bot"}
+                    draggable={item.kind === "bot" && !bulkSelected}
                     data-roster-bot-id={item.kind === "bot" ? item.chat.id : undefined}
+                    data-roster-group-row={item.kind === "group" ? item.chat.id : undefined}
+                    data-roster-bulk-selected={bulkSelected ? "true" : undefined}
                     data-roster-unread={item.chat.unread ? "true" : undefined}
                     data-roster-error={rowError && (compact || mini || tiles) ? "true" : undefined}
                     aria-current={selected ? "page" : undefined}
@@ -407,14 +414,24 @@ export function SidebarRoster({
                       event.preventDefault();
                       reorderRosterBot(item.chat.id, target, groupBotIds);
                     }}
-                    onClick={() => {
+                    onClick={(event) => {
+                      if (
+                        item.kind === "bot" &&
+                        bulk?.handleBotClick(item.chat.id, event, active?.id)
+                      ) {
+                        return;
+                      }
+                      if (bulk?.consumeSuppressedClick()) return;
                       openSpaceChat(
                         item.chat.spaceId,
                         item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`,
                       );
                     }}
                     // Focus the row so closing the menu returns focus here.
-                    onContextMenu={(event) => event.currentTarget.focus()}
+                    onContextMenu={(event) => {
+                      if (item.kind === "bot") bulk?.handleBotContextMenu(item.chat.id);
+                      event.currentTarget.focus();
+                    }}
                     className={`relative flex items-center ${
                       tiles
                         ? "w-full min-w-0 flex-col gap-1.5 rounded-xl px-1 py-2"
@@ -424,9 +441,11 @@ export function SidebarRoster({
                             ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[40px]" : "ps-2.5"}`
                             : `w-full gap-3 rounded-xl py-[10px] pe-2.5 max-md:py-3 ${hasVpn ? "ps-[44px] max-md:ps-[50px]" : "ps-2.5"}`
                     } text-start ${
-                      selected || rosterDropKey === rowDropKey
-                        ? "bg-sidebar-accent"
-                        : "group-hover/row:bg-accent"
+                      bulkSelected
+                        ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
+                        : selected || rosterDropKey === rowDropKey
+                          ? "bg-sidebar-accent"
+                          : "group-hover/row:bg-accent"
                     }`}
                   >
                     {asleep ? (
@@ -602,7 +621,13 @@ export function SidebarRoster({
                     <ChatMenu
                       target={{ kind: item.kind, id: item.chat.id }}
                       state={chatMenu}
-                      disabled={item.chat.spaceId !== bootstrapMe?.spaceId}
+                      disabled={
+                        item.chat.spaceId !== bootstrapMe?.spaceId &&
+                        !(
+                          bulkSelected &&
+                          ((bulk?.selectedIds.size ?? 0) >= 2 || Boolean(bulk?.allSelected))
+                        )
+                      }
                     >
                       {mini ? (
                         <Tooltip>

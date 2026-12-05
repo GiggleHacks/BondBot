@@ -73,6 +73,7 @@ describe("index.html theme bootstrap", () => {
     "spectrum-cobalt",
     "spectrum-ember",
     "spectrum-matrix",
+    "spectrum-proton",
     null,
   ])("paints a saved chat palette (%s) the way the preference reads it", (saved) => {
     const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };

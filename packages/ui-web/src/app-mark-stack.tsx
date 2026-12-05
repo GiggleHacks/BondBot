@@ -18,7 +18,7 @@ export function AppMarkStack({
     <span aria-hidden="true" className="isolate flex shrink-0 items-center">
       {marks.map((mark, index) => (
         <AppMarkTile
-          key={mark.name}
+          key={`${mark.name}-${index}`}
           mark={mark}
           size={size}
           index={index}
@@ -53,7 +53,7 @@ function AppMarkTile({
         height: size,
         padding: size / 6,
         fontSize: size / 2,
-        marginLeft: index ? -size / 12 : 0,
+        marginInlineStart: index ? -size / 12 : 0,
         // Later tiles and their separating rings consistently sit above earlier tiles.
         zIndex: index,
       }}

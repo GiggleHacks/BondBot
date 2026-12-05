@@ -24,9 +24,9 @@ import {
   Lock,
   Pencil,
   Pin,
+  Settings,
   Trash2,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { CountryFlag } from "../../../components/CountryFlag";
 
 type ChatMenuTarget = Pick<Bot, "name" | "pinned" | "sectionId" | "unread">;
@@ -44,6 +44,7 @@ export function BotContextMenu({
   onToggleUnread,
   snoozed,
   onSnooze,
+  onRename,
   onEdit,
   onDuplicate,
   onClear,
@@ -63,6 +64,7 @@ export function BotContextMenu({
   snoozed: boolean;
   /** An ISO wake time, or null to unsnooze. */
   onSnooze: (until: string | null) => void;
+  onRename?: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onClear: () => void;
@@ -226,8 +228,14 @@ export function BotContextMenu({
           <ContextMenuSeparator />
         </>
       ) : null}
-      <ContextMenuItem onClick={onEdit}>
-        <Pencil />
+      {onRename ? (
+        <ContextMenuItem data-testid="bot-menu-rename" onClick={onRename}>
+          <Pencil />
+          {t`Rename…`}
+        </ContextMenuItem>
+      ) : null}
+      <ContextMenuItem data-testid="bot-menu-edit-profile" onClick={onEdit}>
+        <Settings />
         {t`Edit Profile`}
       </ContextMenuItem>
       <ContextMenuItem onClick={onDuplicate}>

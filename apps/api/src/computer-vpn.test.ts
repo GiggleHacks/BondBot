@@ -2,6 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assembleVpnOverview,
+  bridgeNameForHomeKey,
   endpointHost,
   reconcileAllComputerVpns,
   visibleVpnProfiles,
@@ -84,4 +85,54 @@ it("reads the VPN server's address from a WireGuard endpoint", () => {
   expect(endpointHost("203.0.113.4:51820")).toBe("203.0.113.4");
   expect(endpointHost("[2001:db8::1]:51820")).toBe("2001:db8::1");
   expect(endpointHost(null)).toBeNull();
+});
+
+it("keeps a bot without a VPN or Kill Switch in direct state even if the host bridge probe says blocked", () => {
+  const overview = assembleVpnOverview(
+    [
+      {
+        id: "bot-vpn",
+        computer: {
+          id: "comp-vpn",
+          scope: "dedicated",
+          homeKey: "home-vpn",
+          state: "running",
+          vpnProfile: "wg-jp-1",
+          vpnLocked: true,
+        },
+      },
+      {
+        id: "bot-direct",
+        computer: {
+          id: "comp-team",
+          scope: "team",
+          homeKey: "home-team",
+          state: "running",
+          vpnProfile: null,
+          vpnLocked: false,
+        },
+      },
+    ],
+    {
+      supported: true,
+      killSwitchAvailable: true,
+      hostIp: "198.51.100.1",
+      hostCountry: "US",
+      profiles: [hostProfile("wg-jp-1", null)],
+      bridges: {
+        [bridgeNameForHomeKey("home-team")]: {
+          bridge: bridgeNameForHomeKey("home-team"),
+          profile: null,
+          locked: false,
+          running: true,
+          state: "blocked",
+          exitIp: null,
+          exitCountry: null,
+        },
+      },
+    },
+    "space-a",
+  );
+  expect(overview.bots["bot-vpn"]?.state).toBe("blocked");
+  expect(overview.bots["bot-direct"]?.state).toBe("direct");
 });

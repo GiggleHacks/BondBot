@@ -57,7 +57,7 @@ beforeEach(async () => {
 });
 
 describe("iOS switch tint", () => {
-  it.each(["dark", "corrupted", "void", "abyss", "neon"] as const)(
+  it.each(["dark", "corrupted", "void", "abyss", "neon", "proton-mail"] as const)(
     "resolves %s to dark colorScheme and leaves the system tint unset",
     async (preference) => {
       system.scheme = "light";

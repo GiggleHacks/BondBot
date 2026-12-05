@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { LayoutGrid, Plus, Search } from "lucide-react";
+import { CheckSquare, LayoutGrid, Plus, Search } from "lucide-react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
@@ -22,6 +22,10 @@ export function SidebarHeader({
   onToggleMultiview,
   searchOpen = false,
   onSearch,
+  allSelected = false,
+  hasSelection = false,
+  hasSelectableBots,
+  onToggleSelectAll,
   bots,
   setMobileSidebarOpen,
   setPanel,
@@ -37,6 +41,10 @@ export function SidebarHeader({
   onToggleMultiview?: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
+  allSelected?: boolean;
+  hasSelection?: boolean;
+  hasSelectableBots?: boolean;
+  onToggleSelectAll?: () => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
@@ -77,6 +85,30 @@ export function SidebarHeader({
               className="app-no-drag max-md:hidden"
             >
               <Search className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
+        {onToggleSelectAll && !mini && !searchOpen && (hasSelectableBots ?? bots.length > 0) ? (
+          <IconTooltip
+            label={allSelected ? t`Clear selection` : t`Select all bots`}
+            side={labelSide}
+          >
+            <Button
+              variant="floating"
+              size="icon"
+              aria-label={allSelected ? t`Clear selection` : t`Select all bots`}
+              aria-pressed={allSelected}
+              data-testid="sidebar-select-toggle"
+              onClick={onToggleSelectAll}
+              className={`app-no-drag ${
+                allSelected
+                  ? "text-primary ring-1 ring-primary/60"
+                  : hasSelection
+                    ? "text-primary"
+                    : ""
+              }`}
+            >
+              <CheckSquare className={ICON} strokeWidth={STROKE} aria-hidden="true" />
             </Button>
           </IconTooltip>
         ) : null}

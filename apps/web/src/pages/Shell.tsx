@@ -65,10 +65,14 @@ import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { isApplePlatform } from "./shell/shell-shortcuts";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
+import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
+import type { BulkDialogState } from "./shell/sidebar/bulk-bot-dialogs";
+import { BulkDialogsHost } from "./shell/sidebar/bulk-bot-dialogs";
 import { ShellSidebar } from "./shell/sidebar/shell-sidebar";
 import { BotsSidebarLayout } from "./shell/sidebar/sidebar-layout";
 import { SidebarRoster } from "./shell/sidebar/sidebar-roster";
 import { SnoozedChats } from "./shell/sidebar/snoozed-chats";
+import { useBulkBotSelection } from "./shell/sidebar/use-bulk-bot-selection";
 import { useChatSnooze } from "./shell/sidebar/use-chat-snooze";
 import { useMobileSidebar } from "./shell/sidebar/use-mobile-sidebar";
 import { useSidebarExpansion } from "./shell/sidebar/use-sidebar-expansion";
@@ -210,6 +214,48 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     searchQuery: search.query,
     now: snoozeNow,
   });
+  const allSidebarBots = useMemo(() => {
+    const byId = new Map<string, BulkBotTarget>();
+    for (const bot of bots) byId.set(bot.id, bot);
+    for (const space of spaces) {
+      for (const bot of space.bots) {
+        if (!byId.has(bot.id)) byId.set(bot.id, bot);
+      }
+    }
+    return [...byId.values()];
+  }, [bots, spaces]);
+  const orderedVisibleBotIds = useMemo(
+    () =>
+      sidebar.sidebarGroups.flatMap((group) =>
+        group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat.id] : [])),
+      ),
+    [sidebar.sidebarGroups],
+  );
+  const allBotIds = useMemo(() => new Set(allSidebarBots.map((bot) => bot.id)), [allSidebarBots]);
+  const sidebarScrollElRef = useRef<HTMLDivElement | null>(null);
+  const attachSidebarScrollRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      sidebarScrollElRef.current = node;
+      if (typeof sidebarScrollRef === "function") sidebarScrollRef(node);
+      else if (sidebarScrollRef) sidebarScrollRef.current = node;
+    },
+    [sidebarScrollRef],
+  );
+  const bulk = useBulkBotSelection({
+    orderedBotIds: orderedVisibleBotIds,
+    allBotIds,
+    active:
+      !sidebar.mini &&
+      !sidebar.hidden &&
+      (!isMobileSidebar || mobileSidebarOpen) &&
+      !search.showSpaceSearch,
+    scrollContainerRef: sidebarScrollElRef,
+  });
+  const [bulkDialog, setBulkDialog] = useState<BulkDialogState>(null);
+  const bulkSelectedBots = useMemo(
+    () => allSidebarBots.filter((bot) => bulk.selectedIds.has(bot.id)),
+    [allSidebarBots, bulk.selectedIds],
+  );
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
   const { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot } =
@@ -546,6 +592,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setSendError: composer.setSendError,
   });
   function openChatSettings(kind: "bot" | "group", id: string) {
+    multiviewOpenPreference.set(false);
+    setMobileSidebarOpen(false);
     const destKey =
       userId && bootstrapMe?.spaceId
         ? rightPanelStorageKey(userId, bootstrapMe.spaceId, kind, id)
@@ -638,9 +686,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     await bestEffort("refresh bots after creating one", refreshBots());
   }
 
+  const bulkMenuBots =
+    bulkSelectedBots.length >= 2 || (bulk.allSelected && bulkSelectedBots.length >= 1)
+      ? bulkSelectedBots
+      : [];
   const chatMenu = useChatMenu({
     bots,
     groups,
+    bulkBots: bulkMenuBots,
+    onOpenBulkDialog: setBulkDialog,
     rpc,
     sections: botSections,
     spaceId: bootstrapMe?.spaceId,
@@ -680,7 +734,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         />
       ) : null}
       <ShellSidebar
-        scrollRef={sidebarScrollRef}
+        scrollRef={attachSidebarScrollRef}
         isMobile={isMobileSidebar}
         mobileOpen={mobileSidebarOpen}
         setMobileOpen={setMobileSidebarOpen}
@@ -726,6 +780,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             reorderRosterBot={roster.reorderRosterBot}
             activeSnapshot={activeSnapshot}
             vpn={vpn}
+            bulk={bulk}
           />
         }
         archived={
@@ -761,6 +816,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         }}
         multiviewOpen={multiviewOpen}
         onToggleMultiview={toggleMultiview}
+        bulk={bulk}
+        hasSelectableBots={orderedVisibleBotIds.length > 0}
       />
 
       <ShellChatArea
@@ -949,6 +1006,18 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           }}
         />
       </Suspense>
+
+      <BulkDialogsHost
+        dialog={bulkDialog}
+        activeSpaceId={bootstrapMe?.spaceId}
+        voiceTranscribe={Boolean(voiceStatus?.transcribe)}
+        rpc={rpc}
+        onClose={() => setBulkDialog(null)}
+        onCompleted={async (options) => {
+          await refreshBots(options?.includeArchived);
+          if (options?.clearSelection !== false) bulk.clearSelection();
+        }}
+      />
 
       <KeyboardShortcutsDialog
         open={shortcutsOpen}
