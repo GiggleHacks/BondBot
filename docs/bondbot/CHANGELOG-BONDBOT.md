@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## Unreleased  Voice notes work on a new install
+
+- The bundled speech server no longer has to be listed in `RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS`. Before, voice notes on a new install failed with "Voice note processing failed".
+
 ## v0.21.6 / 1.23.6 (2026-12-05)  Proton Mail theme, chat palette & audit fixes
 
 - Appearance & chat colors: added the **Proton Mail** Carbon theme (`proton-mail`) and matching **Proton Mail** Spectrum palette (`spectrum-proton`), and refined the existing Spectrum chat palettes.
