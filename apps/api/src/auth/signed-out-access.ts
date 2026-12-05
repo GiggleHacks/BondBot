@@ -43,12 +43,19 @@ export async function updateSignedOutAccess(
   input: Partial<SignedOutAccess>,
 ): Promise<SignedOutAccess> {
   await requireAdmin(deps, userId);
-  const url = input.signedOutRedirectUrl?.trim();
+  let url = input.signedOutRedirectUrl?.trim();
   if (url !== undefined) {
-    const protocol = URL.parse(url)?.protocol;
-    if (protocol !== "http:" && protocol !== "https:") {
+    const parsed = URL.parse(url);
+    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
       throw new ClientError("BAD_REQUEST", "The redirect address must be an http or https URL");
     }
+    if (parsed.href.length > 2_048) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        "The redirect address must be at most 2048 characters after URL normalization",
+      );
+    }
+    url = parsed.href;
   }
   const data = {
     ...(input.signUpPage === undefined ? {} : { signUpPage: input.signUpPage }),
