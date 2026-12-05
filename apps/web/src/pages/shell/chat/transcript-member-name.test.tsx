@@ -221,7 +221,7 @@ it("group-removed-member-keeps-author-label labels a direct chat by the bot's cu
   renderTranscript([message("direct", G1, [{ kind: "text", text: "Hello" }])], {
     members: undefined,
     bots: [{ id: G1, name: "Atlas" }],
-    archivedBots: [{ id: G1, name: "Atlas" }],
+    archivedBots: [{ id: G1, name: "Old Atlas" }],
   });
 
   expect(header("direct")).toBe("Atlas");

@@ -3063,6 +3063,11 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
     [refused, "minimal", ["minimal", "low", "low"]],
     [refused, "off", ["off", "off", "off"]],
     [
+      'Compatible API error (400): {"message":"Unsupported value: \'high\' is not supported with this model. Supported values are: \'low\', \'medium\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}',
+      "high",
+      ["high", "medium", "medium"],
+    ],
+    [
       'Compatible API error (400): {"message":"Unsupported value: \'minimal\' is not supported with this model. Supported values are: \'medium\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}',
       "minimal",
       ["minimal", "medium", "medium"],
