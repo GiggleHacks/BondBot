@@ -74,16 +74,24 @@ type Props = {
 };
 
 function DesktopDownloadLinks() {
-  return useDesktopBuilds().map(({ platform, href, fileName }) => (
+  return useDesktopBuilds().map(({ platform, href, fileName, external }) => (
     <a
       key={platform}
       className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
       href={href}
-      download={fileName}
+      download={external ? undefined : fileName}
+      target={external ? "_blank" : undefined}
+      rel={external ? "noreferrer" : undefined}
       data-testid={`download-${platform}-app-link`}
     >
       <MonitorDown className="text-muted-foreground" strokeWidth={1.75} />
-      <span>{platform === "mac" ? "Download macOS app" : "Download Windows app"}</span>
+      <span>
+        {platform === "mac"
+          ? "Download macOS app"
+          : platform === "linux"
+            ? "Download Linux app"
+            : "Download Windows app"}
+      </span>
     </a>
   ));
 }

@@ -656,6 +656,7 @@ services:
       BONDBOT_UPDATER_URL:
       BONDBOT_UPDATER_TOKEN:
       BONDBOT_ANY_MEMBER_UPDATE:
+      GITHUB_TOKEN:
     ports:
       - "127.0.0.1:${RAKAZO_API_PORT:-3100}:3100"
     volumes:

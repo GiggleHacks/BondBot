@@ -3,6 +3,13 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.23.0 / 1.25.0 (2026-12-06)  VPN fallback prompts, out-of-the-box setup & reliability audit
+
+- **VPN reliability & backup fallbacks**: fixed WireGuard reconnect instability (per-tunnel `PersistentKeepalive=25`, `conntrack` state flush on tunnel recovery, dual-backend `DOCKER-USER` detection for `iptables-nft` and `iptables-legacy`, and immediate event notifications to the supervisor). Added per-bot ordered backup VPN profiles with an interactive **"Switch to backup VPN?"** permission banner in chat, optional per-bot auto-failover, and failover/decline notifications.
+- **Out-of-the-box experience**: bot computers now ship with passwordless `sudo` (`RAKAZO_COMPUTER_SUDO=true` default), `ffmpeg`, `yt-dlp`, Node.js/pnpm, and common CLI utilities preinstalled; new installs start the bundled Whisper/Kokoro voice server (`stt`), `updater`, and `vpn` containers automatically, and include guided first-run Setup & VPN checklists.
+- **Universal Android APK**: Android builds now support entering or switching servers at runtime with zero hardcoded host URLs and publish cleanly via GitHub Actions.
+- **Audit bug fixes & optimizations**: fixed server-side bot search filtering, bounded SSE replay buffer memory, added missing `DELETE /api/voice/notes/:id` cleanup, eliminated N+1 database queries on bot/group lists, and hardened updater progress/retry handling.
+
 ## Unreleased  Voice notes work on a new install
 
 - The bundled speech server no longer has to be listed in `RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS`. Before, voice notes on a new install failed with "Voice note processing failed".
