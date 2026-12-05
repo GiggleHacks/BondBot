@@ -48,8 +48,9 @@ test("the setup link still works after refreshing the form", async ({ page }) =>
 });
 
 test("a setup link stays private when loading sign-in options fails", async ({ page }) => {
+  // The signed-out redirect gate and the sign-up page each read the capabilities once.
   await page.route("**/api/auth/capabilities", (route) => route.fulfill({ status: 503 }), {
-    times: 1,
+    times: 2,
   });
   await page.goto("/sign-up#setup=example");
   await expect(page.getByText("Could not load sign-in options")).toBeVisible();
