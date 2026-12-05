@@ -11,6 +11,7 @@ export const desktop = {
   replacedAppWindow: null,
   setupWindow: null,
   pageAppWindow: null,
+  warmServerWindows: new Map<string, BrowserWindow>(),
   currentSetup: null,
   savedServers: [] as DesktopSetup[],
   currentTargetUrl: null,
@@ -28,13 +29,15 @@ export const desktop = {
   mainWindow: BrowserWindow | null;
   /**
    * The app window a server switch is replacing, from the moment the next window takes its
-   * place until the switch is committed (this window is destroyed) or abandoned (it is the
+   * place until the switch is committed (cached/destroyed) or abandoned (it is the
    * app window again).
    */
   replacedAppWindow: BrowserWindow | null;
   setupWindow: BrowserWindow | null;
   /** In an installed page app, its one window. */
   pageAppWindow: BrowserWindow | null;
+  /** Cached live windows for previously opened servers keyed by normalized target URL. */
+  warmServerWindows: Map<string, BrowserWindow>;
   currentSetup: DesktopSetup | null;
   /** Servers used before the current one, most recent first, for the app menu to switch back to. */
   savedServers: DesktopSetup[];

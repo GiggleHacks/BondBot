@@ -10,7 +10,7 @@ import { handleIpc } from "../ipc/ipc.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "../this-computer/docker-cli.js";
 import type { LeftBehindStop } from "../this-computer/stop-local-stack.js";
 import type { createAppOpener } from "../windows/app-opener.js";
-import { markOnce, windowIcon } from "../windows/app-window.js";
+import { destroyWarmServerWindows, markOnce, windowIcon } from "../windows/app-window.js";
 import { setupWindowOptions } from "../windows/window-options.js";
 import {
   managedLocalOpenUrl,
@@ -133,8 +133,10 @@ function restoreAppWindowAfterSetup() {
     desktop.mainWindow === null ||
     desktop.mainWindow.isDestroyed() ||
     desktop.currentTargetUrl === null
-  )
+  ) {
+    destroyWarmServerWindows();
     return;
+  }
   clearTimeout(desktop.warmWindowTimer);
   desktop.mainWindow.show();
   desktop.mainWindow.focus();

@@ -170,6 +170,14 @@ export interface RakazoDesktop {
   server?: {
     /** Opens the desktop setup window to pick another Rakazo server. */
     change: () => Promise<void>;
+    /** Connected / saved servers in a stable order for quick switching. */
+    list?: () => Promise<DesktopServerSummary[]>;
+    /** Switches to a connected or saved server by its URL without reopening setup. */
+    switchTo?: (serverUrl: string) => Promise<{ ok: boolean; error?: string }>;
+    /** Fires in the incoming window right before reveal with the outgoing window snapshot. */
+    onTransition?: (listener: (transition: DesktopServerTransition) => void) => () => void;
+    /** Fires when the saved server list or active server changes. */
+    onListChanged?: (listener: () => void) => () => void;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {
@@ -247,6 +255,29 @@ export interface DesktopSetupState {
   saved: DesktopSetup | null;
   /** Present when a saved or newly selected server could not be reopened. */
   error?: string;
+}
+
+export interface DesktopServerSummary {
+  /** Normalized server URL used as a stable key. */
+  id: string;
+  serverUrl: string;
+  label: string;
+  shortLabel: string;
+  initials: string;
+  accentColor: string;
+  mode: DesktopInstanceMode;
+  active: boolean;
+  warm: boolean;
+}
+
+export interface DesktopServerTransition {
+  /** Data URL screenshot of the outgoing window immediately before switching. */
+  snapshotDataUrl: string | null;
+  /** Scroll/swipe travel direction (`1` = next server moves right->left, `-1` = previous moves left->right). */
+  direction: 1 | -1;
+  fromLabel: string;
+  toLabel: string;
+  accentColor: string;
 }
 
 export interface DesktopReachability {

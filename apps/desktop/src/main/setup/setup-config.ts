@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { DesktopSetup, DesktopStackProbeResponse } from "@rakazo/contracts";
+import type {
+  DesktopServerSummary,
+  DesktopSetup,
+  DesktopStackProbeResponse,
+} from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
 import { t } from "../i18n.js";
@@ -317,6 +321,117 @@ export async function readProbeJson(response: Response): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+const SERVER_ACCENT_PALETTE = [
+  "#EF4444",
+  "#3B82F6",
+  "#10B981",
+  "#F59E0B",
+  "#8B5CF6",
+  "#06B6D4",
+] as const;
+
+function serverAccentColor(serverUrl: string): string {
+  const byte = createHash("sha256").update(serverUrl).digest()[0] ?? 0;
+  return SERVER_ACCENT_PALETTE[byte % SERVER_ACCENT_PALETTE.length] ?? "#3B82F6";
+}
+
+function capitalizeWord(word: string): string {
+  if (!word) return word;
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** Derives human-readable display metadata and a deterministic accent color for a server entry. */
+export function serverDisplayInfo(setup: DesktopSetup): {
+  label: string;
+  shortLabel: string;
+  initials: string;
+  accentColor: string;
+} {
+  if (setup.mode === "new") {
+    return {
+      label: t("This computer"),
+      shortLabel: t("This computer"),
+      initials: "LC",
+      accentColor: "#10B981",
+    };
+  }
+  const normalized = normalizeServerUrl(setup.serverUrl) ?? setup.serverUrl;
+  const accentColor = serverAccentColor(normalized);
+  try {
+    const url = new URL(normalized);
+    const host = url.host;
+    const hostname = url.hostname;
+    const isIpv4 = /^\d+(?:\.\d+){3}$/.test(hostname);
+    if (isIpv4) {
+      const octets = hostname.split(".");
+      const shortLabel = host.length <= 14 ? host : `${octets[0]}.${octets[3]}`;
+      const initials = (octets[3] ?? octets[0] ?? "IP").slice(0, 2).toUpperCase();
+      return { label: host, shortLabel, initials, accentColor };
+    }
+    const labels = hostname.split(".").filter(Boolean);
+    const primary = labels[0] ?? host;
+    const words = primary.split(/[-_]+/).filter(Boolean);
+    const shortLabel =
+      primary.length <= 12 ? capitalizeWord(primary) : `${capitalizeWord(primary.slice(0, 11))}…`;
+    const initials =
+      words.length >= 2
+        ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}`.toUpperCase()
+        : primary.slice(0, 2).toUpperCase();
+    return {
+      label: host,
+      shortLabel,
+      initials: initials || "SV",
+      accentColor,
+    };
+  } catch {
+    const clean = normalized.replace(/^https?:\/\//i, "");
+    return {
+      label: clean,
+      shortLabel: clean.slice(0, 12),
+      initials: clean.slice(0, 2).toUpperCase() || "SV",
+      accentColor,
+    };
+  }
+}
+
+/**
+ * Combines current and saved servers in a stable order (local first, then sorted by URL)
+ * so footer switcher pills do not swap places as the user hops between servers.
+ */
+export function listConnectedServers(
+  current: DesktopSetup | null,
+  saved: readonly DesktopSetup[],
+  isWarm?: (serverUrl: string) => boolean,
+): DesktopServerSummary[] {
+  const byUrl = new Map<string, DesktopSetup>();
+  const activeUrl =
+    current === null ? null : (normalizeServerUrl(current.serverUrl) ?? current.serverUrl);
+  for (const entry of [...(current ? [current] : []), ...saved]) {
+    const key = normalizeServerUrl(entry.serverUrl) ?? entry.serverUrl;
+    if (!byUrl.has(key)) byUrl.set(key, { ...entry, serverUrl: key });
+  }
+  const ordered = [...byUrl.values()].sort((a, b) => {
+    const modeDiff = (a.mode === "new" ? 0 : 1) - (b.mode === "new" ? 0 : 1);
+    if (modeDiff !== 0) return modeDiff;
+    return a.serverUrl.localeCompare(b.serverUrl);
+  });
+  return ordered.map((entry) => {
+    const info = serverDisplayInfo(entry);
+    const active = activeUrl !== null && entry.serverUrl === activeUrl;
+    return {
+      id: entry.serverUrl,
+      serverUrl: entry.serverUrl,
+      label: info.label,
+      shortLabel: info.shortLabel,
+      initials: info.initials,
+      accentColor: info.accentColor,
+      mode: entry.mode,
+      active,
+      warm: !active && Boolean(isWarm?.(entry.serverUrl)),
+    };
+  });
 }
 
 function cancelProbeBody(

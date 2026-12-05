@@ -312,14 +312,53 @@ function rememberWindowBounds(win: BrowserWindow) {
   });
   win.once("closed", () => clearTimeout(timer));
 }
-export function createWindow(url: string, partition: string | null) {
+const pendingMaximizeWindows = new WeakSet<BrowserWindow>();
+
+export function destroyWarmServerWindows(except?: BrowserWindow | null) {
+  for (const [key, warm] of [...desktop.warmServerWindows.entries()]) {
+    desktop.warmServerWindows.delete(key);
+    if (warm !== except && !warm.isDestroyed()) warm.destroy();
+  }
+}
+
+export function syncWindowBoundsFrom(source: BrowserWindow | null, target: BrowserWindow) {
+  if (source === null || source.isDestroyed() || target.isDestroyed()) return;
+  pendingMaximizeWindows.delete(target);
+  if (source.isFullScreen()) {
+    if (!target.isFullScreen()) target.setFullScreen(true);
+    return;
+  }
+  if (target.isFullScreen()) target.setFullScreen(false);
+  const sourceBounds = source.getNormalBounds();
+  if (source.isMaximized()) {
+    target.setBounds(sourceBounds);
+    if (!target.isMaximized()) target.maximize();
+    return;
+  }
+  if (target.isMaximized()) target.unmaximize();
+  target.setBounds(sourceBounds);
+}
+
+export function revealAppWindow(win: BrowserWindow) {
+  if (win.isDestroyed()) return;
+  if (pendingMaximizeWindows.has(win)) {
+    pendingMaximizeWindows.delete(win);
+    if (!win.isFullScreen() && !win.isMaximized()) win.maximize();
+  }
+  win.show();
+  win.focus();
+}
+
+export function createWindow(url: string, partition: string | null, options?: { show?: boolean }) {
   markOnce("rk:main:window-create-start");
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
   const saved = savedWindowBounds();
+  const visibleOnCreate = options?.show ?? true;
   const win = new BrowserWindow({
     ...browserWindowOptions(process.platform, screen.getPrimaryDisplay().workAreaSize),
+    show: visibleOnCreate,
     backgroundColor: appWindowBackground(lastPaintedBackground(), nativeTheme.shouldUseDarkColors),
     ...(saved === null
       ? {}
@@ -344,7 +383,10 @@ export function createWindow(url: string, partition: string | null) {
       ...(pageAppsSupported() ? { additionalArguments: [PAGE_APPS_ARGUMENT] } : {}),
     },
   });
-  if (saved?.maximized === true && !saved.fullScreen) win.maximize();
+  if (saved?.maximized === true && !saved.fullScreen) {
+    if (visibleOnCreate) win.maximize();
+    else pendingMaximizeWindows.add(win);
+  }
   // The page names its background in its theme-color meta tag, including an appearance picked
   // in settings; the window keeps it for resizes and opens in it next time.
   win.webContents.on("did-change-theme-color", (_event, color) => {
@@ -475,7 +517,23 @@ export function createWindow(url: string, partition: string | null) {
   });
   win.once("closed", () => {
     clearTimeout(desktop.warmWindowTimer);
-    if (desktop.mainWindow === win) desktop.mainWindow = null;
+    for (const [key, warm] of desktop.warmServerWindows) {
+      if (warm === win) desktop.warmServerWindows.delete(key);
+    }
+    if (desktop.mainWindow === win) {
+      desktop.mainWindow = null;
+      if (!desktop.setupWindow || desktop.setupWindow.isDestroyed()) {
+        destroyWarmServerWindows(win);
+      }
+    }
+  });
+  win.webContents.on("render-process-gone", () => {
+    for (const [key, warm] of desktop.warmServerWindows) {
+      if (warm === win) {
+        desktop.warmServerWindows.delete(key);
+        if (!win.isDestroyed()) win.destroy();
+      }
+    }
   });
   markOnce("rk:main:window-created");
   if (win.isVisible()) markOnce("rk:main:window-shown");

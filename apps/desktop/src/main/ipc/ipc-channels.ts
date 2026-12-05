@@ -102,7 +102,11 @@ export const ipcChannels = {
   "desktop.pageApps.open": appPage<Desktop["pageApps"]["open"]>(false),
   "desktop.pageApps.uninstall": appPage<Desktop["pageApps"]["uninstall"]>(false),
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
-  "desktop.server.change": appPage<Desktop["server"]["change"]>(undefined),
+  "desktop.server.change": appPage<NonNullable<Desktop["server"]>["change"]>(undefined),
+  "desktop.server.list": appPage<NonNullable<NonNullable<Desktop["server"]>["list"]>>([]),
+  "desktop.server.switchTo": appPage<NonNullable<NonNullable<Desktop["server"]>["switchTo"]>>({
+    ok: false,
+  }),
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
   "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),

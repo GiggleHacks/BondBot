@@ -133,6 +133,7 @@ import { applicationMenuInstaller, followUpdateState, installUpdate } from "./wi
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   createWindow,
+  destroyWarmServerWindows,
   installBundledRenderer,
   markOnce,
   PROBE_TIMEOUT_MS,
@@ -145,6 +146,14 @@ import {
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerDeepLinkHandlers } from "./windows/second-instance.js";
+import {
+  activateWarmServerWindow,
+  buildSwitchTransition,
+  commitServerSwitchWindow,
+  registerServerSwitcherIpc,
+  revealSwitchedWindow,
+  takeWarmServerWindow,
+} from "./windows/server-switch.js";
 import { repairInstalledWindowsShortcuts } from "./windows/win-shortcut-repair.js";
 import { registerWindowControls } from "./windows/window-controls.js";
 import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js";
@@ -389,42 +398,49 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
   // A failed switch must leave telemetry with the window that remains selected.
   if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
   const previous = desktop.mainWindow;
+  const warm = switching ? takeWarmServerWindow(targetUrl) : undefined;
+  const transition = switching ? await buildSwitchTransition(previous, targetUrl) : null;
   let win: BrowserWindow | null = null;
   try {
     await allowLocalSignupIn(target.value, managedLocal);
-    const documentError = await probeDocument(targetUrl);
-    if (documentError !== null) throw documentError;
-    await installBundledRenderer(
-      targetUrl,
-      target.value,
-      target.partition,
-      desktop.currentSetup?.mode === "new",
-    );
-    const created = createWindow(targetUrl, target.partition);
-    win = created.win;
-    // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
-    desktop.replacedAppWindow =
-      previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
-    // On launch the window stays up: the web app shows its own loading, reconnecting or error
-    // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
-    const state = await created.loaded;
-    if (switching && state === "pending") {
-      throw withDetail(
-        new ServerUnavailable("The server page did not become ready."),
-        t("The server page did not become ready."),
+    if (warm) {
+      win = activateWarmServerWindow(warm, previous);
+    } else {
+      const documentError = await probeDocument(targetUrl);
+      if (documentError !== null) throw documentError;
+      await installBundledRenderer(
+        targetUrl,
+        target.value,
+        target.partition,
+        desktop.currentSetup?.mode === "new",
       );
-    }
-    if (switching && state === "failed") {
-      throw withDetail(
-        new Error("The server page did not become ready."),
-        t("The server page did not become ready."),
-      );
+      const created = createWindow(targetUrl, target.partition, {
+        show: !switching || previous === null,
+      });
+      win = created.win;
+      // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
+      desktop.replacedAppWindow =
+        previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
+      // On launch the window stays up: the web app shows its own loading, reconnecting or error
+      // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
+      const state = await created.loaded;
+      if (switching && state === "pending") {
+        throw withDetail(
+          new ServerUnavailable("The server page did not become ready."),
+          t("The server page did not become ready."),
+        );
+      }
+      if (switching && state === "failed") {
+        throw withDetail(
+          new Error("The server page did not become ready."),
+          t("The server page did not become ready."),
+        );
+      }
     }
     desktop.currentTargetUrl = targetUrl;
     activateDesktopMonitoring(targetUrl, target.value);
     desktop.setupError = null;
-    if (desktop.replacedAppWindow !== null && !desktop.replacedAppWindow.isDestroyed())
-      desktop.replacedAppWindow.hide();
+    await revealSwitchedWindow(win, transition);
     return true;
   } catch (error) {
     const closed = win?.isDestroyed() === true;
@@ -459,13 +475,10 @@ function syncHostComputerAccess() {
   void desktop.userDevices?.select(remoteServerOrigin()).catch(() => undefined);
   installApplicationMenu();
 }
-/** Drop the previous app window after the new server is opened and persisted. */
+/** Cache the previous server window for instant repeat switches and broadcast updated list. */
 function commitPendingAppSwitch() {
   syncHostComputerAccess();
-  const previous = desktop.replacedAppWindow;
-  desktop.replacedAppWindow = null;
-  if (previous !== null && !previous.isDestroyed() && previous !== desktop.mainWindow)
-    previous.destroy();
+  commitServerSwitchWindow();
 }
 /**
  * Undo an open that could not be persisted. When a prior session exists, restore
@@ -876,9 +889,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  handleIpc("desktop.server.change", () => {
-    showSetupWindow();
-  });
+  registerServerSwitcherIpc();
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);
@@ -976,6 +987,7 @@ app.on("before-quit", (event) => {
     return;
   }
   clearTimeout(desktop.warmWindowTimer);
+  destroyWarmServerWindows();
   // Containers keep running; only an in-flight pull/up is cut short.
   desktop.hostComputer?.activate(false);
   void desktop.hostComputer?.close();
