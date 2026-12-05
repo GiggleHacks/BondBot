@@ -217,16 +217,15 @@ it("group-removed-member-keeps-author-label for an archived bot", () => {
   });
 });
 
-it("group-removed-member-keeps-author-label stays off a direct chat", () => {
+it("group-removed-member-keeps-author-label labels a direct chat by the bot's current name", () => {
   renderTranscript([message("direct", G1, [{ kind: "text", text: "Hello" }])], {
     members: undefined,
     bots: [{ id: G1, name: "Atlas" }],
     archivedBots: [{ id: G1, name: "Atlas" }],
   });
 
-  expect(header("direct")).toBeNull();
+  expect(header("direct")).toBe("Atlas");
   expect(container.querySelector(`[data-message-id="direct"]`)?.textContent).toContain("Hello");
-  expect(container.querySelector(`[data-message-id="direct"]`)?.textContent).not.toContain("Atlas");
   expect(container.querySelector(`[data-message-id="direct"]`)?.textContent).not.toContain(
     "Deleted bot",
   );

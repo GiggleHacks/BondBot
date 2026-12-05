@@ -39,6 +39,13 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogContent: Plain,
     DialogHeader: Plain,
     DialogTitle: Plain,
+    Popover: Plain,
+    PopoverContent: Plain,
+    PopoverTrigger: ({ render: _r, children, ...props }: Record<string, unknown>) => (
+      <button type="button" {...props}>
+        {children as ReactNode}
+      </button>
+    ),
   };
 });
 // Both read live data through popovers of their own; their tests cover them.
