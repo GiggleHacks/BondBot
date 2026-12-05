@@ -278,3 +278,61 @@ it("lists organizations in a submenu with the active one checked, then New organ
   await act(async () => items[2]!.click());
   expect(onCreate).toHaveBeenCalled();
 });
+
+it("renders desktop server footer pills when 2+ servers exist and switches on click", async () => {
+  const list = vi.fn(async () => [
+    {
+      id: "https://one.example.com",
+      serverUrl: "https://one.example.com",
+      label: "one.example.com",
+      shortLabel: "One",
+      initials: "ON",
+      accentColor: "#EF4444",
+      mode: "existing" as const,
+      active: true,
+      warm: false,
+    },
+    {
+      id: "https://two.example.com",
+      serverUrl: "https://two.example.com",
+      label: "two.example.com",
+      shortLabel: "Two",
+      initials: "TW",
+      accentColor: "#3B82F6",
+      mode: "existing" as const,
+      active: false,
+      warm: true,
+    },
+  ]);
+  const switchTo = vi.fn(async () => ({ ok: true }));
+  const change = vi.fn(async () => {});
+  bridge("idle");
+  window.rakazoDesktop = {
+    ...window.rakazoDesktop!,
+    server: {
+      change,
+      list,
+      switchTo,
+      onTransition: () => () => {},
+      onListChanged: () => () => {},
+    },
+  };
+
+  await render("Demo User");
+  expect(list).toHaveBeenCalledTimes(1);
+
+  const pill1 = document.querySelector('[data-testid="server-pill-1"]') as HTMLButtonElement;
+  const pill2 = document.querySelector('[data-testid="server-pill-2"]') as HTMLButtonElement;
+  const addPill = document.querySelector('[data-testid="server-pill-add"]') as HTMLButtonElement;
+  expect(pill1.getAttribute("aria-current")).toBe("true");
+  expect(pill2.hasAttribute("aria-current")).toBe(false);
+  expect(
+    document.querySelector('[data-testid="add-second-account-button"]')?.textContent,
+  ).toContain("Connect another server…");
+
+  await act(async () => pill2.click());
+  expect(switchTo).toHaveBeenCalledWith("https://two.example.com");
+
+  await act(async () => addPill.click());
+  expect(change).toHaveBeenCalledTimes(1);
+});

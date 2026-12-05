@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   server: {
     change: () => ipcRenderer.invoke("desktop.server.change"),
+    list: () => ipcRenderer.invoke("desktop.server.list"),
+    switchTo: (serverUrl) => ipcRenderer.invoke("desktop.server.switchTo", serverUrl),
+    onTransition: subscribe("desktop.server.transition"),
+    onListChanged: subscribe("desktop.server.listChanged"),
   },
   settings: {
     onOpen: subscribe("desktop.settings.open"),

@@ -9,8 +9,6 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
-  attachmentMaxCount,
-  attachmentSizeLabel,
   isAttachmentImageMimeType,
   MAX_REPLY_QUOTES,
   messageTextFits,
@@ -22,19 +20,24 @@ import {
   attachmentsForThread,
   canRetryRun,
   foldPeerReplies,
-  inferAttachmentMimeType,
   isImageInputConfirmation,
   newClientId,
   replyTextWithComments,
   resolveComposerSendPlan,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { toast } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
+import {
+  toQueuedFiles,
+  uploadAttachmentFile,
+  validateAttachmentFiles,
+} from "../../../lib/composer/attachment-upload";
 import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
-  readFileAsBase64,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
 } from "../../../lib/composer/pending-attachments";
@@ -44,8 +47,6 @@ import {
   withoutDeliveredSends,
   withPendingSends,
 } from "../../../lib/composer/pending-send";
-import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-image";
-import { composerUploadLimit, needsLargeUpload, uploadLargeFile } from "../../../lib/large-upload";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -62,6 +63,15 @@ type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
 /** A passage picked to quote in the next reply, with the comment written on it. */
 export type ArmedQuote = { message: ThreadMessage; text: string; comment?: string };
 const NO_QUOTES: readonly ArmedQuote[] = [];
+
+/** A chat target that can receive directly dropped files. */
+export type DirectFileTarget = {
+  kind: "bot" | "group";
+  id: string;
+  spaceId: string;
+  name?: string;
+  notifyOnFinish?: boolean;
+};
 
 type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botId?: never }) & {
   runId: string;
@@ -394,46 +404,39 @@ export function useComposerActions({
     },
     [t],
   );
+  const skipLabels = useMemo(
+    () => ({
+      tooMany: (fileName: string, maxCount: number) => t`${fileName} (max ${maxCount} attachments)`,
+      tooLarge: (fileName: string, sizeLabel: string) => t`${fileName} (over ${sizeLabel})`,
+      unsupported: (fileName: string) => fileName,
+    }),
+    [t],
+  );
   const onAttachmentPick = useCallback(
     (files: FileList | readonly File[] | null) => {
       const threadKey = activeGroupId.current ?? activeBotId.current;
       if (!threadKey || !files?.length) return false;
-      const ATTACHMENT_MAX_COUNT = attachmentMaxCount(bootstrapMe);
       const existing = attachmentsForThread(pendingAttachments, threadKey);
-      const next: PendingAttachment[] = [];
-      const skipped: string[] = [];
-      for (const file of Array.from(files)) {
-        if (existing.length + next.length >= ATTACHMENT_MAX_COUNT) {
-          skipped.push(t`${file.name} (max ${ATTACHMENT_MAX_COUNT} attachments)`);
-          continue;
-        }
-        // Raster photos get a chance to shrink before server-side size validation.
-        if (file.size > composerUploadLimit(bootstrapMe) && !canPrepareImage(file)) {
-          skipped.push(
-            t`${file.name} (over ${attachmentSizeLabel(composerUploadLimit(bootstrapMe))})`,
-          );
-          continue;
-        }
-        const mimeType = inferAttachmentMimeType(file.name, file.type);
-        if (!mimeType) {
-          skipped.push(file.name);
-          continue;
-        }
-        next.push({
-          // A client id, not file metadata: two picks of equal metadata are separate attachments.
-          id: newClientId(),
-          threadKey,
-          file,
-          // Only types a browser shows inline get a preview; a HEIC photo would be a broken image.
-          previewUrl: isAttachmentImageMimeType(mimeType) ? URL.createObjectURL(file) : undefined,
-        });
-      }
+      const { accepted, skipped } = validateAttachmentFiles({
+        files,
+        existingCount: existing.length,
+        limits: bootstrapMe,
+        labels: skipLabels,
+      });
+      const next: PendingAttachment[] = accepted.map(({ id, file, mimeType }) => ({
+        // A client id, not file metadata: two picks of equal metadata are separate attachments.
+        id,
+        threadKey,
+        file,
+        // Only types a browser shows inline get a preview; a HEIC photo would be a broken image.
+        previewUrl: isAttachmentImageMimeType(mimeType) ? URL.createObjectURL(file) : undefined,
+      }));
       if (next.length) setPendingAttachments((current) => [...current, ...next]);
       setAttachmentNotice(skipped.length ? t`Skipped ${skipped.join(", ")}` : null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return next.length > 0;
     },
-    [pendingAttachments, bootstrapMe, t],
+    [pendingAttachments, bootstrapMe, skipLabels, t],
   );
   useEffect(() => {
     if (!pendingAttachments.length) uploadedSendArtifacts.current.clear();
@@ -591,10 +594,12 @@ export function useComposerActions({
         }
         // Production: the message is already in the chat. The upload waits for a connection.
         if (usesOutbox) {
-          for (const pending of attachments) {
-            const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
-            if (!mimeType) throw new Error(t`Unsupported file type: ${pending.file.name}`);
-          }
+          const files = toQueuedFiles(
+            attachments,
+            (groupTarget ?? botTarget)!,
+            bootstrapMe,
+            (fileName) => new Error(t`Unsupported file type: ${fileName}`),
+          );
           await sendQueue.enqueue({
             clientNonce,
             spaceId: selectedSpaceId(),
@@ -608,14 +613,7 @@ export function useComposerActions({
                 : (replyToMessageId ?? replyAtSend?.id),
             replyQuotes: sentQuotes.length ? sentQuotes : undefined,
             fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
-            files: attachments.map((pending) => ({
-              id: pending.id,
-              name: pending.file.name,
-              mimeType: inferAttachmentMimeType(pending.file.name, pending.file.type)!,
-              blob: pending.file,
-              uploadNonce: `attachment:${groupTarget ?? botTarget}:${pending.id}`,
-              large: needsLargeUpload(pending.file, bootstrapMe) ? true : undefined,
-            })),
+            files,
           });
           accepted = true;
           dropDelayedSetup();
@@ -632,55 +630,24 @@ export function useComposerActions({
         const uploaded =
           uploadedSendArtifacts.current.get(clientNonce) ?? new WeakMap<File, string>();
         uploadedSendArtifacts.current.set(clientNonce, uploaded);
+        const target = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+        const targetId = (groupTarget ?? botTarget)!;
         for (const pending of attachments) {
           const existing = uploaded.get(pending.file);
           if (existing) {
             artifactIds.push(existing);
             continue;
           }
-          const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
-          if (!mimeType) {
-            throw new Error(t`Unsupported file type: ${pending.file.name}`);
-          }
-          if (needsLargeUpload(pending.file, bootstrapMe)) {
-            const largeId = await uploadLargeFile({
-              target: groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
-              spaceId: selectedSpaceId(),
-              name: pending.file.name,
-              mimeType,
-              blob: pending.file,
-              clientNonce: `attachment:${groupTarget ?? botTarget}:${pending.id}`,
-            });
-            uploaded.set(pending.file, largeId);
-            artifactIds.push(largeId);
-            continue;
-          }
-          const file = await prepareImage(pending.file);
-          const contentBase64 = await readFileAsBase64(file);
-          // Stable per pending attachment, so a retry under a new send nonce
-          // (an edited draft) gets back the artifact this upload already made.
-          // Scoped to the target: a retry rerouted to a group uploads afresh
-          // rather than replaying another chat's artifact.
-          const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await rpc.artifacts.create(
-            groupTarget
-              ? {
-                  groupId: groupTarget,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                }
-              : {
-                  botId: botTarget!,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                },
-          );
-          uploaded.set(pending.file, artifact.id);
-          artifactIds.push(artifact.id);
+          const artifactId = await uploadAttachmentFile({
+            rpc,
+            target,
+            targetId,
+            pending,
+            limits: bootstrapMe,
+            unsupportedError: (fileName) => new Error(t`Unsupported file type: ${fileName}`),
+          });
+          uploaded.set(pending.file, artifactId);
+          artifactIds.push(artifactId);
         }
         const payload = {
           ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
@@ -881,5 +848,128 @@ export function useComposerActions({
     dismissComposerError,
     retryRun: runRetryable && !retrySave.pending && !sending ? retryRun : undefined,
     startFocusPrompt,
+    sendFilesToTarget: useCallback(
+      async (
+        target: DirectFileTarget,
+        files: FileList | readonly File[] | null,
+        options?: { onAccepted?: () => void; recordingSkillBotId?: string },
+      ) => {
+        if (!files?.length) return false;
+        if (target.kind === "bot" && options?.recordingSkillBotId === target.id) {
+          toast.error(t`Teaching in progress. Stop teaching before sending a new message.`);
+          return false;
+        }
+        const { accepted, skipped } = validateAttachmentFiles({
+          files,
+          existingCount: 0,
+          limits: bootstrapMe,
+          labels: skipLabels,
+        });
+        if (accepted.length === 0) {
+          if (skipped.length) toast.error(t`Skipped ${skipped.join(", ")}`);
+          return false;
+        }
+        if (skipped.length) toast.warning(t`Skipped ${skipped.join(", ")}`);
+        if (target.kind === "group" || target.notifyOnFinish) {
+          const permissionRequest = requestBrowserNotificationPermission();
+          if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);
+        }
+        const isActiveTargetNow = () =>
+          target.kind === "group"
+            ? activeGroupId.current === target.id
+            : activeBotId.current === target.id;
+        if (isActiveTargetNow()) clearReadBoundary();
+        if (target.kind === "bot" && focusPromptBotIdRef.current === target.id) {
+          cancelFocusPrompt();
+        }
+        const currentSpaceId = bootstrapMe?.spaceId ?? selectedSpaceId();
+        const crossSpace = Boolean(
+          target.spaceId && currentSpaceId && target.spaceId !== currentSpaceId,
+        );
+        // Same-space drops open the chat immediately; cross-space drops wait until the queue persists.
+        if (!crossSpace) options?.onAccepted?.();
+        if (isActiveTargetNow()) {
+          setSendError(null);
+          setSentCount((count) => count + 1);
+        }
+        const clientNonce = newClientId();
+        const rpcTarget = target.kind === "group" ? { groupId: target.id } : { botId: target.id };
+        const usesOutbox = import.meta.env.MODE !== "test";
+        try {
+          if (usesOutbox) {
+            const queuedFiles = toQueuedFiles(
+              accepted,
+              target.id,
+              bootstrapMe,
+              (fileName) => new Error(t`Unsupported file type: ${fileName}`),
+            );
+            await sendQueue.enqueue({
+              clientNonce,
+              spaceId: target.spaceId ?? selectedSpaceId(),
+              target: rpcTarget,
+              imageHandling: "confirm",
+              files: queuedFiles,
+            });
+            if (crossSpace) options?.onAccepted?.();
+            return true;
+          }
+          const artifactIds: string[] = [];
+          for (const pending of accepted) {
+            const artifactId = await uploadAttachmentFile({
+              rpc,
+              target: rpcTarget,
+              targetId: target.id,
+              spaceId: crossSpace ? target.spaceId : undefined,
+              pending,
+              limits: bootstrapMe,
+              unsupportedError: (fileName) => new Error(t`Unsupported file type: ${fileName}`),
+            });
+            artifactIds.push(artifactId);
+          }
+          const payload = {
+            ...rpcTarget,
+            clientNonce,
+            imageHandling: "confirm" as const,
+            artifactIds,
+          };
+          const sent = crossSpace
+            ? await rpc.threads.send(payload, { context: { spaceId: target.spaceId } })
+            : await rpc.threads.send(payload);
+          if (sent && target.kind === "bot" && activeBotId.current === target.id) {
+            updateSnapshot((current) =>
+              applyThreadSendReceipt(
+                current,
+                {
+                  botId: target.id,
+                  runId: sent.runId,
+                  taskId: sent.taskId,
+                },
+                terminalRunReceipts.current,
+              ),
+            );
+          }
+          void bestEffort("refresh bots after dropping files", refreshBots());
+          if (target.kind === "group" && activeGroupId.current === target.id) {
+            void bestEffort(
+              "refresh group thread after dropping files",
+              refreshGroupThreadRef.current(target.id),
+            );
+          } else if (target.kind === "bot" && activeBotId.current === target.id) {
+            void bestEffort(
+              "refresh thread after dropping files",
+              refreshThreadRef.current(target.id),
+            );
+          }
+          if (crossSpace) options?.onAccepted?.();
+          return true;
+        } catch (error) {
+          const message = errorText(error, t`Failed to send message`);
+          toast.error(message);
+          if (isActiveTargetNow()) setSendError(message);
+          return false;
+        }
+      },
+      [bootstrapMe, flushPendingBrowserNotifications, setSendError, skipLabels, t],
+    ),
   };
 }

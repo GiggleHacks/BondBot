@@ -11,6 +11,8 @@ export const CHAT_PALETTES = [
   "spectrum-ember",
   "spectrum-matrix",
   "spectrum-proton",
+  "spectrum-monokai",
+  "spectrum-ebony",
 ] as const;
 
 export type ChatPalette = (typeof CHAT_PALETTES)[number];

@@ -1,7 +1,7 @@
 import { Paperclip } from "lucide-react";
 import { createContext, useContext, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isFileDrag } from "../../../lib/composer/pending-attachments";
+import { useExternalFileDrag } from "../../../lib/composer/use-external-file-drag";
 import { useEventListener } from "../../../lib/use-event-listener";
 
 /** The chat column: files dropped anywhere on it attach to its composer. */
@@ -30,26 +30,12 @@ export function useComposerFileDrop({
   // reports leaving, so one no longer in the page stops counting.
   const entered = useRef(new Set<Node>());
   const [dragTargets, setDragTargets] = useState<readonly Node[]>([]);
-  // The source of a drag that started in the page: an image or link can carry files too, and only
-  // files from outside attach. A source removed mid-drag cannot report its end, so it stops counting.
-  const pageDragSource = useRef<Node | null>(null);
-  const filesFromOutside = (event: DragEvent) =>
-    !pageDragSource.current?.isConnected && isFileDrag(event.dataTransfer);
   const reset = () => {
     entered.current.clear();
     setDragTargets([]);
   };
-
-  useEventListener(window, "dragstart", (event) => {
-    pageDragSource.current = event.target instanceof Node ? event.target : null;
-  });
-  // Drops elsewhere, and drags cancelled outside the window, end here.
-  const endDrag = () => {
-    pageDragSource.current = null;
-    reset();
-  };
-  useEventListener(window, "dragend", endDrag);
-  useEventListener(window, "drop", endDrag);
+  const { isExternalFileDrag } = useExternalFileDrag(reset);
+  const filesFromOutside = (event: DragEvent) => isExternalFileDrag(event.dataTransfer);
   useEventListener(window, "dragenter", (event) => {
     if (!filesFromOutside(event) || !(event.target instanceof Node)) return;
     if (zone?.contains(event.target)) event.preventDefault();

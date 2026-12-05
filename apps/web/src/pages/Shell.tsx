@@ -781,6 +781,16 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             activeSnapshot={activeSnapshot}
             vpn={vpn}
             bulk={bulk}
+            onDropFilesOnChat={(target, files) => {
+              void composer.sendFilesToTarget(target, files, {
+                recordingSkillBotId: recordingSkill ? active?.id : undefined,
+                onAccepted: () =>
+                  openSpaceChat(
+                    target.spaceId,
+                    target.kind === "bot" ? `/app/${target.id}` : `/app/g/${target.id}`,
+                  ),
+              });
+            }}
           />
         }
         archived={

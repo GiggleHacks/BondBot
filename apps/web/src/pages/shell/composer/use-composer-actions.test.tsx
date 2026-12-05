@@ -766,3 +766,118 @@ it("refuses text over the message limit before any request and keeps the draft",
   expect(accepted).toBe(true);
   expect(rpc.threads.send).toHaveBeenCalledTimes(1);
 });
+
+it("auto-sends a dropped text file directly to a target bot without touching active attachments", async () => {
+  me = { spaceId: "space-1" } as Me;
+  act(() => root.render(<Harness />));
+  const staged = new File(["staged"], "staged.txt", { type: "text/plain" });
+  act(() => {
+    latest.onAttachmentPick([staged]);
+  });
+  expect(latest.activePendingAttachments).toHaveLength(1);
+
+  rpc.artifacts.create.mockResolvedValue({ id: "art-direct-1" });
+  rpc.threads.send.mockResolvedValue({ runId: "run-2", taskId: "task-2" });
+  const onAccepted = vi.fn();
+  const dropped = new File(["hello from file"], "notes.txt", { type: "text/plain" });
+
+  let sent!: boolean;
+  await act(async () => {
+    sent = await latest.sendFilesToTarget(
+      { kind: "bot", id: "bot-2", spaceId: "space-1", name: "Beta" },
+      [dropped],
+      { onAccepted },
+    );
+  });
+
+  expect(sent).toBe(true);
+  expect(onAccepted).toHaveBeenCalledTimes(1);
+  expect(rpc.artifacts.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      botId: "bot-2",
+      name: "notes.txt",
+      mimeType: "text/plain",
+    }),
+  );
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      botId: "bot-2",
+      imageHandling: "confirm",
+      artifactIds: ["art-direct-1"],
+    }),
+  );
+  // Staged attachment in the active composer stays untouched.
+  expect(latest.activePendingAttachments).toHaveLength(1);
+  expect(latest.activePendingAttachments[0]?.file).toBe(staged);
+});
+
+it("rejects unsupported files and teaching-blocked bots in sendFilesToTarget", async () => {
+  me = { spaceId: "space-1" } as Me;
+  act(() => root.render(<Harness />));
+  const onAccepted = vi.fn();
+
+  let sent!: boolean;
+  await act(async () => {
+    sent = await latest.sendFilesToTarget(
+      { kind: "bot", id: "bot-2", spaceId: "space-1" },
+      [new File(["bin"], "program.exe", { type: "application/octet-stream" })],
+      { onAccepted },
+    );
+  });
+  expect(sent).toBe(false);
+  expect(onAccepted).not.toHaveBeenCalled();
+  expect(rpc.artifacts.create).not.toHaveBeenCalled();
+
+  await act(async () => {
+    sent = await latest.sendFilesToTarget(
+      { kind: "bot", id: "bot-1", spaceId: "space-1" },
+      [new File(["hello"], "notes.txt", { type: "text/plain" })],
+      { onAccepted, recordingSkillBotId: "bot-1" },
+    );
+  });
+  expect(sent).toBe(false);
+  expect(onAccepted).not.toHaveBeenCalled();
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+});
+
+it("auto-sends dropped files to group chats and cross-space bots", async () => {
+  me = { spaceId: "space-1" } as Me;
+  act(() => root.render(<Harness />));
+  rpc.artifacts.create.mockResolvedValue({ id: "art-group-1" });
+  rpc.threads.send.mockResolvedValue({ runId: "run-g", taskId: "task-g" });
+
+  let sent!: boolean;
+  await act(async () => {
+    sent = await latest.sendFilesToTarget({ kind: "group", id: "group-1", spaceId: "space-1" }, [
+      new File(["hi"], "group.txt", { type: "text/plain" }),
+    ]);
+  });
+  expect(sent).toBe(true);
+  expect(rpc.artifacts.create).toHaveBeenCalledWith(
+    expect.objectContaining({ groupId: "group-1", name: "group.txt" }),
+  );
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ groupId: "group-1", artifactIds: ["art-group-1"] }),
+  );
+
+  const onAccepted = vi.fn();
+  const deferredSend = deferred<{ runId: string; taskId: string }>();
+  rpc.threads.send.mockReturnValueOnce(deferredSend.promise);
+  let crossSpacePromise!: Promise<boolean>;
+  act(() => {
+    crossSpacePromise = latest.sendFilesToTarget(
+      { kind: "bot", id: "bot-9", spaceId: "space-2" },
+      [new File(["cross"], "cross.txt", { type: "text/plain" })],
+      { onAccepted },
+    );
+  });
+  await flush();
+  expect(rpc.artifacts.create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ botId: "bot-9", name: "cross.txt" }),
+    { context: { spaceId: "space-2" } },
+  );
+  expect(onAccepted).not.toHaveBeenCalled();
+  deferredSend.resolve({ runId: "run-9", taskId: "task-9" });
+  expect(await act(async () => await crossSpacePromise)).toBe(true);
+  expect(onAccepted).toHaveBeenCalledTimes(1);
+});

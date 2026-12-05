@@ -23,6 +23,7 @@ import {
   Monitor,
   MonitorOff,
   MoreHorizontal,
+  Paperclip,
   Power,
   PowerOff,
   RefreshCw,
@@ -33,6 +34,7 @@ import { useEffect, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { screenshotFileName } from "../../../components/computers/SaveScreenshotButton";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
+import { useExternalFileDrag } from "../../../lib/composer/use-external-file-drag";
 import { ASLEEP_AVATAR_CLASS, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
@@ -40,6 +42,7 @@ import { decodeArtifactBase64, downloadArtifactBytes } from "../../../lib/pages/
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { useEventListener } from "../../../lib/use-event-listener";
 import { ComposerModelPicker } from "../composer/composer-model-picker";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import { DesktopKindEmptyState, resolveOwnedComputerScreen } from "../computers/computer-view";
@@ -94,6 +97,7 @@ export function MultiviewTile({
   onBotUpdated,
   onUpgrade,
   modelPicker,
+  onDropFiles,
 }: {
   bot: Bot;
   bots: Bot[];
@@ -133,8 +137,45 @@ export function MultiviewTile({
   onUpgrade: () => void;
   /** The model and effort picker for this tile; null when the chat picker setting is off. */
   modelPicker: { onConnect: () => void } | null;
+  onDropFiles?: (bot: Bot, files: FileList) => void;
 }) {
   const { t } = useLingui();
+  const [tileElement, setTileElement] = useState<HTMLElement | null>(null);
+  const enteredNodes = useRef(new Set<Node>());
+  const [fileDropOver, setFileDropOver] = useState(false);
+  const resetFileDrop = () => {
+    enteredNodes.current.clear();
+    setFileDropOver(false);
+  };
+  const { isExternalFileDrag } = useExternalFileDrag(resetFileDrop);
+  const acceptsFileDrop = (dataTransfer: DataTransfer | null) =>
+    Boolean(onDropFiles) && isExternalFileDrag(dataTransfer);
+  useEventListener(tileElement, "dragenter", (event) => {
+    if (!acceptsFileDrop(event.dataTransfer) || !(event.target instanceof Node)) return;
+    event.preventDefault();
+    enteredNodes.current.add(event.target);
+    setFileDropOver(true);
+  });
+  useEventListener(tileElement, "dragover", (event) => {
+    if (!acceptsFileDrop(event.dataTransfer)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  });
+  useEventListener(tileElement, "dragleave", (event) => {
+    if (!acceptsFileDrop(event.dataTransfer)) return;
+    const targets = enteredNodes.current;
+    if (event.target instanceof Node) targets.delete(event.target);
+    for (const target of targets) if (!target.isConnected) targets.delete(target);
+    if (targets.size === 0) setFileDropOver(false);
+  });
+  useEventListener(tileElement, "drop", (event) => {
+    if (!acceptsFileDrop(event.dataTransfer)) return;
+    event.preventDefault();
+    resetFileDrop();
+    if (event.dataTransfer && event.dataTransfer.files.length > 0) {
+      onDropFiles?.(bot, event.dataTransfer.files);
+    }
+  });
   // What this tile's own actions report; the chat composer that shows it elsewhere is hidden here.
   const [tileError, setTileError] = useState<string | null>(null);
   const tile = useMultiviewTile({
@@ -267,6 +308,7 @@ export function MultiviewTile({
 
   return (
     <section
+      ref={setTileElement}
       data-testid={`multiview-tile-${bot.id}`}
       className={cn(
         "mv-tile relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card/70 shadow-sm",
@@ -275,6 +317,17 @@ export function MultiviewTile({
           : "border-border/80 hover:border-border",
       )}
     >
+      {fileDropOver ? (
+        <div
+          aria-hidden="true"
+          data-testid="multiview-file-drop-overlay"
+          className="pointer-events-none! absolute inset-1.5 z-40 grid place-items-center rounded-xl border-2 border-dashed border-ring bg-background/80"
+        >
+          <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
+            <Paperclip size={18} strokeWidth={1.8} />
+          </span>
+        </div>
+      ) : null}
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/60 px-2.5 py-1.5">
         <Popover open={swapOpen} onOpenChange={setSwapOpen}>
           <PopoverTrigger

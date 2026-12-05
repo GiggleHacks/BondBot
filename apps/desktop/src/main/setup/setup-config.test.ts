@@ -4,6 +4,7 @@ import {
   desktopStackImageTag,
   isLoopbackAliasOfManagedStack,
   isRakazoHealth,
+  listConnectedServers,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
@@ -17,6 +18,7 @@ import {
   resolveStartupTarget,
   safeExternalUrl,
   serializeSetup,
+  serverDisplayInfo,
   serverHeadersFor,
   serversAfterSwitch,
   servesBundledRenderer,
@@ -436,5 +438,28 @@ describe("saved servers", () => {
 
   it("never lists this computer, which setup has to start", () => {
     expect(serversAfterSwitch(local, [team], cloud)).toEqual([team]);
+  });
+
+  it("formats display metadata and keeps connected server ordering stable when switching", () => {
+    const alpha = { mode: "existing" as const, serverUrl: "https://alpha-node.example.com" };
+    const beta = { mode: "existing" as const, serverUrl: "https://beta.example.com" };
+    expect(serverDisplayInfo(alpha)).toMatchObject({
+      label: "alpha-node.example.com",
+      shortLabel: "Alpha-node",
+      initials: "AN",
+    });
+    const first = listConnectedServers(alpha, [beta], (url) => url === beta.serverUrl);
+    const second = listConnectedServers(beta, [alpha], (url) => url === alpha.serverUrl);
+    expect(first.map((entry) => entry.serverUrl)).toEqual([
+      "https://alpha-node.example.com",
+      "https://beta.example.com",
+    ]);
+    expect(second.map((entry) => entry.serverUrl)).toEqual([
+      "https://alpha-node.example.com",
+      "https://beta.example.com",
+    ]);
+    expect(first.map((entry) => entry.active)).toEqual([true, false]);
+    expect(first.map((entry) => entry.warm)).toEqual([false, true]);
+    expect(second.map((entry) => entry.active)).toEqual([false, true]);
   });
 });

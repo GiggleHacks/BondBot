@@ -228,6 +228,18 @@ export function ShellChatArea({
                 ? { onConnect: () => openSettings("models") }
                 : null
             }
+            onDropFiles={(bot, files) => {
+              void composer.sendFilesToTarget(
+                {
+                  kind: "bot",
+                  id: bot.id,
+                  spaceId: bot.spaceId,
+                  name: bot.name,
+                  notifyOnFinish: bot.notifyOnFinish,
+                },
+                files,
+              );
+            }}
           />
         </Suspense>
       ) : (

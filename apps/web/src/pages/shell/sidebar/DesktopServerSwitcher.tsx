@@ -1,0 +1,272 @@
+import type { DesktopServerSummary } from "@rakazo/contracts";
+import { Button, toast } from "@rakazo/ui-web";
+import { Check, Loader2, Plus, Server } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { IconTooltip } from "../../../components/IconTooltip";
+import { desktopBridge } from "../../../lib/platform/desktop";
+
+const MAX_DISPLAY_PILLS = 5;
+
+export function useDesktopServers() {
+  const [servers, setServers] = useState<DesktopServerSummary[]>([]);
+  const [switchingUrl, setSwitchingUrl] = useState<string | null>(null);
+
+  const refresh = useCallback(() => {
+    const serverApi = desktopBridge()?.server;
+    if (!serverApi?.list) return;
+    void serverApi
+      .list()
+      .then((list) => {
+        setServers(list);
+      })
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : "Could not read servers.");
+      });
+  }, []);
+
+  useEffect(() => {
+    const serverApi = desktopBridge()?.server;
+    if (!serverApi?.list) return;
+    refresh();
+    return serverApi.onListChanged?.(() => {
+      refresh();
+    });
+  }, [refresh]);
+
+  const switchToServer = useCallback(
+    (serverUrl: string) => {
+      const serverApi = desktopBridge()?.server;
+      if (!serverApi?.switchTo || switchingUrl !== null) return;
+      const current = servers.find((entry) => entry.active);
+      if (current?.serverUrl === serverUrl) return;
+      setSwitchingUrl(serverUrl);
+      void serverApi
+        .switchTo(serverUrl)
+        .then((result) => {
+          if (!result.ok) {
+            toast.error(result.error ?? "Could not switch server.");
+          }
+          refresh();
+        })
+        .catch((error: unknown) => {
+          toast.error(error instanceof Error ? error.message : "Could not switch server.");
+        })
+        .finally(() => {
+          setSwitchingUrl(null);
+        });
+    },
+    [refresh, servers, switchingUrl],
+  );
+
+  const addServer = useCallback(() => {
+    const serverApi = desktopBridge()?.server;
+    if (!serverApi?.change) return;
+    void serverApi.change().catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : "Could not open server setup.");
+    });
+  }, []);
+
+  return {
+    hasDesktopServerBridge: Boolean(desktopBridge()?.server),
+    servers,
+    switchingUrl,
+    switchToServer,
+    addServer,
+  };
+}
+
+/**
+ * Compact multi-server pills fixed to the bottom of the sidebar when 2+ servers
+ * are connected on desktop, preserving a stable 1..N order as you switch.
+ */
+export function DesktopServerFooterPills({
+  mini,
+  servers,
+  switchingUrl,
+  onSelectServer,
+  onAddServer,
+}: {
+  mini: boolean;
+  servers: DesktopServerSummary[];
+  switchingUrl: string | null;
+  onSelectServer: (serverUrl: string) => void;
+  onAddServer: () => void;
+}) {
+  if (servers.length < 2) return null;
+  const visibleServers = servers.slice(0, MAX_DISPLAY_PILLS);
+  const canAdd = servers.length < MAX_DISPLAY_PILLS;
+
+  if (mini) {
+    return (
+      <div
+        data-testid="server-footer-pills"
+        className="flex flex-col items-center gap-1.5 px-1 pt-2 pb-1"
+      >
+        {visibleServers.map((server, index) => {
+          const busy = switchingUrl === server.serverUrl;
+          return (
+            <IconTooltip
+              key={server.id}
+              label={`${server.label}${server.active ? " (current)" : " — Switch account"}`}
+            >
+              <button
+                type="button"
+                data-testid={`server-pill-${index + 1}`}
+                aria-label={`Switch to ${server.label}`}
+                aria-current={server.active ? "true" : undefined}
+                disabled={switchingUrl !== null}
+                onClick={() => onSelectServer(server.serverUrl)}
+                className={`relative grid size-8 place-items-center rounded-full text-[11px] font-semibold transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  server.active
+                    ? "bg-secondary text-foreground ring-2 ring-foreground/25"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`size-5 rounded-full grid place-items-center text-[10px] font-bold text-white shadow-xs ${busy ? "animate-pulse" : ""}`}
+                  style={{ backgroundColor: server.accentColor }}
+                >
+                  {busy ? <Loader2 className="size-3 animate-spin" /> : server.initials}
+                </span>
+              </button>
+            </IconTooltip>
+          );
+        })}
+        {canAdd ? (
+          <IconTooltip label="Log into another BondBot account">
+            <button
+              type="button"
+              data-testid="server-pill-add"
+              aria-label="Log into another BondBot account"
+              disabled={switchingUrl !== null}
+              onClick={onAddServer}
+              className="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </button>
+          </IconTooltip>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid="server-footer-pills"
+      className="flex items-center gap-1.5 overflow-x-auto px-3 pt-2 pb-0.5 [scrollbar-width:none]"
+    >
+      {visibleServers.map((server, index) => {
+        const busy = switchingUrl === server.serverUrl;
+        return (
+          <IconTooltip
+            key={server.id}
+            label={`${server.label}${server.active ? " (current)" : " — Switch server"}`}
+          >
+            <button
+              type="button"
+              data-testid={`server-pill-${index + 1}`}
+              aria-label={`Switch to ${server.label}`}
+              aria-current={server.active ? "true" : undefined}
+              disabled={switchingUrl !== null}
+              onClick={() => onSelectServer(server.serverUrl)}
+              className={`group flex min-w-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                server.active
+                  ? "border-border bg-secondary text-foreground shadow-xs"
+                  : "border-transparent bg-transparent text-muted-foreground hover:border-border/70 hover:bg-accent hover:text-foreground"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ${busy ? "animate-pulse" : ""}`}
+                style={{ backgroundColor: server.accentColor }}
+              >
+                {busy ? <Loader2 className="size-2.5 animate-spin" /> : index + 1}
+              </span>
+              <span className="max-w-[78px] truncate">{server.shortLabel}</span>
+            </button>
+          </IconTooltip>
+        );
+      })}
+      {canAdd ? (
+        <IconTooltip label="Connect another BondBot server">
+          <button
+            type="button"
+            data-testid="server-pill-add"
+            aria-label="Connect another BondBot server"
+            disabled={switchingUrl !== null}
+            onClick={onAddServer}
+            className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-border/80 text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-accent hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-3" aria-hidden="true" />
+          </button>
+        </IconTooltip>
+      ) : null}
+    </div>
+  );
+}
+
+/** Account popover section for quick server switching and connecting an additional account. */
+export function DesktopServerAccountItems({
+  servers,
+  switchingUrl,
+  onSelectServer,
+  onAddServer,
+}: {
+  servers: DesktopServerSummary[];
+  switchingUrl: string | null;
+  onSelectServer: (serverUrl: string) => void;
+  onAddServer: () => void;
+}) {
+  if (!desktopBridge()?.server) return null;
+
+  return (
+    <>
+      {servers.length > 1 ? (
+        <div className="py-0.5">
+          {servers.map((server, index) => {
+            const busy = switchingUrl === server.serverUrl;
+            return (
+              <Button
+                key={server.id}
+                variant="ghost"
+                size="lg"
+                data-testid={`account-menu-server-${index + 1}`}
+                aria-current={server.active ? "true" : undefined}
+                disabled={switchingUrl !== null}
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={() => onSelectServer(server.serverUrl)}
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
+                  style={{ backgroundColor: server.accentColor }}
+                >
+                  {busy ? <Loader2 className="size-3 animate-spin" /> : server.initials}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-start">{server.shortLabel}</span>
+                {server.active ? (
+                  <Check className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                ) : null}
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+      <Button
+        variant="ghost"
+        size="lg"
+        data-testid="add-second-account-button"
+        disabled={switchingUrl !== null}
+        className="w-full justify-start gap-2.5 font-normal"
+        onClick={onAddServer}
+      >
+        <Server className="text-muted-foreground" strokeWidth={1.75} />
+        <span className="truncate">
+          {servers.length > 1 ? "Connect another server…" : "Log into second BondBot account…"}
+        </span>
+      </Button>
+      <div className="my-1 border-t border-border" />
+    </>
+  );
+}

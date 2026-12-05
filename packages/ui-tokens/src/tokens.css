@@ -292,3 +292,75 @@
   --scrollbar: #b5b0d038;
   --scrollbar-hover: #b5b0d080;
 }
+
+[data-theme="dark"][data-palette="monokai"] {
+  color-scheme: dark;
+  --background: #120f16;
+  --dialog: #1b1926;
+  --foreground: #f4f2f6;
+  --card: #222130;
+  --card-foreground: #f4f2f6;
+  --popover: #222130;
+  --popover-foreground: #f4f2f6;
+  --primary: #c9385a;
+  --primary-hover: #d84466;
+  --primary-disabled: #c9385a40;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f2f60d;
+  --secondary-foreground: #f4f2f6;
+  --chat-user: #242635;
+  --chat-user-foreground: #ffffff;
+  --muted: #222130;
+  --muted-foreground: #f4f2f6a8;
+  --faint-foreground: #f4f2f68a;
+  --accent: #9ea6c81f;
+  --accent-foreground: #f4f2f6;
+  --border: #9ea6c81f;
+  --input: #9ea6c83d;
+  --ring: #c9385a;
+  --sidebar: #171520;
+  --sidebar-foreground: #f4f2f6;
+  --sidebar-border: #c9385a4d;
+  --sidebar-accent: #9ea6c81a;
+  --sidebar-accent-foreground: #f4f2f6;
+  --link: #ee728e;
+  --status-working: #ee728e;
+  --scrollbar: #9ea6c838;
+  --scrollbar-hover: #9ea6c880;
+}
+
+[data-theme="dark"][data-palette="ebony"] {
+  color-scheme: dark;
+  --background: #000000;
+  --dialog: #14141a;
+  --foreground: #f5f6fa;
+  --card: #18171f;
+  --card-foreground: #f5f6fa;
+  --popover: #18171f;
+  --popover-foreground: #f5f6fa;
+  --primary: #2463eb;
+  --primary-hover: #3b7cf6;
+  --primary-disabled: #2463eb40;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f6fa0d;
+  --secondary-foreground: #f5f6fa;
+  --chat-user: #232836;
+  --chat-user-foreground: #ffffff;
+  --muted: #18171f;
+  --muted-foreground: #f5f6faa8;
+  --faint-foreground: #f5f6fa8a;
+  --accent: #98a4c01f;
+  --accent-foreground: #f5f6fa;
+  --border: #98a4c01f;
+  --input: #98a4c03d;
+  --ring: #2463eb;
+  --sidebar: #0b0b0f;
+  --sidebar-foreground: #f5f6fa;
+  --sidebar-border: #2463eb4d;
+  --sidebar-accent: #98a4c01a;
+  --sidebar-accent-foreground: #f5f6fa;
+  --link: #639eff;
+  --status-working: #639eff;
+  --scrollbar: #98a4c038;
+  --scrollbar-hover: #98a4c080;
+}

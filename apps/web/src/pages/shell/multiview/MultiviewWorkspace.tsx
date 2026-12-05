@@ -74,6 +74,7 @@ export function MultiviewWorkspace({
   onSeen,
   tiles,
   modelPicker,
+  onDropFiles,
 }: {
   spaceId: string;
   isMobile: boolean;
@@ -105,6 +106,7 @@ export function MultiviewWorkspace({
   tiles: MultiviewTiles;
   /** The model and effort picker each tile shows; null when the chat picker setting is off. */
   modelPicker: { onConnect: () => void } | null;
+  onDropFiles?: (bot: Bot, files: FileList) => void;
 }) {
   const { t } = useLingui();
   const { config, tileIds, updateConfig } = tiles;
@@ -468,6 +470,7 @@ export function MultiviewWorkspace({
                   onSeen={onSeen}
                   outOfSight={drawerOpen || covered || maximizedBotId !== null}
                   modelPicker={modelPicker}
+                  onDropFiles={onDropFiles}
                 />
                 {droppableBotId ? (
                   <MultiviewDropTarget onDrop={() => showInSlot(droppableBotId)} />

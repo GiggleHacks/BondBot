@@ -27,6 +27,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { ModelBrandIcon } from "../../../components/ModelBrandIcon";
@@ -35,12 +36,14 @@ import {
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "../../../lib/chat/roster-status";
+import { useExternalFileDrag } from "../../../lib/composer/use-external-file-drag";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
+import type { DirectFileTarget } from "../composer/use-composer-actions";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken } from "../use-computer-vpn";
@@ -79,6 +82,7 @@ export function SidebarRoster({
   activeSnapshot,
   vpn,
   bulk,
+  onDropFilesOnChat,
   mini = false,
 }: {
   sidebarGroups: ReturnType<
@@ -112,9 +116,20 @@ export function SidebarRoster({
   activeSnapshot: ThreadSnapshot | null;
   vpn?: ComputerVpnController;
   bulk?: BulkBotSelection;
+  onDropFilesOnChat?: (target: DirectFileTarget, files: FileList) => void;
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
+  const [fileDropKey, setFileDropKey] = useState<string | null>(null);
+  const fileDropKeyRef = useRef<string | null>(null);
+  const updateFileDropKey = useCallback((next: string | null) => {
+    if (fileDropKeyRef.current === next) return;
+    fileDropKeyRef.current = next;
+    setFileDropKey(next);
+  }, []);
+  const { isExternalFileDrag } = useExternalFileDrag(() => updateFileDropKey(null));
+  const isExternalFileDropEvent = (dataTransfer: DataTransfer | null) =>
+    Boolean(onDropFilesOnChat) && !draggedBotId && isExternalFileDrag(dataTransfer);
   // On a phone the list rows are bigger, like a messaging app's.
   const isPhone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
   const { t } = useLingui();
@@ -381,16 +396,48 @@ export function SidebarRoster({
                       event.dataTransfer.effectAllowed = "move";
                       event.dataTransfer.setData("text/plain", item.chat.id);
                     }}
+                    onDragEnter={(event) => {
+                      if (!isExternalFileDropEvent(event.dataTransfer)) return;
+                      event.preventDefault();
+                      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+                      updateFileDropKey(rowDropKey);
+                    }}
                     onDragOver={(event) => {
+                      if (isExternalFileDropEvent(event.dataTransfer)) {
+                        event.preventDefault();
+                        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+                        updateFileDropKey(rowDropKey);
+                        return;
+                      }
                       if (!rowDropTarget || !rosterDropAction(rowDropTarget, rowSameList)) return;
                       event.preventDefault();
                       event.dataTransfer.dropEffect = "move";
                       if (rosterDropKey !== rowDropKey) setRosterDropKey(rowDropKey);
                     }}
-                    onDragLeave={() => {
+                    onDragLeave={(event) => {
+                      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                      if (fileDropKeyRef.current === rowDropKey) updateFileDropKey(null);
                       if (rosterDropKey === rowDropKey) setRosterDropKey(null);
                     }}
                     onDrop={(event) => {
+                      if (isExternalFileDropEvent(event.dataTransfer)) {
+                        event.preventDefault();
+                        updateFileDropKey(null);
+                        setRosterDropKey(null);
+                        if (event.dataTransfer && event.dataTransfer.files.length > 0) {
+                          onDropFilesOnChat?.(
+                            {
+                              kind: item.kind,
+                              id: item.chat.id,
+                              spaceId: item.chat.spaceId,
+                              name: item.chat.name,
+                              notifyOnFinish: item.kind === "bot" ? item.chat.notifyOnFinish : true,
+                            },
+                            event.dataTransfer.files,
+                          );
+                        }
+                        return;
+                      }
                       if (!rowDropTarget) return;
                       event.preventDefault();
                       applyRosterDrop(rowDropTarget, rowSameList, groupBotIds);
@@ -398,8 +445,10 @@ export function SidebarRoster({
                     onDragEnd={() => {
                       setDraggedBotId(null);
                       setRosterDropKey(null);
+                      updateFileDropKey(null);
                     }}
                     data-roster-drop={rosterDropKey === rowDropKey ? "true" : undefined}
+                    data-file-drop={fileDropKey === rowDropKey ? "true" : undefined}
                     onKeyDown={(event) => {
                       if (
                         item.kind !== "bot" ||
@@ -443,9 +492,11 @@ export function SidebarRoster({
                     } text-start ${
                       bulkSelected
                         ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
-                        : selected || rosterDropKey === rowDropKey
-                          ? "bg-sidebar-accent"
-                          : "group-hover/row:bg-accent"
+                        : fileDropKey === rowDropKey
+                          ? "bg-primary/15 ring-2 ring-inset ring-ring"
+                          : selected || rosterDropKey === rowDropKey
+                            ? "bg-sidebar-accent"
+                            : "group-hover/row:bg-accent"
                     }`}
                   >
                     {asleep ? (

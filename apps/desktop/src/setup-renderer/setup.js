@@ -595,6 +595,7 @@
         if (!TERMINAL_PHASES.has(stack.phase)) void followStack();
       } else if (selectedMode() === "existing") {
         serverUrl.focus();
+        if (state.saved !== null && !state.error) serverUrl.select();
       } else {
         continueButton.focus();
       }
