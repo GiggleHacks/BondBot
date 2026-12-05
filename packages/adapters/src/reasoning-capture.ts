@@ -1,27 +1,47 @@
 // Local addition (BondBot, 2026-11-20): keep a bot's visible reasoning so the chat can show it.
-// Only bots listed in /data/reasoning-bots.txt (ids separated by spaces, commas or lines; "*" = all) are captured.
+// Defaults to enabled for all bots when no override file exists; creating reasoning-bots.txt
+// restricts it to listed ids (or "*" for all, "off"/"none"/empty to disable).
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
-const FILE = process.env.RAKAZO_REASONING_BOTS_FILE ?? "/data/reasoning-bots.txt";
 const MAX_CHARS = 200_000;
 const MAX_AGE_MS = 60 * 60 * 1000;
 
-let cache = { at: 0, all: false, ids: new Set<string>() };
+let cache = { at: 0, file: "", all: false, ids: new Set<string>() };
+
+function resolveReasoningBotsFile(): { file: string; explicit: boolean } {
+  const configured = process.env.RAKAZO_REASONING_BOTS_FILE?.trim();
+  if (configured) return { file: configured, explicit: true };
+  const dataDir = process.env.DATA_DIR?.trim();
+  return {
+    file: dataDir ? path.join(dataDir, "reasoning-bots.txt") : "/data/reasoning-bots.txt",
+    explicit: false,
+  };
+}
+
+export function resetReasoningCacheForTests(): void {
+  cache = { at: 0, file: "", all: false, ids: new Set<string>() };
+}
+
 function enabled() {
   const now = Date.now();
-  if (now - cache.at < 5_000) return cache;
+  const { file, explicit } = resolveReasoningBotsFile();
+  if (cache.file === file && now - cache.at < 5_000) return cache;
   let all = false;
   let ids = new Set<string>();
   try {
-    const parts = readFileSync(FILE, "utf8")
+    const parts = readFileSync(file, "utf8")
       .split(/[\s,]+/)
       .filter(Boolean);
     all = parts.includes("*");
-    ids = new Set(parts);
-  } catch {
-    // No file means the feature is off.
+    ids = new Set(parts.filter((part) => part !== "*" && part !== "off" && part !== "none"));
+  } catch (error) {
+    // Missing default file enables reasoning out of the box; explicit env override stays strict.
+    if (!explicit && (error as NodeJS.ErrnoException).code === "ENOENT") {
+      all = true;
+    }
   }
-  cache = { at: now, all, ids };
+  cache = { at: now, file, all, ids };
   return cache;
 }
 
@@ -88,11 +108,13 @@ export function appendReasoningBlock<T>(
 ): T[] {
   const entry = buffers.get(runId);
   buffers.delete(runId);
-  if (blocks.length === 0 || !reasoningEnabledFor(botId)) return blocks;
-  const captured = entry?.text.trim() ?? "";
-  // Always strip inline <think>...</think> blocks from text replies (even if streamed reasoning also arrived).
+  if (blocks.length === 0) return blocks;
+  const captureEnabled = reasoningEnabledFor(botId);
+  const captured = captureEnabled ? (entry?.text.trim() ?? "") : "";
+  // Always strip inline <think>...</think> blocks from text replies so raw tags never leak to chat.
   const inline: string[] = [];
   const shown: T[] = [];
+  let strippedAny = false;
   for (const block of blocks) {
     const candidate = block as unknown as { kind?: string; text?: unknown };
     if (candidate.kind !== "text" || typeof candidate.text !== "string") {
@@ -102,7 +124,8 @@ export function appendReasoningBlock<T>(
     const stripped = candidate.text.replace(
       /<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/gi,
       (_match, inner: string) => {
-        if (inner.trim()) inline.push(inner.trim());
+        strippedAny = true;
+        if (captureEnabled && inner.trim()) inline.push(inner.trim());
         return "";
       },
     );
@@ -113,8 +136,8 @@ export function appendReasoningBlock<T>(
       if (cleaned) shown.push({ ...candidate, text: cleaned } as unknown as T);
     }
   }
-  const combined = [captured, ...inline].filter(Boolean).join("\n\n");
-  if (!combined) return blocks;
+  const combined = captureEnabled ? [captured, ...inline].filter(Boolean).join("\n\n") : "";
+  if (!combined) return strippedAny ? shown : blocks;
   // The reasoning comes first, as it streamed live above the reply.
   return [{ kind: "reasoning", reasoning: redact(combined) } as unknown as T, ...shown];
 }

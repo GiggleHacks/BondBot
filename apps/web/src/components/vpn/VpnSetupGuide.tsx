@@ -187,14 +187,14 @@ export function VpnSetupGuide({
         </summary>
         <div className="mt-3 space-y-2 text-muted-foreground">
           <p>1. Apply host firewall rules and set restricted egress + DNS in your server `.env`:</p>
-          <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs text-foreground">
+          <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 text-caption text-foreground">
             {`sudo bash infra/compose/restrict-computer-egress.sh
 # In .env:
 SANDBOX_COMPUTER_EGRESS=restricted
 SANDBOX_COMPUTER_DNS=1.1.1.1,1.0.0.1`}
           </pre>
           <p>2. Start the VPN manager container alongside the supervisor:</p>
-          <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs text-foreground">
+          <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 text-caption text-foreground">
             {`docker compose --profile vpn up -d --build vpn supervisor`}
           </pre>
         </div>

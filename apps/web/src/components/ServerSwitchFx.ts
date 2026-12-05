@@ -87,7 +87,7 @@ function buildSparks(width: number, height: number, accent: string, direction: 1
  * Falls back cleanly to a short cross-fade when `prefers-reduced-motion` is enabled.
  */
 export function playServerSwitchFx(transition: DesktopServerTransition): () => void {
-  if (typeof document === "undefined" || typeof window === "undefined") {
+  if (!transition || typeof document === "undefined" || typeof window === "undefined") {
     return () => undefined;
   }
   activeCleanup?.();
@@ -378,14 +378,20 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
 
   let rafId = 0;
   let cleaned = false;
+  let safetyTimer: ReturnType<typeof setTimeout> | null = null;
   const streaks = reduced ? [] : buildStreaks(width, height, accent, dir);
   const sparks = reduced ? [] : buildSparks(width, height, accent, dir);
   const startedAt = performance.now();
+  let lastFrameAt = startedAt;
 
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
     cancelAnimationFrame(rafId);
+    if (safetyTimer !== null) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
     for (const anim of animations) {
       anim.cancel();
     }
@@ -402,10 +408,14 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
     if (activeCleanup === cleanup) activeCleanup = null;
   };
   activeCleanup = cleanup;
+  // Guarantee cleanup even if requestAnimationFrame is paused (hidden/occluded/minimized window).
+  safetyTimer = setTimeout(cleanup, duration + 250);
 
   const frame = (now: number) => {
     if (cleaned) return;
     const elapsed = now - startedAt;
+    const stepScale = Math.min(3, Math.max(0.1, (now - lastFrameAt) / 16.667));
+    lastFrameAt = now;
     const progress = Math.min(1, elapsed / duration);
 
     if (ctx && !reduced) {
@@ -432,7 +442,7 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
       // High-velocity warp streaks
       const streakFade = progress < 0.72 ? 1 : Math.max(0, 1 - (progress - 0.72) / 0.28);
       for (const streak of streaks) {
-        streak.x += streak.speed;
+        streak.x += streak.speed * stepScale;
         if (streak.x < -streak.len - 40) streak.x = width + 40;
         if (streak.x > width + streak.len + 40) streak.x = -streak.len - 20;
         ctx.save();
@@ -449,14 +459,15 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
 
       // Chunky geometric sparks along the crossing seam
       if (progress > 0.14) {
+        const drag = 0.96 ** stepScale;
         for (const spark of sparks) {
-          spark.life += 1;
+          spark.life += stepScale;
           if (spark.life >= spark.maxLife) continue;
-          spark.x += spark.vx;
-          spark.y += spark.vy;
-          spark.vx *= 0.96;
-          spark.vy *= 0.96;
-          spark.rotation += spark.vRot;
+          spark.x += spark.vx * stepScale;
+          spark.y += spark.vy * stepScale;
+          spark.vx *= drag;
+          spark.vy *= drag;
+          spark.rotation += spark.vRot * stepScale;
           const sparkAlpha = Math.max(0, 1 - spark.life / spark.maxLife) * streakFade;
           ctx.save();
           ctx.globalAlpha = sparkAlpha;

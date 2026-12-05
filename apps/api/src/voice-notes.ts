@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -12,6 +13,7 @@ import {
   serializeOpenAiCompatibleVoiceSecret,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   isUniqueViolation,
@@ -522,7 +524,11 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
         await update({ status: "sending", transcript });
       }
       const companionText = await readCompanionText(dir);
-      const combinedText = [companionText, transcript].filter(Boolean).join("\n\n") || undefined;
+      const rawCombined = [companionText, transcript].filter(Boolean).join("\n\n");
+      const combinedText =
+        rawCombined.length > THREAD_MESSAGE_TEXT_MAX_LENGTH
+          ? `${rawCombined.slice(0, THREAD_MESSAGE_TEXT_MAX_LENGTH - 1)}…`
+          : rawCombined || undefined;
       // The nonce makes a repeated send (after a crash) return the first one.
       await sendThreadMessage(
         { ...deps, maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage },
@@ -854,8 +860,9 @@ export function mountVoiceNoteRoutes(
       const dir = noteDir(deps, row.id);
       await mkdir(dir, { recursive: true });
       const file = path.join(dir, `${part}.part`);
-      await writeFile(`${file}.tmp`, bytes);
-      await rename(`${file}.tmp`, file);
+      const tempFile = `${file}.${randomUUID()}.tmp`;
+      await writeFile(tempFile, bytes);
+      await rename(tempFile, file);
       const { count } = await deps.prisma.voiceNote.updateMany({
         where: { id: row.id, status: "uploading", NOT: { receivedParts: { has: part } } },
         data: { receivedParts: { push: part } },

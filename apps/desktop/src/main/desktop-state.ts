@@ -71,3 +71,13 @@ export function permissionTarget(): AppTarget | null {
 export function replacedAppTarget(): AppTarget | null {
   return appTarget(desktop.replacedAppWindow);
 }
+
+/** Cached background windows for previously visited servers. */
+export function warmServerTargets(): AppTarget[] {
+  const targets: AppTarget[] = [];
+  for (const win of desktop.warmServerWindows.values()) {
+    const target = appTarget(win);
+    if (target !== null) targets.push(target);
+  }
+  return targets;
+}
