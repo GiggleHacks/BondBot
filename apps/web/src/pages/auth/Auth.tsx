@@ -114,7 +114,8 @@ export function AuthPage({
     navigate,
     setupClosed,
   ]);
-  const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
+  const showAccountSwitch =
+    mode !== "in" || (reset?.registrationOpen !== false && reset?.signUpPage !== false);
   const [capabilityError, setCapabilityError] = useState(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
   const [codeSent, setCodeSent] = useState(false);

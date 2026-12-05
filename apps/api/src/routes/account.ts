@@ -63,6 +63,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
 import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
+import { getSignedOutAccess, updateSignedOutAccess } from "../auth/signed-out-access.js";
 import type { BillingService } from "../billing/billing.js";
 import {
   disconnectVoiceCredential,
@@ -102,6 +103,14 @@ export function accountRoutes(ctx: RouterContext) {
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
   return {
+    signedOutAccess: {
+      get: authed.signedOutAccess.get.handler(({ context }) =>
+        getSignedOutAccess(deps, context.actor.userId),
+      ),
+      update: authed.signedOutAccess.update.handler(({ context, input }) =>
+        updateSignedOutAccess(deps, context.actor.userId, input),
+      ),
+    },
     releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
       await requireAdmin(deps, context.actor.userId);
       return releaseFreshness();

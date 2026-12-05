@@ -4,6 +4,7 @@ import { withLab } from "@rakazo/contracts";
 import { SettingsGroup, SettingsSwitchRow } from "../../components/settings/SettingsRows";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { SignedOutAccessSettings } from "./SignedOutAccessSettings";
 
 export function LabsSettingsPanel({
   labs,
@@ -41,6 +42,7 @@ export function LabsSettingsPanel({
           onCheckedChange={(checked) => save.run(withLab(labs, feature, checked))}
         />
       ))}
+      <SignedOutAccessSettings />
     </SettingsGroup>
   );
 }

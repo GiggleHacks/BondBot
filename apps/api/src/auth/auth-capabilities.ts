@@ -9,6 +9,7 @@ import type { AppEnv } from "../env.js";
 import { nativePasskeys } from "../http/app-association.js";
 import { mountFirstAccount } from "./first-account.js";
 import { cacheFirstAccountAvailability, firstAccountAvailable } from "./first-account-link.js";
+import { publicSignedOutAccess } from "./signed-out-access.js";
 
 /** `GET /api/auth/capabilities`: the sign-in options this deployment offers. */
 export function mountAuthCapabilities(
@@ -45,6 +46,7 @@ export function mountAuthCapabilities(
       registrationOpen: env.firstAccountSetup ? false : registrationOpen,
       firstAccountSetup: env.firstAccountSetup ? await setupAvailability.read() : undefined,
       billing: Boolean(billing),
+      ...(await publicSignedOutAccess(prisma)),
       passkeyRpId: auth.passkeyRpId,
       nativePasskeys: nativePasskeys(env, auth.passkeyRpId),
       crispWebsiteId: billing ? (env.crispWebsiteId ?? null) : null,

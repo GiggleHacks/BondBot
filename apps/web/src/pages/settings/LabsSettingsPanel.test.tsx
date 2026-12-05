@@ -47,6 +47,8 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 
+vi.mock("./SignedOutAccessSettings", () => ({ SignedOutAccessSettings: () => null }));
+
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 
 let root: ReturnType<typeof createRoot> | undefined;

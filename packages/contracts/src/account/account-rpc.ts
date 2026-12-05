@@ -10,6 +10,7 @@ import { ExportManifestSchema } from "./account-export.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
+import { SignedOutAccessSchema } from "./auth.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
 import {
   AccountChatPreferencesPatchSchema,
@@ -20,6 +21,11 @@ import {
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 
 export const accountRpc = {
+  /** Admins only: whether the web app shows sign-up, and where it sends signed-out visitors. */
+  signedOutAccess: {
+    get: oc.output(SignedOutAccessSchema),
+    update: oc.input(SignedOutAccessSchema.partial()).output(SignedOutAccessSchema),
+  },
   /** Admins only: how far this server's build is behind the newest stable release, or null. */
   releaseFreshness: oc.output(
     z.object({ latestRelease: z.string(), daysBehind: z.number().int().positive() }).nullable(),
