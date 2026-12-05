@@ -2,7 +2,6 @@ import type { BotSection } from "@rakazo/contracts";
 import {
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
@@ -49,7 +48,9 @@ export function BulkBotContextMenu({
       data-testid="bulk-bot-context-menu"
       className="max-h-[min(440px,calc(100vh-16px))] w-[264px] overflow-y-auto"
     >
-      <ContextMenuLabel>{`${count} ${count === 1 ? "bot" : "bots"} selected`}</ContextMenuLabel>
+      <div className="px-2 py-1 text-label font-medium text-muted-foreground">
+        {`${count} ${count === 1 ? "bot" : "bots"} selected`}
+      </div>
       <ContextMenuSeparator />
       <ContextMenuItem data-testid="bulk-menu-change-model" onClick={onChangeModel}>
         <Cpu />
