@@ -3,7 +3,7 @@ import type { Bot, NavLink } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import { formatBillingDate } from "@rakazo/i18n/billing";
 import { Button, InputGroup, InputGroupAddon, InputGroupInput, Sidebar } from "@rakazo/ui-web";
-import { LayoutGrid, Search } from "lucide-react";
+import { LayoutGrid, Search, X } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { useState } from "react";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
@@ -22,7 +22,6 @@ import { useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
-import { BulkSelectionBar } from "./bulk-selection-bar";
 import { SidebarFooter } from "./sidebar-footer";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 
@@ -87,9 +86,6 @@ export function ShellSidebar({
   multiviewOpen = false,
   onToggleMultiview,
   bulk,
-  totalBotCount = 0,
-  onBulkChangeModel,
-  onBulkSendPrompt,
 }: {
   scrollRef: Ref<HTMLDivElement>;
   isMobile: boolean;
@@ -120,9 +116,6 @@ export function ShellSidebar({
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
   bulk?: BulkBotSelection;
-  totalBotCount?: number;
-  onBulkChangeModel?: () => void;
-  onBulkSendPrompt?: () => void;
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -185,8 +178,9 @@ export function ShellSidebar({
           onToggleMultiview={onToggleMultiview}
           searchOpen={searchOpen}
           onSearch={toggleSearch}
-          selectMode={bulk?.selectMode}
-          onToggleSelectMode={bulk?.toggleSelectMode}
+          allSelected={bulk?.allSelected}
+          hasSelection={Boolean(bulk && bulk.selectedIds.size > 0)}
+          onToggleSelectAll={bulk?.toggleSelectAll}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
@@ -225,16 +219,6 @@ export function ShellSidebar({
             />
           </InputGroup>
         )}
-        {bulk && !mini && (bulk.selectMode || bulk.selectedIds.size > 0) ? (
-          <BulkSelectionBar
-            selectedCount={bulk.selectedIds.size}
-            totalCount={totalBotCount}
-            onSelectAll={bulk.selectAll}
-            onClear={bulk.clearSelection}
-            onChangeModel={() => onBulkChangeModel?.()}
-            onSendPrompt={() => onBulkSendPrompt?.()}
-          />
-        ) : null}
         <div
           ref={scrollRef}
           onScroll={resetFadeWhenUnscrollable}
@@ -271,6 +255,28 @@ export function ShellSidebar({
                 height: bulk.marqueeRect.height,
               }}
             />
+          ) : null}
+          {bulk && !mini && bulk.selectedIds.size > 0 ? (
+            <div
+              data-testid="bulk-selection-bar"
+              className="pointer-events-none sticky bottom-1.5 z-20 mt-auto flex justify-center pt-1"
+            >
+              <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-border bg-popover/95 px-3 py-1 text-caption text-foreground shadow-md backdrop-blur-sm">
+                <span className="font-medium tabular-nums">
+                  {bulk.selectedIds.size === 1 ? "1 selected" : `${bulk.selectedIds.size} selected`}
+                </span>
+                <span className="text-muted-foreground">· Right-click for actions</span>
+                <button
+                  type="button"
+                  aria-label="Clear selection"
+                  data-testid="bulk-selection-clear"
+                  onClick={bulk.clearSelection}
+                  className="inline-flex size-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           ) : null}
         </div>
         {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}

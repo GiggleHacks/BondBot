@@ -18,7 +18,6 @@ import {
   TooltipTrigger,
 } from "@rakazo/ui-web";
 import {
-  Check,
   ChevronDown,
   CircleAlert,
   Globe,
@@ -282,7 +281,6 @@ export function SidebarRoster({
                   (item.kind === "group" && inGroup && activeGroup?.id === item.chat.id);
                 const bulkSelected =
                   item.kind === "bot" && Boolean(bulk?.selectedIds.has(item.chat.id));
-                const bulkActive = Boolean(bulk && (bulk.selectMode || bulk.selectedIds.size > 0));
                 const compact = botsSidebarDensity === "compact";
                 const workStatusLabel =
                   item.kind === "bot" ? rosterWorkStatusLabel(item.chat.status) : null;
@@ -353,7 +351,7 @@ export function SidebarRoster({
                 const chatTrigger = (
                   <ContextMenuTrigger
                     render={<button type="button" />}
-                    draggable={item.kind === "bot" && !bulk?.selectMode}
+                    draggable={item.kind === "bot" && !bulkSelected}
                     data-roster-bot-id={item.kind === "bot" ? item.chat.id : undefined}
                     data-roster-group-row={item.kind === "group" ? item.chat.id : undefined}
                     data-roster-bulk-selected={bulkSelected ? "true" : undefined}
@@ -444,26 +442,12 @@ export function SidebarRoster({
                             : `w-full gap-3 rounded-xl py-[10px] pe-2.5 max-md:py-3 ${hasVpn ? "ps-[44px] max-md:ps-[50px]" : "ps-2.5"}`
                     } text-start ${
                       bulkSelected
-                        ? "bg-primary/14 ring-1 ring-primary/60"
+                        ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
                         : selected || rosterDropKey === rowDropKey
                           ? "bg-sidebar-accent"
                           : "group-hover/row:bg-accent"
                     }`}
                   >
-                    {bulkActive && item.kind === "bot" && !mini ? (
-                      <span
-                        aria-hidden="true"
-                        className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                          tiles ? "absolute end-1.5 top-1.5 z-10" : ""
-                        } ${
-                          bulkSelected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-muted-foreground/45 bg-background/60"
-                        }`}
-                      >
-                        {bulkSelected ? <Check className="size-3" strokeWidth={2.5} /> : null}
-                      </span>
-                    ) : null}
                     {asleep ? (
                       // Hidden from the row's name; read as its description.
                       <span id={asleepId} aria-hidden="true" className="sr-only">
@@ -639,7 +623,7 @@ export function SidebarRoster({
                       state={chatMenu}
                       disabled={
                         item.chat.spaceId !== bootstrapMe?.spaceId &&
-                        !(bulkSelected && (bulk?.selectedIds.size ?? 0) >= 2)
+                        !(bulkSelected && (bulk?.selectedIds.size ?? 0) >= 1)
                       }
                     >
                       {mini ? (

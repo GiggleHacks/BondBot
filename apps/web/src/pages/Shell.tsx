@@ -670,10 +670,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     await bestEffort("refresh bots after creating one", refreshBots());
   }
 
+  const bulkMenuBots =
+    bulkSelectedBots.length >= 2 || (bulk.allSelected && bulkSelectedBots.length >= 1)
+      ? bulkSelectedBots
+      : [];
   const chatMenu = useChatMenu({
     bots,
     groups,
-    bulkBots: bulkSelectedBots,
+    bulkBots: bulkMenuBots,
     onOpenBulkDialog: setBulkDialog,
     rpc,
     sections: botSections,
@@ -797,14 +801,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         multiviewOpen={multiviewOpen}
         onToggleMultiview={toggleMultiview}
         bulk={bulk}
-        totalBotCount={orderedVisibleBotIds.length}
-        onBulkChangeModel={() => {
-          if (bulkSelectedBots.length > 0) setBulkDialog({ kind: "model", bots: bulkSelectedBots });
-        }}
-        onBulkSendPrompt={() => {
-          if (bulkSelectedBots.length > 0)
-            setBulkDialog({ kind: "prompt", bots: bulkSelectedBots });
-        }}
       />
 
       <ShellChatArea

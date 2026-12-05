@@ -36,7 +36,7 @@ vi.mock("@tanstack/react-query", () => ({
             provider: "anthropic",
             label: "Anthropic",
             source: "api_key",
-            models: ["claude-sonnet-4-5"],
+            models: ["claude-sonnet-4-5", "claude-opus-4-5"],
           },
         ],
       };
@@ -48,6 +48,13 @@ vi.mock("@tanstack/react-query", () => ({
             provider: "anthropic",
             id: "claude-sonnet-4-5",
             label: "Anthropic: Claude Sonnet 4.5",
+            thinkingLevels: ["low", "medium", "high"],
+            defaultThinkingLevel: "medium",
+          },
+          {
+            provider: "anthropic",
+            id: "claude-opus-4-5",
+            label: "Anthropic: Claude Opus 4.5",
             thinkingLevels: ["low", "medium", "high"],
             defaultThinkingLevel: "medium",
           },
@@ -97,31 +104,23 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  OptionSelect: ({
-    options,
-    value,
-    onValueChange,
-    ...props
+  ListSearchInput: ({
+    query,
+    setQuery,
+    label,
+    placeholder,
   }: {
-    id?: string;
-    className?: string;
-    disabled?: boolean;
-    value: string;
-    onValueChange: (val: string) => void;
-    options: Array<{ value: string; label: string }>;
+    query: string;
+    setQuery: (val: string) => void;
+    label: string;
+    placeholder: string;
   }) => (
-    <select
-      aria-label="select"
-      value={value}
-      disabled={props.disabled}
-      onChange={(e) => onValueChange(e.target.value)}
-    >
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-    </select>
+    <input
+      aria-label={label}
+      placeholder={placeholder}
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+    />
   ),
   Progress: ({ value }: { value?: number }) => <progress value={value} max={100} />,
   Textarea: (props: React.ComponentProps<"textarea">) => <textarea {...props} />,
@@ -149,30 +148,6 @@ vi.mock("@rakazo/ui-web", () => ({
     success: mocks.toastSuccess,
     error: mocks.toastError,
   },
-}));
-
-vi.mock("../chat/chat-model-picker", () => ({
-  ChatModelPicker: ({
-    choices,
-    value,
-    onChange,
-  }: {
-    choices: Array<{ key: string; label: string }>;
-    value: string;
-    onChange: (key: string) => void;
-  }) => (
-    <select
-      data-testid="mock-model-picker"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {choices.map((c) => (
-        <option key={c.key} value={c.key}>
-          {c.label}
-        </option>
-      ))}
-    </select>
-  ),
 }));
 
 import type { BulkBotTarget } from "./bulk-bot-actions";
@@ -278,7 +253,7 @@ describe("BulkSendPromptDialog", () => {
 });
 
 describe("BulkChangeModelDialog", () => {
-  it("applies effort-only updates across all selected bots", async () => {
+  it("renders inline model choices with vendor logos and applies effort-only updates", async () => {
     const update = vi.fn(async () => ({}));
     const onCompleted = vi.fn(async () => undefined);
     const onClose = vi.fn();
@@ -297,6 +272,11 @@ describe("BulkChangeModelDialog", () => {
       );
     });
 
+    // Inline model list renders vendor logo for Claude Sonnet 4.5.
+    const modelList = container.querySelector('[data-testid="bulk-model-list"]');
+    expect(modelList).not.toBeNull();
+    expect(modelList?.querySelector('[data-roster-model="anthropic"]')).not.toBeNull();
+
     const effortModeBtn = [...container.querySelectorAll("button")].find((btn) =>
       btn.textContent?.includes("Effort only"),
     );
@@ -304,10 +284,11 @@ describe("BulkChangeModelDialog", () => {
       effortModeBtn?.click();
     });
 
-    const select = container.querySelector("select") as HTMLSelectElement;
+    const highEffortBtn = container.querySelector(
+      '[data-testid="bulk-effort-option-high"]',
+    ) as HTMLButtonElement;
     act(() => {
-      select.value = "high";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      highEffortBtn.click();
     });
 
     const applyBtn = container.querySelector(
@@ -320,6 +301,61 @@ describe("BulkChangeModelDialog", () => {
     expect(update).toHaveBeenCalledTimes(3);
     expect(update).toHaveBeenCalledWith(
       { botId: "bot-1", thinkingLevel: "high" },
+      { context: { spaceId: "space-1" } },
+    );
+    expect(onCompleted).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("applies selected model and effort from the inline picker", async () => {
+    const update = vi.fn(async () => ({}));
+    const onCompleted = vi.fn(async () => undefined);
+    const onClose = vi.fn();
+    const rpc = { bots: { update } } as unknown as Parameters<
+      typeof BulkChangeModelDialog
+    >[0]["rpc"];
+
+    act(() => {
+      root.render(
+        <BulkChangeModelDialog
+          bots={makeBots(2)}
+          rpc={rpc}
+          onClose={onClose}
+          onCompleted={onCompleted}
+        />,
+      );
+    });
+
+    const modelOption = container.querySelector(
+      '[data-testid="bulk-model-option-anthropic::claude-opus-4-5"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      modelOption.click();
+    });
+
+    const lowEffortBtn = container.querySelector(
+      '[data-testid="bulk-effort-option-low"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      lowEffortBtn.click();
+    });
+
+    const applyBtn = container.querySelector(
+      '[data-testid="bulk-change-model-submit"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      applyBtn.click();
+    });
+
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledWith(
+      {
+        botId: "bot-1",
+        modelCredentialId: null,
+        modelProvider: "anthropic",
+        modelId: "claude-opus-4-5",
+        thinkingLevel: "low",
+      },
       { context: { spaceId: "space-1" } },
     );
     expect(onCompleted).toHaveBeenCalledOnce();

@@ -9,9 +9,9 @@ export type MarqueeRect = {
 
 export type BulkBotSelection = {
   selectedIds: ReadonlySet<string>;
-  selectMode: boolean;
+  allSelected: boolean;
   marqueeRect: MarqueeRect | null;
-  toggleSelectMode: () => void;
+  toggleSelectAll: () => void;
   selectAll: () => void;
   clearSelection: () => void;
   /** Returns true when the click was consumed as a selection action (skip opening chat). */
@@ -22,7 +22,7 @@ export type BulkBotSelection = {
   ) => boolean;
   /** Adjusts selection when right-clicking a bot row so unselected rows revert to single-bot menu. */
   handleBotContextMenu: (botId: string) => void;
-  /** Starts a marquee selection drag when appropriate for the target and current mode. */
+  /** Starts a marquee selection drag on empty sidebar space. */
   handleContainerPointerDown: (
     event: React.PointerEvent<HTMLDivElement>,
     container: HTMLDivElement | null,
@@ -39,8 +39,9 @@ function rectsIntersect(
 
 /**
  * Windows Explorer-style multi-bot selection for the sidebar roster:
- * Ctrl/Cmd+click toggles, Shift+click ranges, empty-space drag (or any drag in Select mode)
- * draws a marquee selection box, Ctrl/Cmd+A selects all, and Escape clears.
+ * header "Select all" toggles all bots with zero layout movement, Ctrl/Cmd+click toggles
+ * individual bots, Shift+click ranges, empty-space drag draws a marquee box, Ctrl/Cmd+A
+ * selects all, and Escape clears.
  */
 export function useBulkBotSelection({
   orderedBotIds,
@@ -54,7 +55,6 @@ export function useBulkBotSelection({
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
 }): BulkBotSelection {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [selectMode, setSelectMode] = useState(false);
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
   const anchorIdRef = useRef<string | null>(null);
   const suppressNextClickRef = useRef(false);
@@ -62,8 +62,10 @@ export function useBulkBotSelection({
   selectedIdsRef.current = selectedIds;
   const orderedRef = useRef(orderedBotIds);
   orderedRef.current = orderedBotIds;
-  const selectModeRef = useRef(selectMode);
-  selectModeRef.current = selectMode;
+
+  const allSelected = orderedBotIds.length > 0 && orderedBotIds.every((id) => selectedIds.has(id));
+  const allSelectedRef = useRef(allSelected);
+  allSelectedRef.current = allSelected;
 
   // Prune archived/deleted bots from the selection.
   useEffect(() => {
@@ -81,28 +83,22 @@ export function useBulkBotSelection({
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
-    setSelectMode(false);
     setMarqueeRect(null);
     anchorIdRef.current = null;
   }, []);
 
   const selectAll = useCallback(() => {
-    setSelectMode(true);
     setSelectedIds(new Set(orderedRef.current));
     anchorIdRef.current = orderedRef.current[0] ?? null;
   }, []);
 
-  const toggleSelectMode = useCallback(() => {
-    setSelectMode((current) => {
-      const next = !current;
-      if (!next) {
-        setSelectedIds(new Set());
-        setMarqueeRect(null);
-        anchorIdRef.current = null;
-      }
-      return next;
-    });
-  }, []);
+  const toggleSelectAll = useCallback(() => {
+    if (allSelectedRef.current) {
+      clearSelection();
+      return;
+    }
+    selectAll();
+  }, [clearSelection, selectAll]);
 
   const handleBotClick = useCallback(
     (
@@ -149,7 +145,6 @@ export function useBulkBotSelection({
           const next = new Set(current);
           if (
             next.size === 0 &&
-            !selectModeRef.current &&
             activeBotId &&
             activeBotId !== botId &&
             order.includes(activeBotId)
@@ -164,17 +159,6 @@ export function useBulkBotSelection({
           return next;
         });
         if (nowSelected || !anchorIdRef.current) anchorIdRef.current = botId;
-        return true;
-      }
-
-      if (selectModeRef.current) {
-        setSelectedIds((current) => {
-          const next = new Set(current);
-          if (next.has(botId)) next.delete(botId);
-          else next.add(botId);
-          return next;
-        });
-        anchorIdRef.current = botId;
         return true;
       }
 
@@ -207,19 +191,11 @@ export function useBulkBotSelection({
       if (!active || !container || event.button !== 0) return;
       const target = event.target as HTMLElement | null;
       if (!target) return;
-      // Never hijack clicks inside interactive controls unless Select mode wants marquee on rows.
       if (
-        target.closest("input, textarea, select, [role='menuitem'], [data-slot='popover-content']")
+        target.closest(
+          "input, textarea, select, button, a, [role='menuitem'], [data-slot='popover-content'], [data-roster-bot-id], [data-roster-group-row]",
+        )
       ) {
-        return;
-      }
-      const onBotRow = Boolean(target.closest("[data-roster-bot-id]"));
-      const onGroupRow = Boolean(target.closest("[data-roster-group-row]"));
-      const onButton = Boolean(target.closest("button, a"));
-      if (!selectModeRef.current && (onBotRow || onGroupRow || onButton)) {
-        return;
-      }
-      if (selectModeRef.current && onButton && !onBotRow) {
         return;
       }
 
@@ -292,12 +268,7 @@ export function useBulkBotSelection({
           requestAnimationFrame(() => {
             suppressNextClickRef.current = false;
           });
-        } else if (
-          !additive &&
-          !rangeAdd &&
-          !selectModeRef.current &&
-          selectedIdsRef.current.size > 0
-        ) {
+        } else if (!additive && !rangeAdd && selectedIdsRef.current.size > 0) {
           setSelectedIds(new Set());
         }
       };
@@ -313,7 +284,7 @@ export function useBulkBotSelection({
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (selectedIdsRef.current.size > 0 || selectModeRef.current)) {
+      if (event.key === "Escape" && selectedIdsRef.current.size > 0) {
         event.preventDefault();
         clearSelection();
         return;
@@ -330,7 +301,7 @@ export function useBulkBotSelection({
         const inSidebar =
           (container && target && container.contains(target)) ||
           Boolean(target?.closest("[data-testid='bots-sidebar']"));
-        if (!inSidebar && !selectModeRef.current && selectedIdsRef.current.size === 0) return;
+        if (!inSidebar && selectedIdsRef.current.size === 0) return;
         if (orderedRef.current.length === 0) return;
         event.preventDefault();
         selectAll();
@@ -343,9 +314,9 @@ export function useBulkBotSelection({
   return useMemo(
     () => ({
       selectedIds,
-      selectMode,
+      allSelected,
       marqueeRect,
-      toggleSelectMode,
+      toggleSelectAll,
       selectAll,
       clearSelection,
       handleBotClick,
@@ -355,9 +326,9 @@ export function useBulkBotSelection({
     }),
     [
       selectedIds,
-      selectMode,
+      allSelected,
       marqueeRect,
-      toggleSelectMode,
+      toggleSelectAll,
       selectAll,
       clearSelection,
       handleBotClick,

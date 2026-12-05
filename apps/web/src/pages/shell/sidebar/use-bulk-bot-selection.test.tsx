@@ -100,6 +100,19 @@ describe("useBulkBotSelection", () => {
     expect(consumed).toBe(true);
     expect([...h.get().selectedIds].sort()).toEqual(["b1", "b2", "b3"]);
 
+    // Toggle Select All selects everything at once, and toggling again clears it.
+    act(() => {
+      h.get().toggleSelectAll();
+    });
+    expect(h.get().allSelected).toBe(true);
+    expect([...h.get().selectedIds].sort()).toEqual(["b1", "b2", "b3", "b4"]);
+
+    act(() => {
+      h.get().toggleSelectAll();
+    });
+    expect(h.get().allSelected).toBe(false);
+    expect([...h.get().selectedIds]).toEqual([]);
+
     // Ctrl+A inside the sidebar selects every visible bot.
     const sidebar = container.querySelector('[data-testid="bots-sidebar"]') as HTMLElement;
     act(() => {
@@ -108,13 +121,14 @@ describe("useBulkBotSelection", () => {
       );
     });
     expect([...h.get().selectedIds].sort()).toEqual(["b1", "b2", "b3", "b4"]);
+    expect(h.get().allSelected).toBe(true);
 
-    // Escape clears selection and exits Select mode.
+    // Escape clears selection.
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect([...h.get().selectedIds]).toEqual([]);
-    expect(h.get().selectMode).toBe(false);
+    expect(h.get().allSelected).toBe(false);
   });
 
   it("prunes removed bots and resets selection when right-clicking an unselected bot", () => {

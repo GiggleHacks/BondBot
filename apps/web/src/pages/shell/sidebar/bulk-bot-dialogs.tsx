@@ -1,5 +1,16 @@
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState, newClientId } from "@rakazo/core";
+import type { ChatModelChoice } from "@rakazo/core";
+import {
+  botModelKey,
+  botModelPick,
+  botModelState,
+  collapseOlderModels,
+  groupModelChoices,
+  modelChoiceSearchText,
+  modelMark,
+  newClientId,
+} from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
@@ -10,20 +21,22 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  OptionSelect,
+  ListSearchInput,
   Progress,
   Textarea,
   Toggle,
   toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ModelBrandIcon, modelBrandKey } from "../../../components/ModelBrandIcon";
+import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
+import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
 import { Notice } from "../../../components/Notice";
 import { isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { ChatModelPicker } from "../chat/chat-model-picker";
 import type { BulkBotTarget, BulkFailure } from "./bulk-bot-actions";
 import { BULK_CONFIRM_THRESHOLD, runBulkBots } from "./bulk-bot-actions";
 
@@ -51,6 +64,35 @@ function summarizeBotNames(bots: readonly BulkBotTarget[], limit = 4): string {
   const names = bots.map((bot) => bot.name);
   if (names.length <= limit) return names.join(", ");
   return `${names.slice(0, limit).join(", ")} +${names.length - limit} more`;
+}
+
+function ModelChoiceLogo({
+  choice,
+  className = "size-4",
+}: {
+  choice: ChatModelChoice;
+  className?: string;
+}) {
+  if (modelBrandKey(choice.provider, choice.modelId)) {
+    return (
+      <ModelBrandIcon
+        modelProvider={choice.provider}
+        modelId={choice.modelId}
+        className={className}
+      />
+    );
+  }
+  return (
+    <ModelMarkIcon
+      mark={modelMark(choice)}
+      className={`${className} shrink-0 text-muted-foreground`}
+    />
+  );
+}
+
+function sectionMark(models: readonly ChatModelChoice[]) {
+  const first = models[0] ? modelMark(models[0]) : undefined;
+  return first && models.every((model) => modelMark(model) === first) ? first : undefined;
 }
 
 function BulkFailurePanel({
@@ -112,6 +154,7 @@ export function BulkChangeModelDialog({
   const [mode, setMode] = useState<"model" | "effort">("model");
   const [modelKey, setModelKey] = useState("");
   const [effort, setEffort] = useState<string>("");
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failures, setFailures] = useState<BulkFailure[]>([]);
   const [skippedNote, setSkippedNote] = useState<string | null>(null);
@@ -131,6 +174,14 @@ export function BulkChangeModelDialog({
         modelKey,
       }),
     [credentials, catalog, me, modelKey],
+  );
+
+  const { query, setQuery, showSearch, visible } = useListSearch(modelState.choices, {
+    text: modelChoiceSearchText,
+  });
+  const sections = useMemo(
+    () => collapseOlderModels(groupModelChoices(visible, ""), modelState.shownKey, expanded),
+    [visible, modelState.shownKey, expanded],
   );
 
   const busy = progress !== null;
@@ -218,7 +269,10 @@ export function BulkChangeModelDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="max-w-md" data-testid="bulk-change-model-dialog">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
+        data-testid="bulk-change-model-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{`Change model for ${botLabel(bots.length)}`}</DialogTitle>
           <DialogDescription>{summarizeBotNames(bots)}</DialogDescription>
@@ -258,22 +312,101 @@ export function BulkChangeModelDialog({
 
           {mode === "model" ? (
             <div className="space-y-2">
-              <label
-                htmlFor="bulk-model-picker"
-                className="text-label font-medium text-muted-foreground"
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-label font-medium text-muted-foreground">Model</span>
+                {modelState.selectedName ? (
+                  <span className="truncate text-caption text-foreground">
+                    Selected: <span className="font-medium">{modelState.selectedName}</span>
+                  </span>
+                ) : null}
+              </div>
+              {showSearch ? (
+                <ListSearchInput
+                  query={query}
+                  setQuery={setQuery}
+                  label="Search models"
+                  placeholder="Search models…"
+                />
+              ) : null}
+              <div
+                role="listbox"
+                aria-label="Choose a model"
+                data-testid="bulk-model-list"
+                className="rk-scroll max-h-64 space-y-2 overflow-y-auto rounded-xl border border-border bg-muted/20 p-1.5"
               >
-                Model
-              </label>
-              <ChatModelPicker
-                id="bulk-model-picker"
-                choices={modelState.choices}
-                value={modelState.shownKey}
-                disabled={busy}
-                onChange={(key) => {
-                  setModelKey(modelState.savedModelKey(key));
-                  setEffort("");
-                }}
-              />
+                {sections.length === 0 ? (
+                  <p className="px-3 py-6 text-center text-body-sm text-muted-foreground">
+                    No matching models
+                  </p>
+                ) : (
+                  sections.map((section) => {
+                    const mark = sectionMark(section.data);
+                    return (
+                      <div key={section.key} className="space-y-0.5">
+                        {section.heading ? (
+                          <div className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 text-caption font-medium text-muted-foreground">
+                            {mark ? <ModelMarkIcon mark={mark} className="size-3.5" /> : null}
+                            <span>{section.heading}</span>
+                          </div>
+                        ) : null}
+                        {section.data.map((choice) => {
+                          const isSelected = choice.key === modelState.shownKey;
+                          return (
+                            <button
+                              key={choice.key}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              disabled={busy}
+                              data-testid={`bulk-model-option-${choice.key || "default"}`}
+                              onClick={() => {
+                                setModelKey(modelState.savedModelKey(choice.key));
+                                setEffort("");
+                              }}
+                              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body-sm transition-colors ${
+                                isSelected
+                                  ? "bg-primary/14 font-medium text-foreground ring-1 ring-inset ring-primary/60"
+                                  : "text-foreground hover:bg-accent"
+                              } disabled:opacity-50`}
+                            >
+                              <ModelChoiceLogo choice={choice} className="size-4 shrink-0" />
+                              <span className="min-w-0 flex-1 truncate">
+                                {choice.title ?? choice.label}
+                              </span>
+                              {choice.detail ? (
+                                <span className="shrink-0 text-caption text-muted-foreground">
+                                  {choice.detail}
+                                </span>
+                              ) : null}
+                              {choice.images === false ? (
+                                <span className="shrink-0 text-muted-foreground">
+                                  <TextOnlyMark />
+                                </span>
+                              ) : null}
+                              {isSelected ? (
+                                <Check
+                                  className="size-4 shrink-0 text-primary"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                        {section.collapsed ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setExpanded((prev) => new Set(prev).add(section.key))}
+                            className="w-full rounded-lg px-2.5 py-1.5 text-start text-caption text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          >
+                            Show more
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           ) : (
             <p className="text-body-sm text-muted-foreground">
@@ -282,27 +415,36 @@ export function BulkChangeModelDialog({
           )}
 
           {availableEfforts.length > 0 ? (
-            <div className="flex items-center justify-between gap-3">
-              <label
-                htmlFor="bulk-model-effort"
-                className="text-body-sm font-medium text-foreground"
-              >
-                Effort level
-              </label>
-              <OptionSelect
-                id="bulk-model-effort"
-                className="w-fit max-w-2/3"
-                disabled={busy}
-                value={effort}
-                onValueChange={setEffort}
-                options={[
+            <div className="space-y-2">
+              <span className="text-label font-medium text-muted-foreground">Effort level</span>
+              <div data-testid="bulk-effort-options" className="flex flex-wrap gap-1.5">
+                {[
                   { value: "", label: "Model default" },
                   ...availableEfforts.map((level) => ({
                     value: level,
                     label: thinkingLevelLabel(level),
                   })),
-                ]}
-              />
+                ].map((option) => {
+                  const active = effort === option.value;
+                  return (
+                    <button
+                      key={option.value || "default"}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={busy}
+                      data-testid={`bulk-effort-option-${option.value || "default"}`}
+                      onClick={() => setEffort(option.value)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-caption font-medium transition-colors ${
+                        active
+                          ? "border-primary bg-primary/14 text-foreground"
+                          : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+                      } disabled:opacity-50`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
 
@@ -408,7 +550,10 @@ export function BulkSendPromptDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="max-w-lg" data-testid="bulk-send-prompt-dialog">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+        data-testid="bulk-send-prompt-dialog"
+      >
         <DialogHeader>
           <DialogTitle>
             {confirming
@@ -423,7 +568,7 @@ export function BulkSendPromptDialog({
             <Notice tone="warning">
               {`You are about to send the same prompt to all ${bots.length} selected bots at once.`}
             </Notice>
-            <div className="max-h-36 overflow-y-auto rounded-lg border border-border bg-muted/40 p-3 text-body-sm whitespace-pre-wrap text-foreground">
+            <div className="max-h-60 overflow-y-auto rounded-lg border border-border bg-muted/40 p-3.5 text-body-sm whitespace-pre-wrap text-foreground">
               {trimmed}
             </div>
           </div>
@@ -444,10 +589,11 @@ export function BulkSendPromptDialog({
             ) : null}
             <Textarea
               autoFocus
-              rows={5}
+              rows={10}
               value={text}
               disabled={busy}
               data-testid="bulk-send-prompt-input"
+              className="min-h-[240px] max-h-[50vh] resize-y text-body leading-relaxed"
               placeholder={`Write a prompt to send to all ${bots.length} selected bots…`}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
@@ -457,6 +603,9 @@ export function BulkSendPromptDialog({
                 }
               }}
             />
+            <p className="text-caption text-muted-foreground">
+              Press Ctrl+Enter (Cmd+Enter on Mac) to send.
+            </p>
           </div>
         )}
 
