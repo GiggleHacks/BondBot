@@ -2,7 +2,7 @@
 // switches, then sounds and updates.
 import { namedTheme } from "@rakazo/ui-tokens";
 import { Button, Label, Switch } from "@rakazo/ui-web";
-import { useId, useState } from "react";
+import { useCallback, useId, useState, useSyncExternalStore } from "react";
 import { screenBackdropPreference } from "../../components/screen-backdrop/screen-backdrop-pref";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import {
@@ -20,8 +20,7 @@ import {
   textSizePreference,
   typingEffectPreference,
 } from "../../lib/preferences/chat-style-prefs";
-import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
+import { setUiAppearance, useUiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { reasoningPreference } from "../../lib/reasoning-preference";
 import { AppUpdateSetting } from "./AppUpdateSetting";
 import {
@@ -41,15 +40,18 @@ type FeatureSwitch = {
   hint: string;
   get: () => boolean;
   set: (on: boolean) => void;
+  subscribe: (listener: () => void) => () => void;
   use: () => boolean;
   hideInAndroidApp?: boolean;
+  /** Opt-in switches stay excluded from the "Turn all on / off" toggle for default features. */
+  optIn?: boolean;
 };
 
 function flagSwitch(
   key: BondBotFeatureKey,
   label: string,
   hint: string,
-  extra?: Pick<FeatureSwitch, "hideInAndroidApp">,
+  extra?: Pick<FeatureSwitch, "hideInAndroidApp" | "optIn">,
 ): FeatureSwitch {
   const flag = bondbotFeatures[key];
   return {
@@ -58,6 +60,7 @@ function flagSwitch(
     hint,
     get: () => flag.get(),
     set: (on) => flag.set(on),
+    subscribe: (listener) => flag.subscribe(listener),
     use: () => flag.use(),
     ...extra,
   };
@@ -69,6 +72,7 @@ const themeMotionSwitch: FeatureSwitch = {
   hint: "Animated pixel backdrop for Corrupted, Void and Abyss.",
   get: () => themeMotionMoves(themeMotionPreference.get(), systemReducesMotion()),
   set: (on) => themeMotionPreference.set(on ? "on" : "off"),
+  subscribe: (listener) => themeMotionPreference.subscribe(listener),
   use: () => themeMotionMoves(themeMotionPreference.use(), systemReducesMotion()),
 };
 
@@ -88,9 +92,10 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         "connectAppsButton",
         "Connect apps button",
         "A shortcut to your apps at the bottom of the sidebar.",
+        { optIn: true },
       ),
       flagSwitch("stopAllButton", "Stop all", "One button to stop every working bot."),
-      flagSwitch("voiceNotes", "Voice notes", "Hold to talk in the message box."),
+      flagSwitch("voiceNotes", "Voice notes", "Tap to record voice notes in the message box."),
       flagSwitch("largeUploads", "Large uploads", "Send files up to 10 GiB in resumable pieces.", {
         hideInAndroidApp: true,
       }),
@@ -98,6 +103,7 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         "timezonePrompt",
         "Timezone prompt",
         "Ask to switch when your device is in another timezone.",
+        { optIn: true },
       ),
     ],
   },
@@ -110,6 +116,7 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         hint: "A foldable thinking block above replies.",
         get: () => reasoningPreference.get(),
         set: (on) => reasoningPreference.set(on),
+        subscribe: (listener) => reasoningPreference.subscribe(listener),
         use: () => reasoningPreference.use(),
       },
       {
@@ -118,6 +125,7 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         hint: "Replies arrive in a fast typewriter burst.",
         get: () => typingEffectPreference.get(),
         set: (on) => typingEffectPreference.set(on),
+        subscribe: (listener) => typingEffectPreference.subscribe(listener),
         use: () => typingEffectPreference.use(),
       },
       flagSwitch("foldLongMessages", "Fold long messages", "Messages you send over 8 lines fold."),
@@ -125,6 +133,7 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         "botTintedBubbles",
         "Bot-coloured bubbles",
         "Your messages take a dark tint of the bot's colour.",
+        { optIn: true },
       ),
       flagSwitch("modelSwitchFx", "Model switch wave", "A wave of pixels when you change model."),
       {
@@ -133,6 +142,7 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         hint: "Animated dots around scaled computer screens.",
         get: () => screenBackdropPreference.get(),
         set: (on) => screenBackdropPreference.set(on),
+        subscribe: (listener) => screenBackdropPreference.subscribe(listener),
         use: () => screenBackdropPreference.use(),
       },
       themeMotionSwitch,
@@ -164,9 +174,17 @@ function FeatureSwitchRow({ feature }: { feature: FeatureSwitch }) {
 }
 
 function AllFeaturesButton({ switches }: { switches: readonly FeatureSwitch[] }) {
-  // Re-render when any switch moves, so the button names what a click would do.
-  const states = switches.map((feature) => feature.use());
-  const allOn = states.every(Boolean);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const unsubscribers = switches.map((feature) => feature.subscribe(listener));
+      return () => {
+        for (const unsubscribe of unsubscribers) unsubscribe();
+      };
+    },
+    [switches],
+  );
+  const getAllOn = useCallback(() => switches.every((feature) => feature.get()), [switches]);
+  const allOn = useSyncExternalStore(subscribe, getAllOn, getAllOn);
   return (
     <Button
       type="button"
@@ -184,9 +202,7 @@ function AllFeaturesButton({ switches }: { switches: readonly FeatureSwitch[] })
 
 export function BondBotSettingsPanel() {
   const inAndroidApp = typeof window !== "undefined" && "BondBotNative" in window;
-  const [appearance, setAppearance] = useState<AppearancePreference>(() =>
-    getUiAppearancePreference(),
-  );
+  const appearance = useUiAppearancePreference();
   const chatPalette = chatPalettePreference.use();
   const [previewPalette, setPreviewPalette] = useState<ChatPalette | null>(null);
   const appFont = appFontPreference.use();
@@ -195,7 +211,9 @@ export function BondBotSettingsPanel() {
     ...group,
     switches: group.switches.filter((feature) => !(feature.hideInAndroidApp && inAndroidApp)),
   }));
-  const everySwitch = groups.flatMap((group) => group.switches);
+  const defaultSwitches = groups.flatMap((group) =>
+    group.switches.filter((feature) => !feature.optIn),
+  );
 
   return (
     <div className="space-y-8" data-testid="bondbot-settings-panel">
@@ -208,13 +226,7 @@ export function BondBotSettingsPanel() {
               : "Dark, Neon, Proton Mail or animated."
           }
           control={
-            <AppearancePicker
-              value={appearance}
-              onChange={(next) => {
-                setAppearance(next);
-                setUiAppearance(next);
-              }}
-            />
+            <AppearancePicker value={appearance} onChange={(next) => setUiAppearance(next)} />
           }
         />
         <SettingsRow
@@ -246,7 +258,7 @@ export function BondBotSettingsPanel() {
         <SettingsGroup
           key={group.title}
           title={group.title}
-          action={index === 0 ? <AllFeaturesButton switches={everySwitch} /> : undefined}
+          action={index === 0 ? <AllFeaturesButton switches={defaultSwitches} /> : undefined}
           data-testid={`bondbot-features-${index}`}
         >
           {group.switches.map((feature) => (

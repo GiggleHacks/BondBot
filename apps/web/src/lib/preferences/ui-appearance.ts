@@ -6,10 +6,31 @@ import {
   resolveAppearancePreference,
   webTokensForAppearance,
 } from "@rakazo/ui-tokens";
+import { useSyncExternalStore } from "react";
 
 export type { AppearancePreference, ResolvedAppearance };
 
 const THEME_COLOR_META = 'meta[name="theme-color"]';
+const appearanceListeners = new Set<() => void>();
+
+function notifyAppearanceListeners() {
+  for (const listener of appearanceListeners) listener();
+}
+
+export function subscribeUiAppearance(listener: () => void): () => void {
+  appearanceListeners.add(listener);
+  return () => {
+    appearanceListeners.delete(listener);
+  };
+}
+
+export function useUiAppearancePreference(): AppearancePreference {
+  return useSyncExternalStore(
+    subscribeUiAppearance,
+    getUiAppearancePreference,
+    getUiAppearancePreference,
+  );
+}
 
 export function readSystemAppearance(
   media: Pick<MediaQueryList, "matches"> | null = typeof window !== "undefined"
@@ -49,7 +70,9 @@ export function applyUiAppearance(
 
 export function setUiAppearance(preference: AppearancePreference): ResolvedAppearance {
   persistAppearancePreference(preference);
-  return applyUiAppearance(preference);
+  const resolved = applyUiAppearance(preference);
+  notifyAppearanceListeners();
+  return resolved;
 }
 
 export function getUiAppearancePreference(): AppearancePreference {

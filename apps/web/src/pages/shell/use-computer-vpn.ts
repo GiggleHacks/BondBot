@@ -80,7 +80,8 @@ export function vpnOutageLabel(status: BotVpnStatus, overview: ComputerVpnOvervi
 
 export function isBotVpnBroken(status: BotVpnStatus | undefined): boolean {
   return (
-    Boolean(status?.vpnProfile) && (status?.state === "blocked" || status?.state === "fallback")
+    Boolean(status?.vpnProfile || status?.vpnLocked) &&
+    (status?.state === "blocked" || status?.state === "fallback")
   );
 }
 

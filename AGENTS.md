@@ -52,4 +52,4 @@ These rules are for BondBot, this fork of Rakazo. Where they differ from the rul
 - Never hardcode a hostname, IP address or private network name in tracked files, docs and examples included. Read it from an env var set in an untracked `.env` file (or a CI variable), and commit only a `.env.example` with the value left empty.
 - One PR may batch up to 5 or 6 small features. A large feature gets a PR of its own.
 - Request a Copilot review on every PR (`gh pr edit <number> --add-reviewer @copilot`). The repository does not request one by itself.
-- A release bumps the BondBot version in `apps/web/src/lib/bondbot-version.ts` and `apps/desktop/package.json`, bumps the API version in `packages/contracts/src/bondbot-version.ts`, and adds an entry to `docs/bondbot/CHANGELOG-BONDBOT.md`. A version bump that lands on `main` builds the Windows release.
+- A release bumps the BondBot version in `apps/web/src/lib/bondbot-version.ts` and `apps/desktop/package.json`, bumps the API version in `packages/contracts/src/bondbot-version.ts`, and adds an entry to `docs/bondbot/CHANGELOG-BONDBOT.md`. A version bump that lands on `main` builds the Windows and Linux desktop releases.

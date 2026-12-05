@@ -232,10 +232,24 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     [sidebar.sidebarGroups],
   );
   const allBotIds = useMemo(() => new Set(allSidebarBots.map((bot) => bot.id)), [allSidebarBots]);
+  const sidebarScrollElRef = useRef<HTMLDivElement | null>(null);
+  const attachSidebarScrollRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      sidebarScrollElRef.current = node;
+      if (typeof sidebarScrollRef === "function") sidebarScrollRef(node);
+      else if (sidebarScrollRef) sidebarScrollRef.current = node;
+    },
+    [sidebarScrollRef],
+  );
   const bulk = useBulkBotSelection({
     orderedBotIds: orderedVisibleBotIds,
     allBotIds,
-    active: !sidebar.mini,
+    active:
+      !sidebar.mini &&
+      !sidebar.hidden &&
+      (!isMobileSidebar || mobileSidebarOpen) &&
+      !search.showSpaceSearch,
+    scrollContainerRef: sidebarScrollElRef,
   });
   const [bulkDialog, setBulkDialog] = useState<BulkDialogState>(null);
   const bulkSelectedBots = useMemo(
@@ -720,7 +734,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         />
       ) : null}
       <ShellSidebar
-        scrollRef={sidebarScrollRef}
+        scrollRef={attachSidebarScrollRef}
         isMobile={isMobileSidebar}
         mobileOpen={mobileSidebarOpen}
         setMobileOpen={setMobileSidebarOpen}
@@ -803,6 +817,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         multiviewOpen={multiviewOpen}
         onToggleMultiview={toggleMultiview}
         bulk={bulk}
+        hasSelectableBots={orderedVisibleBotIds.length > 0}
       />
 
       <ShellChatArea
@@ -994,11 +1009,13 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
 
       <BulkDialogsHost
         dialog={bulkDialog}
+        activeSpaceId={bootstrapMe?.spaceId}
+        voiceTranscribe={Boolean(voiceStatus?.transcribe)}
         rpc={rpc}
         onClose={() => setBulkDialog(null)}
-        onCompleted={async (includeArchived) => {
-          await refreshBots(includeArchived);
-          bulk.clearSelection();
+        onCompleted={async (options) => {
+          await refreshBots(options?.includeArchived);
+          if (options?.clearSelection !== false) bulk.clearSelection();
         }}
       />
 

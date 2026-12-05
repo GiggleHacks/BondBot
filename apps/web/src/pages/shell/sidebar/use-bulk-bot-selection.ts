@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEventListener } from "../../../lib/use-event-listener";
 
 export type MarqueeRect = {
   left: number;
@@ -30,11 +31,52 @@ export type BulkBotSelection = {
   consumeSuppressedClick: () => boolean;
 };
 
-function rectsIntersect(
-  a: { left: number; top: number; right: number; bottom: number },
-  b: { left: number; top: number; right: number; bottom: number },
-): boolean {
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+type CachedRowRect = { id: string; rect: Rect };
+
+type MarqueeSession = {
+  container: HTMLDivElement;
+  startX: number;
+  startY: number;
+  additive: boolean;
+  rangeAdd: boolean;
+  baseline: Set<string>;
+  dragging: boolean;
+  scrollLeft: number;
+  scrollTop: number;
+  rows: CachedRowRect[];
+};
+
+function rectsIntersect(a: Rect, b: Rect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function sameIdSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) {
+    if (!b.has(id)) return false;
+  }
+  return true;
+}
+
+function measureRosterRows(container: HTMLDivElement, containerRect: DOMRect): CachedRowRect[] {
+  const rows: CachedRowRect[] = [];
+  for (const el of container.querySelectorAll<HTMLElement>("[data-roster-bot-id]")) {
+    const id = el.dataset.rosterBotId;
+    if (!id) continue;
+    const r = el.getBoundingClientRect();
+    rows.push({
+      id,
+      rect: {
+        left: r.left - containerRect.left + container.scrollLeft,
+        top: r.top - containerRect.top + container.scrollTop,
+        right: r.right - containerRect.left + container.scrollLeft,
+        bottom: r.bottom - containerRect.top + container.scrollTop,
+      },
+    });
+  }
+  return rows;
 }
 
 /**
@@ -56,8 +98,10 @@ export function useBulkBotSelection({
 }): BulkBotSelection {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+  const [marqueeActive, setMarqueeActive] = useState(false);
   const anchorIdRef = useRef<string | null>(null);
   const suppressNextClickRef = useRef(false);
+  const marqueeSessionRef = useRef<MarqueeSession | null>(null);
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
   const orderedRef = useRef(orderedBotIds);
@@ -66,6 +110,23 @@ export function useBulkBotSelection({
   const allSelected = orderedBotIds.length > 0 && orderedBotIds.every((id) => selectedIds.has(id));
   const allSelectedRef = useRef(allSelected);
   allSelectedRef.current = allSelected;
+
+  const clearSelection = useCallback(() => {
+    marqueeSessionRef.current = null;
+    setMarqueeActive(false);
+    setMarqueeRect(null);
+    if (selectedIdsRef.current.size > 0) {
+      const empty = new Set<string>();
+      selectedIdsRef.current = empty;
+      setSelectedIds(empty);
+    }
+    anchorIdRef.current = null;
+  }, []);
+
+  // Clear selection whenever the sidebar leaves bulk-selectable state (mini, hidden, search).
+  useEffect(() => {
+    if (!active) clearSelection();
+  }, [active, clearSelection]);
 
   // Prune archived/deleted bots from the selection.
   useEffect(() => {
@@ -77,18 +138,15 @@ export function useBulkBotSelection({
         if (allBotIds.has(id)) next.add(id);
         else changed = true;
       }
+      if (changed) selectedIdsRef.current = next;
       return changed ? next : current;
     });
   }, [allBotIds]);
 
-  const clearSelection = useCallback(() => {
-    setSelectedIds(new Set());
-    setMarqueeRect(null);
-    anchorIdRef.current = null;
-  }, []);
-
   const selectAll = useCallback(() => {
-    setSelectedIds(new Set(orderedRef.current));
+    const next = new Set(orderedRef.current);
+    selectedIdsRef.current = next;
+    setSelectedIds(next);
     anchorIdRef.current = orderedRef.current[0] ?? null;
   }, []);
 
@@ -123,47 +181,45 @@ export function useBulkBotSelection({
               : botId;
         const start = order.indexOf(anchor);
         const end = order.indexOf(botId);
+        let next: Set<string>;
         if (start !== -1 && end !== -1) {
           const lo = Math.min(start, end);
           const hi = Math.max(start, end);
           const range = order.slice(lo, hi + 1);
-          setSelectedIds((current) => {
-            const next = ctrl ? new Set(current) : new Set<string>();
-            for (const id of range) next.add(id);
-            return next;
-          });
+          next = ctrl ? new Set(selectedIdsRef.current) : new Set<string>();
+          for (const id of range) next.add(id);
         } else {
-          setSelectedIds(new Set([botId]));
+          next = new Set([botId]);
         }
+        selectedIdsRef.current = next;
+        setSelectedIds(next);
         anchorIdRef.current = anchor;
         return true;
       }
 
       if (ctrl) {
-        let nowSelected = false;
-        setSelectedIds((current) => {
-          const next = new Set(current);
-          if (
-            next.size === 0 &&
-            activeBotId &&
-            activeBotId !== botId &&
-            order.includes(activeBotId)
-          ) {
-            next.add(activeBotId);
-          }
-          if (next.has(botId)) next.delete(botId);
-          else {
-            next.add(botId);
-            nowSelected = true;
-          }
-          return next;
-        });
+        const next = new Set(selectedIdsRef.current);
+        if (
+          next.size === 0 &&
+          activeBotId &&
+          activeBotId !== botId &&
+          order.includes(activeBotId)
+        ) {
+          next.add(activeBotId);
+        }
+        const nowSelected = !next.has(botId);
+        if (nowSelected) next.add(botId);
+        else next.delete(botId);
+        selectedIdsRef.current = next;
+        setSelectedIds(next);
         if (nowSelected || !anchorIdRef.current) anchorIdRef.current = botId;
         return true;
       }
 
       if (selectedIdsRef.current.size > 0) {
-        setSelectedIds(new Set());
+        const empty = new Set<string>();
+        selectedIdsRef.current = empty;
+        setSelectedIds(empty);
       }
       anchorIdRef.current = botId;
       return false;
@@ -174,7 +230,9 @@ export function useBulkBotSelection({
   const handleBotContextMenu = useCallback((botId: string) => {
     if (!selectedIdsRef.current.has(botId)) {
       if (selectedIdsRef.current.size > 0) {
-        setSelectedIds(new Set());
+        const empty = new Set<string>();
+        selectedIdsRef.current = empty;
+        setSelectedIds(empty);
       }
       anchorIdRef.current = botId;
     }
@@ -200,91 +258,113 @@ export function useBulkBotSelection({
       }
 
       const startRect = container.getBoundingClientRect();
-      const startX = event.clientX - startRect.left + container.scrollLeft;
-      const startY = event.clientY - startRect.top + container.scrollTop;
-      const additive = event.ctrlKey || event.metaKey;
-      const rangeAdd = event.shiftKey;
-      const baseline = new Set(selectedIdsRef.current);
-      let dragging = false;
-
-      const updateMarquee = (clientX: number, clientY: number) => {
-        const rect = container.getBoundingClientRect();
-        const curX = Math.max(
-          0,
-          Math.min(container.scrollWidth, clientX - rect.left + container.scrollLeft),
-        );
-        const curY = Math.max(
-          0,
-          Math.min(container.scrollHeight, clientY - rect.top + container.scrollTop),
-        );
-        const dx = curX - startX;
-        const dy = curY - startY;
-        if (!dragging && Math.hypot(dx, dy) < 5) return;
-        if (!dragging) {
-          dragging = true;
-          suppressNextClickRef.current = true;
-        }
-        const box: MarqueeRect = {
-          left: Math.min(startX, curX),
-          top: Math.min(startY, curY),
-          width: Math.abs(dx),
-          height: Math.abs(dy),
-        };
-        setMarqueeRect(box);
-
-        const vpBox = {
-          left: rect.left - container.scrollLeft + box.left,
-          top: rect.top - container.scrollTop + box.top,
-          right: rect.left - container.scrollLeft + box.left + box.width,
-          bottom: rect.top - container.scrollTop + box.top + box.height,
-        };
-        const hitIds: string[] = [];
-        for (const el of container.querySelectorAll<HTMLElement>("[data-roster-bot-id]")) {
-          const id = el.dataset.rosterBotId;
-          if (!id) continue;
-          if (rectsIntersect(vpBox, el.getBoundingClientRect())) {
-            hitIds.push(id);
-          }
-        }
-        const next = additive || rangeAdd ? new Set(baseline) : new Set<string>();
-        for (const id of hitIds) {
-          if (additive && baseline.has(id)) next.delete(id);
-          else next.add(id);
-        }
-        setSelectedIds(next);
-        if (hitIds.length > 0) anchorIdRef.current = hitIds[hitIds.length - 1] ?? null;
+      marqueeSessionRef.current = {
+        container,
+        startX: event.clientX - startRect.left + container.scrollLeft,
+        startY: event.clientY - startRect.top + container.scrollTop,
+        additive: event.ctrlKey || event.metaKey,
+        rangeAdd: event.shiftKey,
+        baseline: new Set(selectedIdsRef.current),
+        dragging: false,
+        scrollLeft: container.scrollLeft,
+        scrollTop: container.scrollTop,
+        rows: measureRosterRows(container, startRect),
       };
-
-      const onPointerMove = (moveEvent: PointerEvent) => {
-        updateMarquee(moveEvent.clientX, moveEvent.clientY);
-      };
-
-      const finish = () => {
-        window.removeEventListener("pointermove", onPointerMove);
-        window.removeEventListener("pointerup", finish);
-        window.removeEventListener("pointercancel", finish);
-        setMarqueeRect(null);
-        if (dragging) {
-          requestAnimationFrame(() => {
-            suppressNextClickRef.current = false;
-          });
-        } else if (!additive && !rangeAdd && selectedIdsRef.current.size > 0) {
-          setSelectedIds(new Set());
-        }
-      };
-
-      window.addEventListener("pointermove", onPointerMove);
-      window.addEventListener("pointerup", finish);
-      window.addEventListener("pointercancel", finish);
+      setMarqueeActive(true);
     },
     [active],
   );
 
-  // Keyboard shortcuts: Escape clears selection, Ctrl/Cmd+A inside the sidebar selects all bots.
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (event: KeyboardEvent) => {
+  const onMarqueePointerMove = useCallback((moveEvent: PointerEvent) => {
+    const session = marqueeSessionRef.current;
+    if (!session) return;
+    const { container, startX, startY, additive, rangeAdd, baseline } = session;
+    const rect = container.getBoundingClientRect();
+    if (session.scrollLeft !== container.scrollLeft || session.scrollTop !== container.scrollTop) {
+      session.scrollLeft = container.scrollLeft;
+      session.scrollTop = container.scrollTop;
+      session.rows = measureRosterRows(container, rect);
+    }
+    const curX = Math.max(
+      0,
+      Math.min(container.scrollWidth, moveEvent.clientX - rect.left + container.scrollLeft),
+    );
+    const curY = Math.max(
+      0,
+      Math.min(container.scrollHeight, moveEvent.clientY - rect.top + container.scrollTop),
+    );
+    const dx = curX - startX;
+    const dy = curY - startY;
+    if (!session.dragging && Math.hypot(dx, dy) < 5) return;
+    if (!session.dragging) {
+      session.dragging = true;
+      suppressNextClickRef.current = true;
+    }
+    const box: MarqueeRect = {
+      left: Math.min(startX, curX),
+      top: Math.min(startY, curY),
+      width: Math.abs(dx),
+      height: Math.abs(dy),
+    };
+    setMarqueeRect(box);
+
+    const scrollBox: Rect = {
+      left: box.left,
+      top: box.top,
+      right: box.left + box.width,
+      bottom: box.top + box.height,
+    };
+    const hitIds: string[] = [];
+    for (const row of session.rows) {
+      if (rectsIntersect(scrollBox, row.rect)) {
+        hitIds.push(row.id);
+      }
+    }
+    const next = additive || rangeAdd ? new Set(baseline) : new Set<string>();
+    for (const id of hitIds) {
+      if (additive && baseline.has(id)) next.delete(id);
+      else next.add(id);
+    }
+    if (!sameIdSet(selectedIdsRef.current, next)) {
+      selectedIdsRef.current = next;
+      setSelectedIds(next);
+    }
+    if (hitIds.length > 0) anchorIdRef.current = hitIds[hitIds.length - 1] ?? null;
+  }, []);
+
+  const finishMarquee = useCallback(() => {
+    const session = marqueeSessionRef.current;
+    marqueeSessionRef.current = null;
+    setMarqueeActive(false);
+    setMarqueeRect(null);
+    if (!session) return;
+    if (session.dragging) {
+      requestAnimationFrame(() => {
+        suppressNextClickRef.current = false;
+      });
+    } else if (!session.additive && !session.rangeAdd && selectedIdsRef.current.size > 0) {
+      const empty = new Set<string>();
+      selectedIdsRef.current = empty;
+      setSelectedIds(empty);
+    }
+  }, []);
+
+  const win = typeof window !== "undefined" ? window : null;
+  useEventListener(marqueeActive ? win : null, "pointermove", onMarqueePointerMove);
+  useEventListener(marqueeActive ? win : null, "pointerup", finishMarquee);
+  useEventListener(marqueeActive ? win : null, "pointercancel", finishMarquee);
+
+  // Keyboard shortcuts: Escape clears selection (unless a dialog/menu is open), Ctrl/Cmd+A inside
+  // the sidebar selects all visible bots.
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent) => {
       if (event.key === "Escape" && selectedIdsRef.current.size > 0) {
+        if (
+          event.defaultPrevented ||
+          document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
+        ) {
+          return;
+        }
         event.preventDefault();
         clearSelection();
         return;
@@ -301,15 +381,15 @@ export function useBulkBotSelection({
         const inSidebar =
           (container && target && container.contains(target)) ||
           Boolean(target?.closest("[data-testid='bots-sidebar']"));
-        if (!inSidebar && selectedIdsRef.current.size === 0) return;
+        if (!inSidebar) return;
         if (orderedRef.current.length === 0) return;
         event.preventDefault();
         selectAll();
       }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, clearSelection, selectAll, scrollContainerRef]);
+    },
+    [clearSelection, selectAll, scrollContainerRef],
+  );
+  useEventListener(active ? win : null, "keydown", onKeyDown);
 
   return useMemo(
     () => ({

@@ -73,4 +73,12 @@ jobs:
             gh release create "$tag" --repo "$REPO" --target "$SHA" --title "BondBot $tag" \
               --notes "Automated BondBot desktop build for $tag." || true
           fi
-          gh release upload "$tag" "$image" "$meta" --clobber --repo "$REPO"
+          for attempt in 1 2 3; do
+            if gh release upload "$tag" "$image" "$meta" --clobber --repo "$REPO"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 3
+          done

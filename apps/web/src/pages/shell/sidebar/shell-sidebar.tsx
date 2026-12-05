@@ -86,6 +86,7 @@ export function ShellSidebar({
   multiviewOpen = false,
   onToggleMultiview,
   bulk,
+  hasSelectableBots,
 }: {
   scrollRef: Ref<HTMLDivElement>;
   isMobile: boolean;
@@ -116,6 +117,7 @@ export function ShellSidebar({
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
   bulk?: BulkBotSelection;
+  hasSelectableBots?: boolean;
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -180,6 +182,7 @@ export function ShellSidebar({
           onSearch={toggleSearch}
           allSelected={bulk?.allSelected}
           hasSelection={Boolean(bulk && bulk.selectedIds.size > 0)}
+          hasSelectableBots={hasSelectableBots}
           onToggleSelectAll={bulk?.toggleSelectAll}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}

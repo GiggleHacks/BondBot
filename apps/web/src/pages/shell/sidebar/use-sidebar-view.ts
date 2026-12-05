@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useDesktopBadge } from "../../../lib/platform/use-desktop-badge";
 import {
   readBotsSidebarCollapsed,
@@ -47,14 +47,20 @@ export function useSidebarView({
     setCollapsed(readBotsSidebarCollapsed(userId));
     setHidden(readBotsSidebarHidden(userId));
   }
-  function setCollapsedPref(next: boolean) {
-    setCollapsed(next);
-    writeBotsSidebarCollapsed(userId, next);
-  }
-  function setHiddenPref(next: boolean) {
-    setHidden(next);
-    writeBotsSidebarHidden(userId, next);
-  }
+  const setCollapsedPref = useCallback(
+    (next: boolean) => {
+      setCollapsed(next);
+      writeBotsSidebarCollapsed(userId, next);
+    },
+    [userId],
+  );
+  const setHiddenPref = useCallback(
+    (next: boolean) => {
+      setHidden(next);
+      writeBotsSidebarHidden(userId, next);
+    },
+    [userId],
+  );
   const mini = collapsed && !isMobile;
 
   const sidebarSpaces = useMemo(

@@ -471,9 +471,7 @@ export function SettingsOverlay({
                       onOpenBot={onOpenBot}
                     />
                   ) : null}
-                  {section === "bondbot" ? (
-                    <BondBotSettingsPanel />
-                  ) : null}
+                  {section === "bondbot" ? <BondBotSettingsPanel /> : null}
                   {section === "spaces" ? (
                     <SpacesSettingsPanel
                       spaces={spaces}

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+import socketserver
 from http.server import BaseHTTPRequestHandler
-from socketserver import ThreadingMixIn, UnixStreamServer
+from socketserver import ThreadingMixIn
 from urllib.parse import unquote
+
+_UnixStreamServer = getattr(socketserver, "UnixStreamServer", object)
 
 # The running manager, set by rakazo-vpn-manager.py before it serves anything.
 manager = None
@@ -183,7 +186,7 @@ class TcpApiHandler(ApiHandler):
     do_PUT = do_POST = do_DELETE = do_PATCH = deny_write
 
 
-class ThreadingUnixStreamServer(ThreadingMixIn, UnixStreamServer):
+class ThreadingUnixStreamServer(ThreadingMixIn, _UnixStreamServer):
     daemon_threads = True
 
 
