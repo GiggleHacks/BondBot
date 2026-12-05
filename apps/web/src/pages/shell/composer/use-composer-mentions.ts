@@ -17,7 +17,10 @@ function routineListData(results: Array<{ data?: Routine[] }>) {
   return results.map((result) => result.data);
 }
 
-/** What the composer can @mention, and the connected apps the sidebar footer shows. */
+/**
+ * What the composer can @mention, and the app logos on the sidebar's Connect apps button:
+ * connected apps, or familiar suggestions while none are, which the button's label invites.
+ */
 export function useComposerMentions({
   rpc,
   queries,

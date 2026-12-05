@@ -66,7 +66,7 @@ function AppMarkTile({
           onError={() => setFailedLogo(mark.logo ?? null)}
         />
       ) : (
-        (mark.name.trim()[0] || "?").toUpperCase()
+        ([...mark.name.trim()][0] ?? "?").toUpperCase()
       )}
     </span>
   );

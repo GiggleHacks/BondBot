@@ -71,3 +71,10 @@ it("scales its geometry and retries replacement artwork", async () => {
   await render("https://example.test/new.svg");
   expect(tile.querySelector("img")?.src).toBe("https://example.test/new.svg");
 });
+
+it("uses a whole character as the fallback initial", async () => {
+  await act(async () =>
+    root.render(<AppMarkStack ringClassName="ring-card" marks={[{ name: "𠮷野" }]} />),
+  );
+  expect(host.textContent).toBe("𠮷");
+});
