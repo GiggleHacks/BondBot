@@ -109,6 +109,7 @@ test("model settings cleanup frames", { tag: "@nightly" }, async ({ page }, test
     .locator("span")
     .first()
     .textContent();
+  if (!firstModel?.trim()) throw new Error("First model option has no label");
   await search.press("Home");
   await search.press("Enter");
   await expect(popup).toBeHidden();
@@ -127,7 +128,8 @@ test("model settings cleanup frames", { tag: "@nightly" }, async ({ page }, test
   await expect(options).toBeVisible();
   await captureScreenshot(page, testInfo, "model-settings-cleanup-4-backup-menu-open");
   const backupItem = options.getByRole("option").first();
-  const backupLabel = (await backupItem.textContent()).trim();
+  const backupLabel = (await backupItem.textContent())?.trim();
+  if (!backupLabel) throw new Error("First fallback option has no label");
   await backupItem.click();
   await expect(options).toBeHidden();
   await expect(mainList.getByTestId("model-role-row-2")).toContainText(backupLabel);
