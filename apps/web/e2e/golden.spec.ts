@@ -471,9 +471,15 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await expect(recordNote).toBeVisible();
   // Stop can arrive over the live stream before the first send returns; Send stays disabled
   // until then, and Tab would skip it.
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeEnabled();
+  // The model picker and the mic sit between the draft and Send, so Tab may take a few presses.
   await composer.press("Tab");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
+  for (let presses = 1; presses < 5; presses++) {
+    if (await send.evaluate((button) => button === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(send).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
     page.getByTestId("transcript").getByText("Use the newer report and keep the answer short."),
