@@ -1041,6 +1041,7 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-${RAKAZO_PUBLIC_URL:-http://127.0.0.1:5173}}
       GRAPHILE_WORKER_CONCURRENCY:
       RUN_DRAIN_ENABLED:
+      VOICE_NOTES_STT_URL: ${VOICE_NOTES_STT_URL:-http://stt:8000/v1}
     volumes:
       - appdata:/data
       - secrets-worker:/run/rakazo-secrets:ro
