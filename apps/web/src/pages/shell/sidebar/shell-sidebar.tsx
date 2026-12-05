@@ -23,6 +23,9 @@ import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
+
+type AppMarks = Array<{ name: string; logo?: string | null }>;
+
 import { SidebarHeader } from "./sidebar-header";
 import type { SidebarSearch } from "./use-sidebar-search";
 
@@ -76,6 +79,7 @@ export function ShellSidebar({
   navLinks,
   openSettings,
   openSkills,
+  footerLogos,
   openSpaceChat,
   multiviewOpen = false,
   onToggleMultiview,
@@ -104,6 +108,7 @@ export function ShellSidebar({
   navLinks: NavLink[];
   openSettings: (section: SettingsSection) => void;
   openSkills: () => void;
+  footerLogos: AppMarks;
   openSpaceChat: (spaceId: string, path: string) => void;
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
@@ -297,6 +302,7 @@ export function ShellSidebar({
           navigate={navigate}
           openSettings={openSettings}
           openSkills={openSkills}
+          footerLogos={footerLogos}
           openSpaceChat={openSpaceChat}
         />
       </Sidebar>
@@ -313,6 +319,7 @@ function ShellSidebarFooter({
   navigate,
   openSettings,
   openSkills,
+  footerLogos,
   openSpaceChat,
 }: {
   mini: boolean;
@@ -323,6 +330,7 @@ function ShellSidebarFooter({
   navigate: (path: string) => void;
   openSettings: (section: SettingsSection) => void;
   openSkills: () => void;
+  footerLogos: AppMarks;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
   const { t, i18n } = useLingui();
@@ -374,6 +382,7 @@ function ShellSidebarFooter({
           setMenuOpen(open);
           if (!open) setLogOutError(null);
         }}
+        logos={footerLogos}
         onIntegrations={
           connectApps
             ? () => {

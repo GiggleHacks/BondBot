@@ -439,7 +439,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     meId: userId,
   });
   const { activeSnapshot, transcript, composerRunning } = view;
-  const { composerMentionTargets } = useComposerMentions({
+  const { composerMentionTargets, footerLogos } = useComposerMentions({
     rpc,
     queries,
     bots,
@@ -757,6 +757,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         openSettings={openSettings}
         openSkills={() => setOverlay({ kind: "skills" })}
         openAgentImport={() => setOverlay({ kind: "import" })}
+        footerLogos={footerLogos}
         openSpaceChat={(targetSpaceId, path) => {
           multiviewOpenPreference.set(false);
           openSpaceChat(targetSpaceId, path);

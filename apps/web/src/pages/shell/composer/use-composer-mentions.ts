@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, Routine } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
+  connectedAppMarks,
   createRoutineMentionBatcher,
   mentionConnectorsFrom,
 } from "@rakazo/core";
@@ -16,7 +17,7 @@ function routineListData(results: Array<{ data?: Routine[] }>) {
   return results.map((result) => result.data);
 }
 
-/** What the composer can @mention. */
+/** What the composer can @mention, and the connected apps the sidebar footer shows. */
 export function useComposerMentions({
   rpc,
   queries,
@@ -121,5 +122,9 @@ export function useComposerMentions({
       }),
     [bots, groupId, groupMembers, groups, i18n.locale, inGroup, mentionConnectors, mentionRoutines],
   );
-  return { composerMentionTargets };
+  const footerLogos = useMemo(() => {
+    const { catalog, connections } = composerConnections.data ?? {};
+    return catalog && connections ? connectedAppMarks(catalog, connections) : [];
+  }, [composerConnections.data]);
+  return { composerMentionTargets, footerLogos };
 }
