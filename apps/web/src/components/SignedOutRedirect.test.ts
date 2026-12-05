@@ -15,6 +15,10 @@ it("rewrites sign-up to sign-in when the sign-up page is off, keeping next", () 
   expect(signedOutDestination("/sign-up/email?next=/app", caps, false).to).toBe(
     "/sign-in?next=/app",
   );
+  for (const path of ["/sign-up/", "/sign-up/email/?next=/app", "/SIGN-UP"]) {
+    expect(signedOutDestination(path, caps, false).to).toMatch(/^\/sign-in/);
+  }
+  expect(signedOutDestination("/sign-up", caps, true).to).toBe("/sign-up");
   expect(signedOutDestination("/sign-in?next=/sign-up", caps, false).to).toBe(
     "/sign-in?next=/sign-up",
   );
@@ -27,5 +31,5 @@ it("leaves the app for the redirect URL, except on desktop", () => {
   expect(signedOutDestination("/sign-in?next=/app", hidden, true)).toEqual({
     to: "/sign-in?next=/app",
   });
-  expect(signedOutDestination("/sign-up", hidden, true).to).toBe("/sign-in");
+  expect(signedOutDestination("/sign-up", hidden, true).to).toBe("/sign-up");
 });

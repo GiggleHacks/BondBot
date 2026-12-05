@@ -9,28 +9,12 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 
 let capabilitiesRequest: Promise<AuthCapabilities> | undefined;
 
-/** Forget the cached answer, so the next read sees a setting an admin just saved. */
-export function clearAuthCapabilities() {
-  capabilitiesRequest = undefined;
-}
-
 export function fetchAuthCapabilities(): Promise<AuthCapabilities> {
-  // Auth can briefly remount during session refresh; the gate uses the same deployment lookup.
-  capabilitiesRequest ??= loadAuthCapabilities().then(
-    (capabilities) => {
-      if (
-        capabilities.registrationOpen !== undefined ||
-        (capabilities.sso && capabilities.sso.availability !== "available")
-      ) {
-        capabilitiesRequest = undefined;
-      }
-      return capabilities;
-    },
-    (error: unknown) => {
-      capabilitiesRequest = undefined;
-      throw error;
-    },
-  );
+  // Auth can briefly remount during session refresh; concurrent callers share one request.
+  // Finished answers are not kept: admins change these settings while other tabs are open.
+  capabilitiesRequest ??= loadAuthCapabilities().finally(() => {
+    capabilitiesRequest = undefined;
+  });
   return capabilitiesRequest;
 }
 

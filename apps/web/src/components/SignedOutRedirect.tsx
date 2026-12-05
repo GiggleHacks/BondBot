@@ -7,11 +7,12 @@ import { desktopBridge } from "../lib/platform/desktop";
 import { PageLoading } from "./PageLoading";
 
 type Capabilities = Pick<AuthCapabilities, "signUpPage" | "signedOutRedirectUrl">;
-const SIGN_UP_PATH = /^\/sign-up(?:\/email)?(?=[?#]|$)/;
+// Matches the sign-up routes, which ignore case and a trailing slash.
+const SIGN_UP_PATH = /^\/sign-up(?:\/email)?\/?(?=[?#]|$)/i;
 
 /**
  * Where a signed-out visitor goes instead of `to`: off the app when the deployment hides its
- * sign-in (the desktop app keeps normal behavior), or sign-in in place of a sign-up page it hides.
+ * sign-in (the desktop app keeps normal behavior, sign-up included), or sign-in in place of a sign-up page it hides.
  */
 export function signedOutDestination(
   to: string,
@@ -21,7 +22,7 @@ export function signedOutDestination(
   if (capabilities?.signedOutRedirectUrl && !desktop) {
     return { to, external: capabilities.signedOutRedirectUrl };
   }
-  if (capabilities?.signUpPage === false && SIGN_UP_PATH.test(to)) {
+  if (capabilities?.signUpPage === false && !desktop && SIGN_UP_PATH.test(to)) {
     return { to: to.replace(SIGN_UP_PATH, "/sign-in") };
   }
   return { to };

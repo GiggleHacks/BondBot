@@ -70,6 +70,13 @@ export function AdminPage() {
                     className="text-muted-foreground rtl:rotate-180"
                   />
                 </Link>
+                <Link to="/admin/sign-in" className={linkClass}>
+                  <Trans>Web sign-in</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
                 <Link to="/admin/defaults" className={linkClass}>
                   <Trans>Server defaults</Trans>
                   <ChevronRight

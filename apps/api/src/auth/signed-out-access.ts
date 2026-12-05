@@ -5,8 +5,6 @@ import { runAsSystem } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { requireAdmin } from "./admins.js";
 
-export const DEFAULT_SIGNED_OUT_REDIRECT_URL = "https://www.google.com";
-
 type Deps = { prisma: Db } & { env: Pick<RouterDeps["env"], "adminEmails"> };
 
 export async function readSignedOutAccess(prisma: Db): Promise<SignedOutAccess> {
@@ -19,7 +17,7 @@ export async function readSignedOutAccess(prisma: Db): Promise<SignedOutAccess> 
   return {
     signUpPage: saved?.signUpPage ?? true,
     hideSignIn: saved?.hideSignIn ?? false,
-    signedOutRedirectUrl: saved?.signedOutRedirectUrl ?? DEFAULT_SIGNED_OUT_REDIRECT_URL,
+    signedOutRedirectUrl: saved?.signedOutRedirectUrl ?? null,
   };
 }
 
@@ -56,6 +54,10 @@ export async function updateSignedOutAccess(
       );
     }
     url = parsed.href;
+  }
+  const saved = await readSignedOutAccess(deps.prisma);
+  if ((input.hideSignIn ?? saved.hideSignIn) && !(url ?? saved.signedOutRedirectUrl)) {
+    throw new ClientError("BAD_REQUEST", "Set a redirect address before hiding sign-in");
   }
   const data = {
     ...(input.signUpPage === undefined ? {} : { signUpPage: input.signUpPage }),

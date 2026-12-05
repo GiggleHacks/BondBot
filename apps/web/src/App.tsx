@@ -102,6 +102,9 @@ const AdminPage = lazyComponent(() =>
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
 );
+const AdminSignedOutAccessPage = lazyComponent(() =>
+  import("./pages/auth/AdminSignedOutAccessPage").then((module) => module.AdminSignedOutAccessPage),
+);
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
 );
@@ -459,6 +462,16 @@ function SessionApp() {
                     <AdminDefaultsPage />
                   ) : (
                     <SignedOutRedirect to="/sign-in?next=/admin/defaults" />
+                  )
+                }
+              />
+              <Route
+                path="/admin/sign-in"
+                element={
+                  user ? (
+                    <AdminSignedOutAccessPage />
+                  ) : (
+                    <SignedOutRedirect to="/sign-in?next=/admin/sign-in" />
                   )
                 }
               />

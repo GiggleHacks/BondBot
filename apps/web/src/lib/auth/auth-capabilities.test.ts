@@ -66,7 +66,7 @@ it("accepts old capabilities for the bundled desktop client", async () => {
 });
 
 it.each([null, { ...capability.sso, availability: "available" }])(
-  "shares the pending and successful deployment lookup across callers with SSO %j",
+  "shares the pending deployment lookup across callers with SSO %j",
   async (sso) => {
     const available = { ...capability, sso };
     const response = deferred<Response>();
@@ -78,8 +78,10 @@ it.each([null, { ...capability.sso, availability: "available" }])(
     expect(fetch).toHaveBeenCalledTimes(1);
     response.resolve(Response.json(available));
     await expect(auth).resolves.toEqual(available);
+    // A finished answer is not kept: admins can change sign-up and redirect settings meanwhile.
+    fetch.mockResolvedValueOnce(Response.json(available));
     await expect(fetchAuthCapabilities()).resolves.toEqual(available);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
   },
 );
 

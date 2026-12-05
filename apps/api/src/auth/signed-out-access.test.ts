@@ -21,7 +21,7 @@ it("defaults to sign-up shown and no redirect", async () => {
   expect(await getSignedOutAccess(d, "u")).toEqual({
     signUpPage: true,
     hideSignIn: false,
-    signedOutRedirectUrl: "https://www.google.com",
+    signedOutRedirectUrl: null,
   });
   expect(await publicSignedOutAccess((d as never as { prisma: never }).prisma)).toEqual({
     signUpPage: true,
@@ -40,6 +40,14 @@ it("saves settings and publishes hide as no sign-up page plus the redirect", asy
     signUpPage: false,
     signedOutRedirectUrl: "http://example.test/x",
   });
+});
+
+it("refuses to hide sign-in without a redirect address", async () => {
+  const { d, upsert } = deps();
+  await expect(updateSignedOutAccess(d, "u", { hideSignIn: true })).rejects.toThrow(
+    "redirect address",
+  );
+  expect(upsert).not.toHaveBeenCalled();
 });
 
 it("refuses non-http(s) URLs and non-admins", async () => {

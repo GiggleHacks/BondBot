@@ -168,6 +168,6 @@ export function identityConfirmationProviders(security: AccountSecurity): SignIn
 export const SignedOutAccessSchema = z.object({
   signUpPage: z.boolean(),
   hideSignIn: z.boolean(),
-  signedOutRedirectUrl: z.string().max(2_048),
+  signedOutRedirectUrl: z.string().max(2_048).nullable(),
 });
 export type SignedOutAccess = z.infer<typeof SignedOutAccessSchema>;
