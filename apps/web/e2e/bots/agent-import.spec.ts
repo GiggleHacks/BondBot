@@ -9,6 +9,7 @@ import {
   captureScreenshot,
   clickAndWaitForRpc,
   completeOnboarding,
+  openIntegrations,
   openIntegrationsAdd,
   rpc,
   signup,
@@ -135,7 +136,7 @@ test("imports an OpenClaw folder and another assistant's document as new bots", 
   const panel = await openImport(page);
   // One step at a time: only where the agent comes from, with no Back on the first step.
   await expect(panel.getByRole("button")).toHaveCount(6);
-  for (const name of ["OpenClaw", "Hermes", "Grok Bot", "Rakazo", "Another assistant"]) {
+  for (const name of ["OpenClaw", "Hermes", "Grok Bot", "BondBot", "Another assistant"]) {
     await expect(origin(panel, name)).toBeVisible();
   }
   await captureScreenshot(page, testInfo, "agent-import-choose");
@@ -427,7 +428,7 @@ test("an import and its MCP server stay in their tab's Space when another tab sw
   const card = page.getByTestId("mcp-approval-card");
   await card.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card.getByText("Connected")).toBeVisible();
-  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrations(page);
   await openIntegrationsAdd(page, "Manage MCP servers");
   await page.getByRole("button", { name: "Actions for docs" }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
@@ -659,12 +660,12 @@ test("imports bots from their Rakazo exports", async ({ page, browser }, testInf
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
   const panel = await openImport(page);
-  await origin(panel, "Rakazo").click();
+  await origin(panel, "BondBot").click();
   const rakazo = panel.getByTestId("agent-import-rakazo");
   const chooser = rakazo.getByTestId("agent-import-rakazo-file");
   await chooser.setInputFiles(write("notes.json", { title: "Garden notes", items: [] }));
   await expect(panel.getByTestId("agent-import-error")).toHaveText(
-    "That isn't a bot export from Rakazo.",
+    "That isn't a bot export from BondBot.",
   );
   await captureScreenshot(page, testInfo, "agent-import-rakazo-not-export");
   await chooser.setInputFiles(write("juniper-export.json", juniper));
@@ -712,7 +713,7 @@ test("imports bots from their Rakazo exports", async ({ page, browser }, testInf
     bot: { ...otter.bot, name: "Heron", instructions: "x".repeat(BOT_INSTRUCTIONS_MAX_LENGTH + 1) },
   };
   const again = await openImport(page);
-  await origin(again, "Rakazo").click();
+  await origin(again, "BondBot").click();
   const batch = again.getByTestId("agent-import-rakazo");
   const files = batch.getByTestId("agent-import-rakazo-file");
   await files.setInputFiles(

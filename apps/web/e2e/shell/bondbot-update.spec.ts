@@ -106,7 +106,7 @@ test("an update is offered above the footer and shows each step as it happens", 
   await card.getByRole("button", { name: "Skip" }).click();
   await expect(card).toHaveCount(0);
 
-  const settings = await openUserSettings(page);
+  const settings = await openUserSettings(page, "bondbot");
   await settings.getByTestId("chat-sound-thinking").scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "settings-sounds");
 });
@@ -120,7 +120,7 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
   await expect(html).not.toHaveAttribute("data-chat-colors");
   await expect(html).not.toHaveAttribute("data-font");
 
-  const settings = await openUserSettings(page);
+  const settings = await openUserSettings(page, "bondbot");
   await settings.getByRole("button", { name: "Spectrum Neon", exact: true }).click();
   await settings.getByTestId("app-font-select").click();
   await page.getByRole("option", { name: "Mono", exact: true }).click();

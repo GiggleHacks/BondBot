@@ -414,14 +414,17 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   });
   page.on("requestfailed", (request) => {
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
-    // Refetching can replace in-flight account and skill reads.
+    // Refetching can replace in-flight account and skill reads, and the message box's model
+    // picker (on by default in BondBot) re-reads models the same way.
     const pathname = new URL(request.url()).pathname;
     if (
       (pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
-        pathname === "/rpc/voice/status") &&
+        pathname === "/rpc/voice/status" ||
+        pathname === "/rpc/models/list" ||
+        pathname === "/rpc/models/credentials") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;
@@ -467,12 +470,19 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     .getByRole("button", { name: "Record voice note", exact: true });
   await expect(recordNote).toBeVisible();
   await composer.fill("Use the newer report and keep the answer short.");
-  await expect(recordNote).toHaveCount(0);
+  // A draft stays available as a voice note's companion text, so the mic stays too.
+  await expect(recordNote).toBeVisible();
   // Stop can arrive over the live stream before the first send returns; Send stays disabled
   // until then, and Tab would skip it.
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeEnabled();
+  // The model picker and the mic sit between the draft and Send, so Tab may take a few presses.
   await composer.press("Tab");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
+  for (let presses = 1; presses < 5; presses++) {
+    if (await send.evaluate((button) => button === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(send).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
     page.getByTestId("transcript").getByText("Use the newer report and keep the answer short."),

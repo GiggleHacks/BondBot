@@ -442,9 +442,12 @@ for (const mode of ["development", "preview"] as const) {
         const body = page.frameLocator("iframe").locator("body");
         await expect(body).toContainText('"socket":"ok"');
         // The rewritten page tells the app it ran, even though the app cannot look inside it.
+        // Frame-rate reports come and go with the connection, so only screen states are compared.
         expect(
-          await page.evaluate(
-            () => (window as unknown as { screenReports: unknown[] }).screenReports,
+          await page.evaluate(() =>
+            (window as unknown as { screenReports: object[] }).screenReports.filter(
+              (report) => !("rakazoScreenFps" in report),
+            ),
           ),
         ).toEqual([{ rakazoScreen: "loading" }]);
         expect(JSON.parse(await body.innerText())).toEqual({
