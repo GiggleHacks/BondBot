@@ -94,13 +94,10 @@ test("the chat's model can be changed from the message box once turned on", asyn
 
   const composer = page.getByTestId("composer-bar");
   await expect(composer).toBeVisible();
-  // Off by default.
-  await expect(composer.getByRole("button", { name: /^Model/ })).toHaveCount(0);
 
   const settings = await openUserSettings(page);
   const toggle = settings.getByTestId("composer-model-picker-toggle");
-  await expect(toggle).not.toBeChecked();
-  await toggle.click();
+  // BondBot turns it on by default.
   await expect(toggle).toBeChecked();
   await toggle.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "composer-model-picker-setting");
@@ -176,7 +173,6 @@ test("the message box lists each model's newest version first", async ({ page },
 
   const settings = await openUserSettings(page);
   const toggle = settings.getByTestId("composer-model-picker-toggle");
-  await toggle.click();
   await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const picker = page.getByTestId("composer-bar").getByRole("button", { name: /^Model/ });
@@ -228,7 +224,6 @@ test("the message box lists each connection of a provider on its own", async ({
 
   const settings = await openUserSettings(page);
   const toggle = settings.getByTestId("composer-model-picker-toggle");
-  await toggle.click();
   await expect(toggle).toBeChecked();
   await page.goto(`/app/${botId}`);
   const picker = page.getByTestId("composer-bar").getByRole("button", { name: /^Model/ });

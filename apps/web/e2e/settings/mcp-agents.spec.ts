@@ -229,7 +229,7 @@ test("sets a server tool's approval before any bot uses it", async ({ page }, te
       route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: tools }) }),
     );
 
-  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrations(page);
   await openIntegrationsAdd(page, "Manage MCP servers");
   const row = page.getByTestId("mcp-server");
   const toolEntry = row.getByRole("button", { name: "Tool permissions", exact: true });

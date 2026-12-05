@@ -467,7 +467,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     .getByRole("button", { name: "Record voice note", exact: true });
   await expect(recordNote).toBeVisible();
   await composer.fill("Use the newer report and keep the answer short.");
-  await expect(recordNote).toHaveCount(0);
+  // A draft stays available as a voice note's companion text, so the mic stays too.
+  await expect(recordNote).toBeVisible();
   // Stop can arrive over the live stream before the first send returns; Send stays disabled
   // until then, and Tab would skip it.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();

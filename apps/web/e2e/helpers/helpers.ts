@@ -263,6 +263,7 @@ export async function openUserSettings(
   page: Page,
   section?:
     | "general"
+    | "bondbot"
     | "models"
     | "integrations"
     | "memory"
