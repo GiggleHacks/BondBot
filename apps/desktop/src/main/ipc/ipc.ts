@@ -1,6 +1,11 @@
 import type { IpcMainInvokeEvent } from "electron";
 import { ipcMain } from "electron";
-import { desktop, permissionTarget, replacedAppTarget } from "../desktop-state.js";
+import {
+  desktop,
+  permissionTarget,
+  replacedAppTarget,
+  warmServerTargets,
+} from "../desktop-state.js";
 import { fromPageAppShell } from "../page-apps/app/page-app-shell.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { fromAppFrame } from "../windows/app-frame.js";
@@ -60,7 +65,9 @@ export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
  * window is still reported.
  */
 function expected(window: IpcWindow, event: IpcCaller): boolean {
-  return window === "app" && fromAppFrame(replacedAppTarget(), event);
+  if (window !== "app") return false;
+  if (fromAppFrame(replacedAppTarget(), event)) return true;
+  return warmServerTargets().some((target) => fromAppFrame(target, event));
 }
 
 /** A page that keeps calling cannot flood the reports, and one early report cannot hide a later caller. */

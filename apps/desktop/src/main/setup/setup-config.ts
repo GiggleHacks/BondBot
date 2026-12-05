@@ -16,6 +16,8 @@ export const DEFAULT_LOCAL_WEB_URL = "http://127.0.0.1:45173";
  * source. Unset falls back to the local stack, which is what a development build wants.
  */
 export const RAKAZO_CLOUD_URL = cloudUrl(process.env.RAKAZO_CLOUD_URL);
+/** True only when the build explicitly configured a hosted cloud server URL. */
+export const HAS_CONFIGURED_CLOUD_URL = Boolean(process.env.RAKAZO_CLOUD_URL?.trim());
 export const PROBE_RESPONSE_LIMIT_BYTES = 64 * 1024;
 
 /**

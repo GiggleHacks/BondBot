@@ -302,21 +302,23 @@ class SendQueue {
   }
 
   private async readSends(): Promise<SendItem[]> {
-    try {
-      const primary = await this.store.listSends();
-      if (!this.failedOver) return primary;
-    } catch {
-      this.failedOver = true;
+    if (!this.failedOver) {
+      try {
+        return await this.store.listSends();
+      } catch {
+        this.failedOver = true;
+      }
     }
     return this.memory.listSends();
   }
 
   private async readCompanions(voiceClientId?: string): Promise<VoiceCompanion[]> {
-    try {
-      const primary = await this.store.listCompanions(voiceClientId);
-      if (!this.failedOver) return primary;
-    } catch {
-      this.failedOver = true;
+    if (!this.failedOver) {
+      try {
+        return await this.store.listCompanions(voiceClientId);
+      } catch {
+        this.failedOver = true;
+      }
     }
     return this.memory.listCompanions(voiceClientId);
   }
@@ -675,9 +677,20 @@ class SendQueue {
         onProgress,
       });
     }
+    const checkAborted = () => {
+      const activeParent = this.aborts.get(abortKey);
+      if (signal?.aborted || activeParent?.signal.aborted) {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+    };
+    checkAborted();
     const prepared = await prepareImage(new File([file.blob], file.name, { type: file.mimeType }));
+    checkAborted();
     const mimeType = inferAttachmentMimeType(prepared.name, prepared.type) || file.mimeType;
     const contentBase64 = await readFileAsBase64(prepared);
+    checkAborted();
     // RPC wire format: the call input goes inside { json, meta }, as the app's RPC client sends it.
     const body = JSON.stringify({
       json: {
@@ -696,6 +709,7 @@ class SendQueue {
     const controller = new AbortController();
     const parent = this.aborts.get(abortKey);
     const onAbort = () => controller.abort();
+    if (signal?.aborted || parent?.signal.aborted) controller.abort();
     signal?.addEventListener("abort", onAbort);
     parent?.signal.addEventListener("abort", onAbort);
     try {

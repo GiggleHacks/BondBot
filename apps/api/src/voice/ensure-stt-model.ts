@@ -103,16 +103,37 @@ export function createSttModelEnsurer(options: SttModelEnsurerOptions) {
     }
   }
 
+  function waitWithSignal(promise: Promise<boolean>, signal?: AbortSignal): Promise<boolean> {
+    if (!signal) return promise;
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise<boolean>((resolve, reject) => {
+      const onAbort = () => resolve(false);
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (value) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (error) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
+    });
+  }
+
   function ensure(opts?: { force?: boolean; signal?: AbortSignal }): Promise<boolean> {
     if (ready && !opts?.force) return Promise.resolve(true);
     if (unsupported) return Promise.resolve(false);
+    if (opts?.signal?.aborted) return Promise.resolve(false);
     if (opts?.force) ready = false;
     if (!inFlight) {
-      inFlight = runEnsure(opts?.signal).finally(() => {
+      // Decouple the shared model install from any individual caller's disconnect signal.
+      inFlight = runEnsure().finally(() => {
         inFlight = null;
       });
     }
-    return inFlight;
+    return waitWithSignal(inFlight, opts?.signal);
   }
 
   function startBackground(signal: AbortSignal) {

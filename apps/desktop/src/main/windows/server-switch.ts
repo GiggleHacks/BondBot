@@ -5,7 +5,7 @@ import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { listConnectedServers, normalizeServerUrl } from "../setup/setup-config.js";
-import { showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
+import { destroySetupWindow, showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
 import { revealAppWindow, syncWindowBoundsFrom } from "./app-window.js";
 
 const MAX_WARM_SERVER_WINDOWS = 3;
@@ -79,6 +79,7 @@ export function activateWarmServerWindow(
   previous: BrowserWindow | null,
 ): BrowserWindow {
   syncWindowBoundsFrom(previous, warm);
+  warm.webContents.setAudioMuted(false);
   desktop.mainWindow = warm;
   desktop.replacedAppWindow =
     previous !== null && !previous.isDestroyed() && previous !== warm ? previous : null;
@@ -97,6 +98,7 @@ export function stashWarmServerWindow(previous: BrowserWindow | null) {
     previous.destroy();
     return;
   }
+  previous.webContents.setAudioMuted(true);
   previous.hide();
   const existing = desktop.warmServerWindows.get(normalizedPrevious);
   if (existing && existing !== previous && !existing.isDestroyed()) existing.destroy();
@@ -114,11 +116,9 @@ export function stashWarmServerWindow(previous: BrowserWindow | null) {
 }
 
 export function emitServerListChanged() {
-  const windows = [desktop.mainWindow, ...desktop.warmServerWindows.values()];
-  for (const win of windows) {
-    if (win !== null && !win.isDestroyed()) {
-      win.webContents.send("desktop.server.listChanged");
-    }
+  const win = desktop.mainWindow;
+  if (win !== null && !win.isDestroyed()) {
+    win.webContents.send("desktop.server.listChanged");
   }
 }
 
@@ -126,13 +126,13 @@ export async function revealSwitchedWindow(
   win: BrowserWindow,
   transition: DesktopServerTransition | null,
 ) {
-  if (transition && !win.isDestroyed()) {
-    win.webContents.send("desktop.server.transition", transition);
-    await new Promise((resolve) => setTimeout(resolve, TRANSITION_PREP_DELAY_MS));
-  }
   if (!win.isDestroyed()) revealAppWindow(win);
   if (desktop.replacedAppWindow !== null && !desktop.replacedAppWindow.isDestroyed()) {
     desktop.replacedAppWindow.hide();
+  }
+  if (transition && !win.isDestroyed()) {
+    win.webContents.send("desktop.server.transition", transition);
+    await new Promise((resolve) => setTimeout(resolve, TRANSITION_PREP_DELAY_MS));
   }
 }
 
@@ -164,6 +164,13 @@ export function registerServerSwitcherIpc() {
       (entry) => (normalizeServerUrl(entry.serverUrl) ?? entry.serverUrl) === target,
     );
     if (!match) return { ok: false, error: t("Could not reach that address.") };
-    return switchToSavedServer(match);
+    const hadSetupOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
+    const result = await switchToSavedServer(match);
+    // Keep the active app window in front if an in-app switch fails (don't strand the user in Setup).
+    if (!result.ok && !hadSetupOpen && desktop.mainWindow && !desktop.mainWindow.isDestroyed()) {
+      destroySetupWindow();
+      revealAppWindow(desktop.mainWindow);
+    }
+    return result;
   });
 }

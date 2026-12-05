@@ -2,6 +2,23 @@ import type { DesktopSetup } from "@rakazo/contracts";
 import type { Session } from "electron";
 import { serverHeadersFor } from "./setup-config.js";
 
+const headerSessions = new WeakMap<Session, DesktopSetup>();
+
+/** Updates or clears custom server headers for a session partition without stripping other warm sessions. */
+export function syncSessionServerHeaders(
+  value: Session | undefined,
+  setup: DesktopSetup | null,
+  appContentsId: () => number | undefined,
+) {
+  if (!value) return;
+  if (!setup?.headers || Object.keys(setup.headers).length === 0) {
+    if (headerSessions.delete(value)) value.webRequest.onBeforeSendHeaders(null);
+    return;
+  }
+  headerSessions.set(value, setup);
+  installServerHeaders(value, () => headerSessions.get(value) ?? null, appContentsId);
+}
+
 /** Call only for the selected app session with nonempty, validated headers. */
 export function installServerHeaders(
   value: Session,
