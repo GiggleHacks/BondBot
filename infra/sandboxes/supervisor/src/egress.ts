@@ -22,9 +22,14 @@ export let computerEgressMode: ComputerEgressMode =
 // In both modes, once the rules are in place, a configured SANDBOX_COMPUTER_DNS that no server
 // answers fails the provision the same way, so the next one probes again.
 let egressAttempt: Promise<void> | undefined;
-let egressCheck: "pending" | "verified" | "missing" | "failed" = "pending";
+export type EgressCheckState = "pending" | "verified" | "missing" | "failed";
+let egressCheck: EgressCheckState = "pending";
 
-export async function ensureComputerEgress() {
+export function getEgressCheckState(): EgressCheckState {
+  return egressCheck;
+}
+
+export async function ensureComputerEgress(dnsOverride?: string[]) {
   const needsCheck = screenNetworkMode !== "internal" && computerEgressSetting !== "open";
   try {
     await ensureComputerImage();
@@ -36,7 +41,7 @@ export async function ensureComputerEgress() {
 
   if (!egressAttempt) {
     egressCheck = "pending";
-    egressAttempt = verifyRestrictedEgress(docker, COMPUTER_IMAGE, computerDns).then(
+    egressAttempt = verifyRestrictedEgress(docker, COMPUTER_IMAGE, dnsOverride ?? computerDns).then(
       () => {
         computerEgressMode = "restricted";
         egressCheck = "verified";
@@ -57,6 +62,14 @@ export async function ensureComputerEgress() {
     );
   }
   await egressAttempt;
+}
+
+/** Re-runs the restricted-egress probe from scratch so newly installed host rules take effect live. */
+export async function recheckComputerEgress(dnsOverride?: string[]): Promise<EgressCheckState> {
+  egressAttempt = undefined;
+  egressCheck = "pending";
+  await ensureComputerEgress(dnsOverride);
+  return egressCheck;
 }
 
 export function computerEgressReport() {

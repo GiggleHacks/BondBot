@@ -388,6 +388,10 @@ configure_computer_egress() {
     echo "Restricting bot computer egress; installing host firewall rules needs root."
     if bash "./$EGRESS_SCRIPT"; then
       printf '\nSANDBOX_COMPUTER_EGRESS=restricted\n' >>"$ENV_FILE"
+      if [[ -z "${SANDBOX_COMPUTER_DNS:-}" ]] &&
+        ! grep -Eq '^[[:space:]]*SANDBOX_COMPUTER_DNS=' "$ENV_FILE"; then
+        printf 'SANDBOX_COMPUTER_DNS=1.1.1.1,1.0.0.1\n' >>"$ENV_FILE"
+      fi
       return 0
     fi
     reason="the host firewall rules could not be installed"
@@ -507,3 +511,6 @@ remove_replaced_images
 ensure_stt_model
 
 echo "Rakazo is starting at http://127.0.0.1:5173"
+if grep -Eq '^[[:space:]]*SANDBOX_COMPUTER_EGRESS=restricted([[:space:]]|$)' "$ENV_FILE"; then
+  echo "To use per-bot VPNs, open Settings > VPN and click Install & Enable VPNs."
+fi

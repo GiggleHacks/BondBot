@@ -8,6 +8,7 @@ import type {
   ComputerVpnOverview,
   ComputerVpnRuntimeState,
   VpnProfileInfo,
+  VpnSetupStatus,
   VpnTestOutcome,
   VpnTestResult,
 } from "@rakazo/contracts";
@@ -53,6 +54,7 @@ interface SupervisorVpnStatusResponse {
   hostCountry: string | null;
   profiles: HostVpnProfile[];
   bridges: Record<string, SupervisorVpnBridgeState>;
+  setup?: Omit<VpnSetupStatus, "canManageSetup">;
 }
 
 /** A VPN request the person can fix: a bad file, a VPN still in use, one that is not theirs. */
@@ -116,17 +118,38 @@ function supervisorCredentials(
   };
 }
 
+function fallbackVpnSetup(
+  env: SupervisorVpnEnv | undefined,
+  reason: string,
+  supervisorReachable = false,
+): Omit<VpnSetupStatus, "canManageSetup"> {
+  return {
+    dockerComputers: env?.sandboxProvider === "docker",
+    supervisorReachable,
+    restrictedEgress: false,
+    dnsConfigured: false,
+    vpnManagerRunning: false,
+    canAutoInstall: false,
+    reason,
+  };
+}
+
 export async function fetchSupervisorVpnStatus(
   env: SupervisorVpnEnv | undefined,
 ): Promise<SupervisorVpnStatusResponse> {
   const creds = supervisorCredentials(env);
   if (!creds) {
+    const reason =
+      env?.sandboxProvider !== "docker"
+        ? "Per-bot VPNs require Docker bot computers (`SANDBOX_PROVIDER=docker`)."
+        : "Docker supervisor connection (`SANDBOX_SUPERVISOR_URL` / token) is not configured.";
     return {
       supported: false,
       hostIp: null,
       hostCountry: null,
       profiles: [],
       bridges: {},
+      setup: fallbackVpnSetup(env, reason, false),
     };
   }
   try {
@@ -142,6 +165,7 @@ export async function fetchSupervisorVpnStatus(
         hostCountry: null,
         profiles: [],
         bridges: {},
+        setup: fallbackVpnSetup(env, `The Docker supervisor answered ${res.status}.`, false),
       };
     }
     return (await res.json()) as SupervisorVpnStatusResponse;
@@ -153,8 +177,31 @@ export async function fetchSupervisorVpnStatus(
       hostCountry: null,
       profiles: [],
       bridges: {},
+      setup: fallbackVpnSetup(env, "The Docker supervisor could not be reached.", false),
     };
   }
+}
+
+export async function setupSupervisorVpn(
+  env: SupervisorVpnEnv | undefined,
+): Promise<SupervisorVpnStatusResponse> {
+  const creds = supervisorCredentials(env);
+  if (!creds) {
+    throw new VpnProfileError("BAD_REQUEST", "VPNs need Docker bot computers on this server.");
+  }
+  const res = await fetch(`${creds.url}/vpn/setup`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${creds.token}`, "content-type": "application/json" },
+    body: JSON.stringify({}),
+    signal: AbortSignal.timeout(180_000),
+  });
+  const data = (await res.json().catch(() => ({}))) as SupervisorVpnStatusResponse & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new VpnProfileError("BAD_REQUEST", data.error ?? `VPN setup failed (${res.status}).`);
+  }
+  return data;
 }
 
 export async function setSupervisorHomeVpn(
@@ -307,6 +354,7 @@ export function assembleVpnOverview(
   }>,
   supervisorStatus: SupervisorVpnStatusResponse,
   spaceId: string,
+  canManageSetup?: boolean,
 ): ComputerVpnOverview {
   for (const bridge of Object.values(supervisorStatus.bridges)) {
     if (bridge.profile && bridge.state === "vpn" && bridge.exitIp) {
@@ -332,6 +380,14 @@ export function assembleVpnOverview(
     hostCountry: supervisorStatus.hostCountry,
     profiles: visibleVpnProfiles(supervisorStatus.profiles, spaceId),
     bots: byBot,
+    ...(supervisorStatus.setup
+      ? {
+          setup: {
+            ...supervisorStatus.setup,
+            ...(canManageSetup === undefined ? {} : { canManageSetup }),
+          },
+        }
+      : {}),
   };
 }
 

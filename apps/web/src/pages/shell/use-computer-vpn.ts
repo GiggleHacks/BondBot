@@ -15,6 +15,11 @@ export interface ComputerVpnController {
   pendingBotId: string | null;
   refreshVpn: () => Promise<void>;
   setBotVpn: (input: SetComputerVpnInput) => Promise<BotVpnStatus | null>;
+  /** Applies a fresh overview returned by a mutation such as one-click VPN setup. */
+  applyOverview?: (next: ComputerVpnOverview) => void;
+  /** Optional override for tests; production uses `rpc.computer.setupVpn()` via `useSave`. */
+  setupVpn?: () => Promise<ComputerVpnOverview | undefined>;
+  loadError?: string | null;
   /** Privacy problems in the live VPN state: shared addresses, leaks, mislabelled VPNs. */
   opsec?: OpsecWarning[];
   /** Opens Settings › VPN, where WireGuard files are uploaded and tested. */
@@ -105,6 +110,7 @@ export function useComputerVpn({
   const overviewRef = useRef<ComputerVpnOverview | null>(null);
   overviewRef.current = overview;
   const [pendingBotId, setPendingBotId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [polling, setPolling] = useState(pollingAllowed);
   // Counts requests, so an answer arriving after a newer request (or a space change) is dropped.
   const latestRequest = useRef(0);
@@ -192,6 +198,7 @@ export function useComputerVpn({
     try {
       const next = await rpc.computer.vpnState();
       if (request !== latestRequest.current) return;
+      setLoadError(null);
       notifyOutages(next);
       toastNewOpsecWarnings(
         vpnOpsecWarnings(next, (botId) => botNamesRef.current?.get(botId) ?? "A bot"),
@@ -201,7 +208,12 @@ export function useComputerVpn({
       setOverview((current) =>
         current && JSON.stringify(current) === JSON.stringify(next) ? current : next,
       );
-    } catch {
+    } catch (error) {
+      if (request === latestRequest.current && !overviewRef.current) {
+        setLoadError(
+          error instanceof Error ? error.message : "Could not check the server's VPN status.",
+        );
+      }
       // Transient status poll failure should not break the shell.
     }
   }, [notifyOutages, rpc, spaceId]);
@@ -211,6 +223,7 @@ export function useComputerVpn({
     latestRequest.current += 1;
     dismissTrackedToasts();
     setOverview(null);
+    setLoadError(null);
   }, [spaceId, dismissTrackedToasts]);
 
   useEffect(() => dismissTrackedToasts, [dismissTrackedToasts]);
@@ -266,6 +279,11 @@ export function useComputerVpn({
     [refreshBots, refreshVpn, rpc],
   );
 
+  const applyOverview = useCallback((next: ComputerVpnOverview) => {
+    setLoadError(null);
+    setOverview(next);
+  }, []);
+
   const openVpnSettingsStable = useCallback(() => openSettings.current?.(), []);
   const opsec = useMemo(
     () => vpnOpsecWarnings(overview, (botId) => botNames?.get(botId) ?? "A bot"),
@@ -277,9 +295,20 @@ export function useComputerVpn({
       pendingBotId,
       refreshVpn,
       setBotVpn,
+      applyOverview,
+      loadError,
       opsec,
       openVpnSettings: openVpnSettingsStable,
     }),
-    [overview, pendingBotId, refreshVpn, setBotVpn, opsec, openVpnSettingsStable],
+    [
+      overview,
+      pendingBotId,
+      refreshVpn,
+      setBotVpn,
+      applyOverview,
+      loadError,
+      opsec,
+      openVpnSettingsStable,
+    ],
   );
 }

@@ -128,8 +128,8 @@ import {
   removeHostVpnProfile,
   setHomeVpnPolicy,
   testHostVpnProfile,
-  vpnSocketPath,
 } from "./vpn-manager.js";
+import { getVpnSetupDiagnostics, setupHostVpn, syncActiveVpnRuntime } from "./vpn-setup.js";
 
 const app = new Hono();
 
@@ -163,12 +163,32 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE }));
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
+async function vpnStatusPayload() {
+  await syncActiveVpnRuntime();
+  const [hostStatus, setup] = await Promise.all([fetchHostVpnStatus(), getVpnSetupDiagnostics()]);
+  return {
+    ...hostStatus,
+    killSwitchAvailable: Boolean(computerDns),
+    setup,
+  };
+}
+
 app.get("/vpn/status", async (c) => {
   try {
-    return c.json({ ...(await fetchHostVpnStatus()), killSwitchAvailable: Boolean(computerDns) });
+    return c.json(await vpnStatusPayload());
   } catch (error) {
     getLogger().error("vpn status lookup failed", error);
     return c.json({ error: error instanceof Error ? error.message : "vpn status failed" }, 502);
+  }
+});
+
+app.post("/vpn/setup", async (c) => {
+  try {
+    await setupHostVpn();
+    return c.json(await vpnStatusPayload());
+  } catch (error) {
+    getLogger().error("vpn setup failed", error);
+    return c.json({ error: error instanceof Error ? error.message : "vpn setup failed" }, 502);
   }
 });
 

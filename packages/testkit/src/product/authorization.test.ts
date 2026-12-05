@@ -551,6 +551,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["botModels/starred"],
       ["botModels/setStarred", { provider: "p", modelId: "m", starred: true }],
       ["computer/vpnState"],
+      ["computer/setupVpn"],
       ["computer/setVpn"],
       ["computer/addVpnProfiles", { files: [{ name: "fake.conf", config: "fake" }] }],
       ["computer/removeVpnProfile", { id: "missing-profile" }],

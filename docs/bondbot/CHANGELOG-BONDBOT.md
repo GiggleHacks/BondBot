@@ -7,6 +7,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 - The bundled speech server no longer has to be listed in `RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS`. Before, voice notes on a new install failed with "Voice note processing failed".
 
+## v0.22.0 / 1.24.0 (2026-12-05)  Always-visible VPN settings & one-click server setup
+
+- **Settings › VPN** is now always shown under **Computers** instead of disappearing when the host VPN manager is not running yet.
+- Guided setup & one-click install: when VPN prerequisites are missing, **Settings › VPN** displays a live checklist (Docker computers, restricted egress & Kill Switch DNS, and VPN manager service) and a one-click **Install & Enable VPNs** action for server admins that builds/starts the `rakazo-vpn` container, installs host egress firewall rules, and configures Kill Switch DNS (`1.1.1.1, 1.0.0.1`) automatically.
+- Installer defaults: `install-images.sh` now writes `SANDBOX_COMPUTER_DNS=1.1.1.1,1.0.0.1` alongside `SANDBOX_COMPUTER_EGRESS=restricted` on supported Linux Docker hosts.
+
 ## v0.21.6 / 1.23.6 (2026-12-05)  Proton Mail theme, chat palette & audit fixes
 
 - Appearance & chat colors: added the **Proton Mail** Carbon theme (`proton-mail`) and matching **Proton Mail** Spectrum palette (`spectrum-proton`), and refined the existing Spectrum chat palettes.

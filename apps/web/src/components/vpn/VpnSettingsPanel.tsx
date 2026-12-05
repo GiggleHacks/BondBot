@@ -11,6 +11,7 @@ import { CountryFlag } from "../CountryFlag";
 import { Notice } from "../Notice";
 import { SettingsGroup } from "../settings/SettingsRows";
 import { useVpnTest } from "./use-vpn-test";
+import { useVpnSetupAction, VpnSetupGuide } from "./VpnSetupGuide";
 import { VpnTestReadout } from "./VpnTestReadout";
 import { vpnProfileLabel } from "./vpn-labels";
 import { duplicateProfileIps } from "./vpn-opsec";
@@ -41,14 +42,27 @@ export function VpnSettingsPanel({
   );
 
   const duplicateIps = useMemo(() => duplicateProfileIps(overview), [overview]);
+  const setupSave = useVpnSetupAction(vpn);
 
-  if (!overview) return null;
-  if (!overview.supported) {
+  if (!overview) {
+    if (vpn.loadError) {
+      return (
+        <div className="space-y-3" data-testid="vpn-settings-error">
+          <Notice tone="warning">{vpn.loadError}</Notice>
+          <Button variant="secondary" size="sm" onClick={() => void vpn.refreshVpn()}>
+            Retry
+          </Button>
+        </div>
+      );
+    }
     return (
-      <Notice tone="warning">
-        VPNs need this server's VPN manager. Ask the person who runs this server to set it up.
-      </Notice>
+      <div className="px-1 py-4 text-body-sm text-muted-foreground" data-testid="vpn-loading">
+        Checking VPN setup...
+      </div>
     );
+  }
+  if (!overview.supported) {
+    return <VpnSetupGuide vpn={vpn} overview={overview} />;
   }
 
   const actions = (
@@ -79,6 +93,26 @@ export function VpnSettingsPanel({
 
   return (
     <div className="space-y-4" data-testid="vpn-settings">
+      {!overview.killSwitchAvailable && overview.setup?.canAutoInstall ? (
+        <Notice tone="warning">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Kill Switch needs restricted computer egress and public DNS to block leaks when a VPN
+              drops.
+            </span>
+            {overview.setup.canManageSetup !== false ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={setupSave.pending}
+                onClick={() => setupSave.run(undefined)}
+              >
+                {setupSave.pending ? "Enabling..." : "Enable Kill Switch"}
+              </Button>
+            ) : null}
+          </span>
+        </Notice>
+      ) : null}
       {vpn.opsec?.length ? (
         <div className="space-y-2" data-testid="vpn-opsec-warnings">
           {vpn.opsec.map((warning) => (
