@@ -256,3 +256,39 @@
   --scrollbar: #c08bff38;
   --scrollbar-hover: #c08bff80;
 }
+
+[data-theme="dark"][data-palette="proton-mail"] {
+  color-scheme: dark;
+  --background: #15141a;
+  --dialog: #1e1d25;
+  --foreground: #f4f3f8;
+  --card: #25242e;
+  --card-foreground: #f4f3f8;
+  --popover: #25242e;
+  --popover-foreground: #f4f3f8;
+  --primary: #6d4aff;
+  --primary-hover: #7d5eff;
+  --primary-disabled: #6d4aff40;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f3f80d;
+  --secondary-foreground: #f4f3f8;
+  --chat-user: #322e4d;
+  --chat-user-foreground: #ffffff;
+  --muted: #25242e;
+  --muted-foreground: #f4f3f8a8;
+  --faint-foreground: #f4f3f88a;
+  --accent: #b5b0d01f;
+  --accent-foreground: #f4f3f8;
+  --border: #b5b0d01f;
+  --input: #b5b0d03d;
+  --ring: #6d4aff;
+  --sidebar: #1b1a23;
+  --sidebar-foreground: #f4f3f8;
+  --sidebar-border: #6d4aff4d;
+  --sidebar-accent: #b5b0d01a;
+  --sidebar-accent-foreground: #f4f3f8;
+  --link: #9d8cff;
+  --status-working: #9d8cff;
+  --scrollbar: #b5b0d038;
+  --scrollbar-hover: #b5b0d080;
+}

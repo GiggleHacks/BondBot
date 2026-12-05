@@ -203,7 +203,9 @@ export function BondBotSettingsPanel() {
         <SettingsRow
           label="Theme"
           description={
-            namedTheme(appearance)?.backdrop ? "Animated pixel theme." : "Dark, Neon or animated."
+            namedTheme(appearance)?.backdrop
+              ? "Animated pixel theme."
+              : "Dark, Neon, Proton Mail or animated."
           }
           control={
             <AppearancePicker

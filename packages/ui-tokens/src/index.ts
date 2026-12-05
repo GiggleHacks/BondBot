@@ -1,12 +1,19 @@
 /** In menu order. */
-export const APPEARANCE_PREFERENCES = ["dark", "corrupted", "void", "abyss", "neon"] as const;
+export const APPEARANCE_PREFERENCES = [
+  "dark",
+  "corrupted",
+  "void",
+  "abyss",
+  "neon",
+  "proton-mail",
+] as const;
 
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
 
 export type ResolvedAppearance = "light" | "dark";
 
 /** A tinted variant of the dark palette. `default` is the plain one. */
-export type ThemePalette = "default" | "corrupted" | "void" | "abyss" | "neon";
+export type ThemePalette = "default" | "corrupted" | "void" | "abyss" | "neon" | "proton-mail";
 
 /** The pixel animation a theme can draw behind the chat on web and desktop. */
 export type ThemeBackdrop = "glitch" | "stars" | "sea";
@@ -25,6 +32,7 @@ export const NAMED_THEMES = {
   void: { name: "Void", base: "dark", palette: "void", backdrop: "stars" },
   abyss: { name: "Abyss", base: "dark", palette: "abyss", backdrop: "sea" },
   neon: { name: "Neon", base: "dark", palette: "neon" },
+  "proton-mail": { name: "Proton Mail", base: "dark", palette: "proton-mail" },
 } as const satisfies Record<Exclude<AppearancePreference, "dark">, NamedTheme>;
 
 /** The animation a palette's theme draws, if it has one. */
@@ -433,6 +441,20 @@ export const themePaletteOverrides = {
     primaryHover: "#FF66B8",
     primaryForeground: "#1A0414",
     link: "#3EE6FF",
+  }),
+  // Proton Mail Carbon: deep charcoal-slate surfaces with Proton blurple accent.
+  "proton-mail": tintedPalette({
+    background: "#15141A",
+    sidebar: "#1B1A23",
+    dialog: "#1E1D25",
+    card: "#25242E",
+    ink: "#F4F3F8",
+    tint: "#B5B0D0",
+    chatUser: "#322E4D",
+    primary: "#6D4AFF",
+    primaryHover: "#7D5EFF",
+    primaryForeground: "#FFFFFF",
+    link: "#9D8CFF",
   }),
 } as const satisfies Record<Exclude<ThemePalette, "default">, Partial<WebColorTokens>>;
 
