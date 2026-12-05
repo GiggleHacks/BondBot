@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "postinstall": "node patch-capacitor-tar.js"
   },
   "keywords": [],
   "author": "",
@@ -12,9 +13,12 @@
   "type": "commonjs",
   "dependencies": {
     "@capacitor/android": "^6.2.4",
-    "@capacitor/assets": "^3.0.5",
+    "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^6.2.4",
     "@capacitor/core": "^6.2.4",
     "sharp": "^0.35.6"
+  },
+  "overrides": {
+    "tar": "8.0.3"
   }
 }

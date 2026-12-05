@@ -20,7 +20,7 @@ sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" >/dev/nu
 echo "[3] project"
 mkdir -p app && cd app
 if [ ! -f package.json ]; then npm init -y >/dev/null; fi
-npm i --silent @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/assets@3 sharp >/dev/null 2>&1
+npm i --silent @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/assets@4 sharp >/dev/null 2>&1
 mkdir -p www assets
 echo '<!doctype html><title>BondBot</title><body style="background:#0a0a0a">' > www/index.html
 cat > capacitor.config.json <<JSON
