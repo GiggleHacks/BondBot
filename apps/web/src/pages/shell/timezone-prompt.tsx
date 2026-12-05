@@ -12,6 +12,7 @@ import {
 } from "@rakazo/ui-web";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { keepTimezone, keptTimezones } from "../../lib/locale/kept-timezone";
+import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -41,6 +42,7 @@ export function TimezonePrompt({
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [device, setDevice] = useState(localTimezone);
+  const askPrompt = bondbotFeatures.timezonePrompt.use();
   const kept = keptTimezones.use()[userId] ?? null;
   const step = timezone === undefined ? null : deviceTimezoneStep(device, timezone, kept);
   // Bumped on each return so a failed adoption is tried again.
@@ -86,7 +88,7 @@ export function TimezonePrompt({
     [],
   );
 
-  if (step !== "ask") return null;
+  if (step !== "ask" || !askPrompt) return null;
   const place = timeZonePlace(device);
   return (
     <AlertDialog

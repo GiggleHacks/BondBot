@@ -12,6 +12,7 @@ it("keeps the opt-in features off until chosen, and the rest on", async () => {
   const flags = await features({});
   expect(flags.botTintedBubbles.get()).toBe(false);
   expect(flags.connectAppsButton.get()).toBe(false);
+  expect(flags.timezonePrompt.get()).toBe(false);
   expect(flags.multiview.get()).toBe(true);
 });
 

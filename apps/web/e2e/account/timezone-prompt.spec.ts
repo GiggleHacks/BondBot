@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { Me } from "@rakazo/contracts";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openUserSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 test.use({ timezoneId: "Asia/Tokyo" });
 
@@ -16,6 +22,12 @@ async function openWithAccountIn(page: Page, prefix: string, zone: string) {
   await expect(page.getByTestId("timezone-prompt")).toHaveCount(0);
   await rpc(page, "preferences/update", { timezone: zone });
   await page.reload();
+  await expect(page.getByTestId("shell-root")).toHaveAttribute("data-ready", "true");
+  // BondBot keeps the timezone switch prompt off by default.
+  await expect(page.getByTestId("timezone-prompt")).toHaveCount(0);
+  const settings = await openUserSettings(page, "bondbot");
+  await settings.getByTestId("bondbot-feature-timezonePrompt").click();
+  await page.goto("/app");
   await expect(page.getByTestId("shell-root")).toHaveAttribute("data-ready", "true");
 }
 
