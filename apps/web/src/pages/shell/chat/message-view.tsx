@@ -578,7 +578,7 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "reasoning") {
-            return <ReasoningBlock key={i} reasoning={block.reasoning} />;
+            return <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />;
           }
           if (block.kind === "subagent") {
             const { botId } = message;

@@ -162,6 +162,32 @@ describe("desktop preload bridge", () => {
     expect(off).toHaveBeenCalledWith("desktop.mcpBrowser.callback", expect.any(Function));
   });
 
+  it("forwards server switch transition payloads without leaking the IPC event", () => {
+    const listeners: Array<(event: unknown, payload: unknown) => void> = [];
+    const on = vi.fn((_channel: string, handler: (event: unknown, payload: unknown) => void) => {
+      listeners.push(handler);
+    });
+    const off = vi.fn();
+    const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+
+    const received: unknown[] = [];
+    const unsubscribe = bridge.server!.onTransition!((payload) => received.push(payload));
+    expect(on).toHaveBeenCalledWith("desktop.server.transition", expect.any(Function));
+    const transition = {
+      snapshotDataUrl: null,
+      direction: 1 as const,
+      fromLabel: "One",
+      toLabel: "Two",
+      accentColor: "#3B82F6",
+    };
+    listeners[0]?.({ sender: "ipc-event" }, transition);
+    expect(received).toEqual([transition]);
+
+    unsubscribe();
+    expect(off).toHaveBeenCalledWith("desktop.server.transition", expect.any(Function));
+  });
+
   it("forwards captured codes without leaking the IPC event to the renderer", () => {
     const listeners: Array<(event: unknown, callback: unknown) => void> = [];
     const on = vi.fn((_channel: string, handler: (event: unknown, callback: unknown) => void) => {

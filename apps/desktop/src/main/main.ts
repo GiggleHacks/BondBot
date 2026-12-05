@@ -36,10 +36,11 @@ import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } f
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
-import { installServerHeaders } from "./setup/server-request-headers.js";
+import { syncSessionServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
+  HAS_CONFIGURED_CLOUD_URL,
   isRakazoHealth,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
@@ -360,22 +361,8 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     reportsErrors,
   });
 }
-let headerSession: Session | undefined;
 function configureHeaderSession(value: Session | undefined) {
-  if (headerSession) headerSession.webRequest.onBeforeSendHeaders(null);
-  headerSession = undefined;
-  if (
-    !value ||
-    !desktop.currentSetup?.headers ||
-    Object.keys(desktop.currentSetup.headers).length === 0
-  )
-    return;
-  headerSession = value;
-  installServerHeaders(
-    value,
-    () => desktop.currentSetup,
-    () => desktop.mainWindow?.webContents.id,
-  );
+  syncSessionServerHeaders(value, desktop.currentSetup, () => desktop.mainWindow?.webContents.id);
 }
 async function allowLocalSignupIn(value: Session, managedLocal: boolean) {
   const token = managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null;
@@ -945,15 +932,20 @@ app.whenReady().then(async () => {
     if (reachability.ok) {
       // A stack an earlier session left running is taken back when it answers at the saved address.
       if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
+      else if (target.source === "cloud" && desktop.currentSetup === null) {
+        desktop.currentSetup = { mode: "existing", serverUrl: target.url };
+      }
       await openInitialServer(target.url);
     } else {
-      // An unreachable first-launch Cloud lands in setup, where the other servers are.
+      // Unconfigured first launch lands calmly in Setup without a red error.
       showSetupWindow(
         target.source === "saved"
           ? t("Could not reconnect to the saved server. {detail}", {
               detail: reachability.error ?? "",
             })
-          : (reachability.error ?? null),
+          : HAS_CONFIGURED_CLOUD_URL
+            ? (reachability.error ?? null)
+            : null,
       );
     }
   } else {

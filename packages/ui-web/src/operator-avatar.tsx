@@ -24,10 +24,16 @@ function subscribe(listener: () => void) {
     requested = true;
     void bestEffort(
       "load operator avatars",
-      import("@rakazo/core/operator-avatars").then((module) => {
-        operators = module;
-        for (const notify of listeners) notify();
-      }),
+      import("@rakazo/core/operator-avatars").then(
+        (module) => {
+          operators = module;
+          for (const notify of listeners) notify();
+        },
+        (error) => {
+          requested = false;
+          throw error;
+        },
+      ),
     );
   }
   return () => listeners.delete(listener);

@@ -55,6 +55,7 @@ export type UpdaterFailure =
 
 const NO_RELEASES = [
   "404 not found",
+  "http 404",
   "no published versions",
   "cannot find latest.yml",
   "cannot find latest-mac.yml",
@@ -88,6 +89,10 @@ export function classifyUpdaterFailure(error: unknown): UpdaterFailure {
   // The Linux signature fetch keeps its download; a server it could not reach is transient,
   // while an HTTP error answer stays a fault so a broken release URL is still reported.
   if (error instanceof SignatureUnreachableError && error.status === undefined) {
+    return { kind: "offline", message: null };
+  }
+  // Unauthenticated launch checks wait quietly until the user signs in to download.
+  if (error instanceof Error && error.name === "ServerUpdateAuthError") {
     return { kind: "offline", message: null };
   }
   // The release host failing or rate limiting the feed passes; the next check retries it.

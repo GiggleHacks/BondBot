@@ -18,6 +18,9 @@ export function expiredVoiceNoteAudioWhere(cutoff: Date): Prisma.ArtifactWhereIn
   };
 }
 
+const EXPIRY_BATCH_SIZE = 100;
+const EXPIRY_MAX_PAGES = 10;
+
 /**
  * Deletes the audio of voice notes past their keep time, oldest first, a batch per call. The
  * message keeps its transcript; its player then says the audio has expired. Returns how many
@@ -30,34 +33,70 @@ export async function expireVoiceNoteAudio(
   onError: (error: unknown) => void,
   now = Date.now(),
 ): Promise<number> {
-  const rows = await runAsSystem("voice note: find expired audio", () =>
-    deps.prisma.artifact.findMany({
-      where: expiredVoiceNoteAudioWhere(new Date(now - VOICE_NOTE_AUDIO_KEEP_MS)),
-      select: { id: true, spaceId: true, userId: true },
-      orderBy: { createdAt: "asc" },
-      take: 100,
-    }),
-  );
+  const cutoff = new Date(now - VOICE_NOTE_AUDIO_KEEP_MS);
+  const baseWhere = expiredVoiceNoteAudioWhere(cutoff);
   let removed = 0;
-  for (const row of rows) {
-    try {
-      // A note that has not finished keeps its audio until it does.
-      const unfinished = await runAsSystem("voice note: check a note is finished", () =>
-        deps.prisma.voiceNote.count({ where: { artifactId: row.id, status: { not: "done" } } }),
-      );
-      if (unfinished) continue;
-      const actor = await actorFor(row);
-      await runAsTenant(actor, () => deleteFamily(actor, row.id));
+  let cursor: { id: string; createdAt: Date } | null = null;
+
+  for (let page = 0; page < EXPIRY_MAX_PAGES && removed < EXPIRY_BATCH_SIZE; page += 1) {
+    const rows = await runAsSystem("voice note: find expired audio", () =>
+      deps.prisma.artifact.findMany({
+        where: cursor
+          ? {
+              AND: [
+                baseWhere,
+                {
+                  OR: [
+                    { createdAt: { gt: cursor.createdAt } },
+                    { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+                  ],
+                },
+              ],
+            }
+          : baseWhere,
+        select: { id: true, spaceId: true, userId: true, createdAt: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: EXPIRY_BATCH_SIZE,
+      }),
+    );
+    if (rows.length === 0) break;
+    const last = rows[rows.length - 1]!;
+    cursor = { id: last.id, createdAt: last.createdAt };
+
+    const ids = rows.map((row) => row.id);
+    // Batch unfinished check in one query instead of one count query per artifact.
+    const unfinishedRows = await runAsSystem("voice note: check unfinished notes", () =>
+      deps.prisma.voiceNote.findMany({
+        where: { artifactId: { in: ids }, status: { not: "done" } },
+        select: { artifactId: true },
+      }),
+    );
+    const unfinishedIds = new Set(
+      unfinishedRows.map((entry) => entry.artifactId).filter((id): id is string => Boolean(id)),
+    );
+
+    const clearedIds: string[] = [];
+    for (const row of rows) {
+      if (removed >= EXPIRY_BATCH_SIZE) break;
+      if (unfinishedIds.has(row.id)) continue;
+      try {
+        const actor = await actorFor(row);
+        await runAsTenant(actor, () => deleteFamily(actor, row.id));
+        clearedIds.push(row.id);
+        removed += 1;
+      } catch (error) {
+        onError(error);
+      }
+    }
+    if (clearedIds.length > 0) {
       await runAsSystem("voice note: forget expired audio", () =>
         deps.prisma.voiceNote.updateMany({
-          where: { artifactId: row.id },
+          where: { artifactId: { in: clearedIds } },
           data: { artifactId: null },
         }),
       );
-      removed += 1;
-    } catch (error) {
-      onError(error);
     }
+    if (rows.length < EXPIRY_BATCH_SIZE) break;
   }
   return removed;
 }

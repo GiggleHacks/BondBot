@@ -234,3 +234,24 @@ export function glyph(pen: Pen, x: number, y: number, character: string, color: 
     if (bits[i] === "1")
       pen.rect(x + (i % 3) * scale, y + Math.floor(i / 3) * scale, scale, scale, color);
 }
+
+/** Blends a 3x5 glyph directly into a 64x64 pixel buffer without scanning the full canvas. */
+export function blendGlyph(
+  out: Uint32Array,
+  x: number,
+  y: number,
+  character: string,
+  color: number,
+  visibility: number,
+) {
+  const bits = FONT[character];
+  if (!bits) return;
+  for (let i = 0; i < 15; i++) {
+    if (bits[i] !== "1") continue;
+    const px = x + (i % 3);
+    const py = y + Math.floor(i / 3);
+    if (px < 0 || py < 0 || px >= N || py >= N) continue;
+    const index = py * N + px;
+    out[index] = mix(out[index]!, color, visibility);
+  }
+}

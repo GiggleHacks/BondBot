@@ -73,7 +73,10 @@ export default function BondBotSettings() {
   const playerRef = useRef<AudioPlayer | null>(null);
   const subRef = useRef<{ remove: () => void } | null>(null);
 
+  const previewTokenRef = useRef(0);
+
   function stopPreview() {
+    previewTokenRef.current += 1;
     subRef.current?.remove();
     subRef.current = null;
     const active = playerRef.current;
@@ -99,17 +102,23 @@ export default function BondBotSettings() {
     }
     const seq = (playing?.seq ?? 0) + 1;
     stopPreview();
+    const token = previewTokenRef.current;
     setPlaying({ id, seq });
     try {
       const { createAudioPlayer } = await import("expo-audio");
+      if (token !== previewTokenRef.current) return;
       const player = createAudioPlayer(SOUND_ASSETS[id]);
+      if (token !== previewTokenRef.current) {
+        player.remove();
+        return;
+      }
       playerRef.current = player;
       subRef.current = player.addListener("playbackStatusUpdate", (status) => {
         if (status.didJustFinish && playerRef.current === player) stopPreview();
       });
       player.play();
     } catch {
-      stopPreview();
+      if (token === previewTokenRef.current) stopPreview();
     }
   }
 

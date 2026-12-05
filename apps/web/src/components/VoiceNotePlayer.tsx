@@ -96,7 +96,13 @@ export function VoiceNotePlayer({
   const root = useRef<HTMLDivElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const controller = useRef({ pause: () => audio.current?.pause() });
-  const life = useRef({ gone: false, loading: false, url: undefined as string | undefined });
+  const life = useRef({
+    generation: 0,
+    loading: false,
+    url: undefined as string | undefined,
+  });
+  const durationRef = useRef(0);
+  const barsCountRef = useRef(VOICE_NOTE_BARS);
   const playWhenReady = useRef(false);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error" | "expired">("idle");
   const [src, setSrc] = useState<string>();
@@ -110,11 +116,13 @@ export function VoiceNotePlayer({
 
   const duration =
     analysed !== null && Number.isFinite(analysed) && analysed > 0 ? analysed : metaDuration;
+  durationRef.current = duration;
+  barsCountRef.current = peaks.length;
   const fraction = duration > 0 ? Math.min(1, time / duration) : 0;
 
   useEffect(() => {
     const state = life.current;
-    state.gone = false;
+    state.generation += 1;
     state.loading = false;
     playWhenReady.current = false;
     setStatus("idle");
@@ -126,7 +134,8 @@ export function VoiceNotePlayer({
     setPlaying(false);
     setStarted(false);
     return () => {
-      state.gone = true;
+      state.generation += 1;
+      state.loading = false;
       if (state.url) {
         URL.revokeObjectURL(state.url);
         state.url = undefined;
@@ -138,27 +147,35 @@ export function VoiceNotePlayer({
   const load = useCallback(
     async (thenPlay: boolean) => {
       const state = life.current;
-      if (state.loading || state.gone || state.url) return;
+      const gen = state.generation;
+      if (state.loading || state.url) return;
       state.loading = true;
       if (thenPlay) playWhenReady.current = true;
       setStatus("loading");
       try {
         const bytes = await fetchArtifactBytes(target, artifactId);
-        if (state.gone) return;
-        state.url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
+        if (state.generation !== gen) return;
+        const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
+        if (state.generation !== gen) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        state.url = url;
         // Playback starts now; the real waveform replaces the placeholder once it is decoded.
-        setSrc(state.url);
+        setSrc(url);
         setStatus("ready");
         void analyse(bytes).then((result) => {
-          if (state.gone || !result) return;
+          if (state.generation !== gen || !result) return;
           setPeaks(result.peaks);
           setAnalysed(result.duration);
         });
       } catch (error) {
         // BondBot: recordings are deleted after two weeks; the transcript stays in the message.
-        if (!state.gone) setStatus(errorCode(error) === "NOT_FOUND" ? "expired" : "error");
+        if (state.generation === gen) {
+          setStatus(errorCode(error) === "NOT_FOUND" ? "expired" : "error");
+        }
       } finally {
-        state.loading = false;
+        if (state.generation === gen) state.loading = false;
       }
     },
     [target, artifactId, mimeType],
@@ -185,13 +202,27 @@ export function VoiceNotePlayer({
     return () => observer.disconnect();
   }, [load, size]);
 
-  // A smooth progress bar while playing: timeupdate alone only fires a few times a second.
+  // A smooth progress bar while playing without 60-120Hz React re-renders: only update state
+  // when a new waveform bar lights up or the displayed integer second ticks over.
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
+    let lastBar = -1;
+    let lastSec = -1;
     const tick = () => {
       const element = audio.current;
-      if (element) setTime(element.currentTime);
+      if (element) {
+        const nextTime = element.currentTime;
+        const dur = durationRef.current;
+        const nextBar =
+          dur > 0 ? Math.round(Math.min(1, nextTime / dur) * barsCountRef.current) : 0;
+        const nextSec = Math.floor(nextTime);
+        if (nextBar !== lastBar || nextSec !== lastSec) {
+          lastBar = nextBar;
+          lastSec = nextSec;
+          setTime(nextTime);
+        }
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);

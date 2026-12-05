@@ -35,7 +35,12 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     change: () => ipcRenderer.invoke("desktop.server.change"),
     list: () => ipcRenderer.invoke("desktop.server.list"),
     switchTo: (serverUrl) => ipcRenderer.invoke("desktop.server.switchTo", serverUrl),
-    onTransition: subscribe("desktop.server.transition"),
+    onTransition: (listener) => {
+      // The IpcRendererEvent stays in the preload: the renderer only sees the transition payload.
+      const handler = (_event, transition) => listener(transition);
+      ipcRenderer.on("desktop.server.transition", handler);
+      return () => ipcRenderer.off("desktop.server.transition", handler);
+    },
     onListChanged: subscribe("desktop.server.listChanged"),
   },
   settings: {
