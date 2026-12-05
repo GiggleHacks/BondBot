@@ -1,12 +1,8 @@
 import { Hono } from "hono";
 import { expect, it } from "vitest";
 import { loadEnv } from "../env.js";
+import { baseTestEnv as base } from "../test-env.js";
 import { mountAuthCapabilities } from "./auth-capabilities.js";
-
-const base = {
-  DATABASE_URL: "postgres://rakazo:rakazo@127.0.0.1:5433/rakazo",
-  NODE_ENV: "test",
-};
 
 async function capabilities(saved: Record<string, unknown> | null) {
   const app = new Hono();
