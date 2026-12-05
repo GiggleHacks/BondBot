@@ -117,6 +117,32 @@ class TunnelHealthTests(unittest.TestCase):
         health.record_tunnel_probe(self.cache, "wg-br-11", False, 105.0, immediate=True)
         self.assertIs(health.tunnel_reachable(self.cache, "wg-br-11"), False)
 
+    def test_trace_falls_back_when_primary_endpoint_fails(self):
+        def fallback_sh(args, timeout=8):
+            if args[-1] == health.TRACE_URL:
+                return 28, "", "timeout"
+            if args[-1] == health.FALLBACK_IP_URLS[0]:
+                return 0, "198.51.100.42\n\ntime_connect=0.055\n", ""
+            return 1, "", "unexpected"
+
+        ip, country, latency = health.trace_through(fallback_sh, "wgrk_test", 4)
+        self.assertEqual((ip, country, latency), ("198.51.100.42", None, 55))
+
+    def test_probe_tunnels_records_exit_telemetry(self):
+        health.probe_tunnels(
+            self.profiles,
+            self.cache,
+            "198.51.100.1",
+            fake_sh_ok("203.0.113.77", "JP"),
+            100.0,
+            self.lock,
+        )
+        info = health.tunnel_probe_info(self.cache, "wg-br-11")
+        self.assertEqual(info["exitIp"], "203.0.113.77")
+        self.assertEqual(info["exitCountry"], "JP")
+        self.assertEqual(info["latencyMs"], 40)
+        self.assertIsNone(info["failReason"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

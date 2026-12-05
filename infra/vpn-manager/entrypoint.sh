@@ -1,12 +1,19 @@
 #!/bin/sh
-# Use the firewall backend the host already uses: rules written through the other one would
-# sit in a table Docker and the kernel's active ruleset never look at.
+# Use the firewall backend the host's Docker daemon already uses: rules written through
+# the other backend sit in a table Docker and the kernel's active ruleset never inspect.
 set -eu
+has_docker_user() { "$1" -L DOCKER-USER -n >/dev/null 2>&1; }
 count() { "$1" 2>/dev/null | grep -c '^-' || true; }
-legacy=$(count iptables-legacy-save)
-nft=$(count iptables-nft-save)
-mode=nft
-[ "${legacy:-0}" -gt "${nft:-0}" ] && mode=legacy
+if has_docker_user iptables-nft && ! has_docker_user iptables-legacy; then
+  mode=nft
+elif has_docker_user iptables-legacy && ! has_docker_user iptables-nft; then
+  mode=legacy
+else
+  legacy=$(count iptables-legacy-save)
+  nft=$(count iptables-nft-save)
+  mode=nft
+  [ "${legacy:-0}" -gt "${nft:-0}" ] && mode=legacy
+fi
 mkdir -p /usr/local/rakazo-bin
 for tool in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do
   ln -sf "$(command -v "${tool%%-*}-$mode${tool#"${tool%%-*}"}")" "/usr/local/rakazo-bin/$tool"

@@ -47,10 +47,10 @@ Or configure it manually on the host:
 
 ### Without Docker for the VPN manager
 
-The manager is `infra/vpn-manager/rakazo-vpn-manager.py` and the four `rakazo_vpn_*.py` modules
-beside it (`rakazo_vpn_http.py`, `rakazo_vpn_profiles.py`, `rakazo_vpn_tunnels.py`,
-`rakazo_vpn_health.py`). Copy all five to one folder. It can also run as root straight on the host (this is how
-the original Unraid install runs it). It needs
+The manager is `infra/vpn-manager/rakazo-vpn-manager.py` and the five `rakazo_vpn_*.py` modules
+beside it (`rakazo_vpn_events.py`, `rakazo_vpn_http.py`, `rakazo_vpn_profiles.py`,
+`rakazo_vpn_tunnels.py`, `rakazo_vpn_health.py`). Copy all six to one folder. It can also run as
+root straight on the host (this is how the original Unraid install runs it). It needs
 `python3`, `wg`, `wg-quick`, `ip`, `iptables`, `curl` and the `docker` CLI. Point it at a folder
 with `RAKAZO_VPN_PROFILES_DIR`, start it at boot, and mount `/var/run/rakazo-vpn` into the
 supervisor. Run its tests with `python3 infra/vpn-manager/test/test_vpn_manager.py`.
@@ -81,6 +81,11 @@ router setup. Pick a file that sends **all** traffic through the VPN.
   to upload one). The bot gets its own computer behind that VPN, with the Kill Switch on.
 - **Existing bot:** click the bot's VPN chip (the small flag by its name) and pick a country.
   Switch **Lock to VPN (Kill Switch)** on or off there.
+- **Backup VPNs & failover:** open **Backup VPNs (if primary fails)** in the bot's VPN menu (or
+  in **New bot**) to add ordered fallback VPNs. By default, if the primary VPN drops, BondBot keeps
+  the Kill Switch active and prompts you for permission to switch to the next working fallback (or
+  lets you pick another). Turn on **Auto-switch** if you want BondBot to fail over to your next
+  healthy backup VPN automatically without waiting for confirmation.
 - **Remove:** the trash button on a file. A VPN still used by a bot cannot be removed until
   that bot gets another VPN.
 

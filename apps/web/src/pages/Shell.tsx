@@ -20,6 +20,7 @@ import { IncomingCall } from "../components/call/IncomingCall";
 import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
 import { PageViewHost } from "../components/pages/PageViewHost";
+import { GlobalVpnSwitchPrompts } from "../components/vpn/VpnSwitchPromptBanner";
 import { authClient } from "../lib/auth/auth";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
@@ -896,6 +897,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       />
 
       <PageViewHost />
+      <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
       <IncomingCall
         bots={[]}
         transcribe={false}

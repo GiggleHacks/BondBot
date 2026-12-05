@@ -34,12 +34,16 @@ from http.server import ThreadingHTTPServer
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import rakazo_vpn_events as events  # noqa: E402
 import rakazo_vpn_http  # noqa: E402
 import rakazo_vpn_tunnels  # noqa: E402
 from rakazo_vpn_health import (  # noqa: E402
+    FALLBACK_IP_URLS,
+    parse_plain_ip,
     probe_tunnels,
     record_tunnel_probe,
     trace_through,
+    tunnel_probe_info,
     tunnel_reachable,
 )
 from rakazo_vpn_http import (  # noqa: E402,F401
@@ -68,11 +72,16 @@ from rakazo_vpn_profiles import (  # noqa: E402,F401
 )
 
 from rakazo_vpn_tunnels import (  # noqa: E402,F401
+    build_policy_payloads,
     cleanup_legacy_single_tunnel,
     clear_rules,
     configure_tunnel,
+    ensure_forward_hook_position,
+    ensure_jump,
     ensure_tunnel_up,
+    flush_bridge_conntrack,
     remove_orphan_tunnels,
+    restore_table,
     teardown_tunnel,
 )
 
@@ -277,6 +286,8 @@ def add_profile(config: object, name: object, owner: object) -> dict:
                     pass
             raise
         PROFILES[pid] = prof
+        events.invalidate_snapshot()
+        events.broadcast_change("profile_added")
         log(f"profile {pid} added for {owner}")
         return profile_public(prof)
 
@@ -300,6 +311,8 @@ def remove_profile(pid: str, owner: object) -> None:
                 pass
         PROFILES.pop(pid, None)
         TUNNEL_PROBE_CACHE.pop(pid, None)
+        events.invalidate_snapshot()
+        events.broadcast_change("profile_removed")
         log(f"profile {pid} removed")
 
 
@@ -334,7 +347,19 @@ def test_profile(pid: str) -> dict:
     else:
         result = "no_internet"
     with LOCK:
-        record_tunnel_probe(TUNNEL_PROBE_CACHE, pid, result == "connected", time.time(), immediate=True)
+        record_tunnel_probe(
+            TUNNEL_PROBE_CACHE,
+            pid,
+            result == "connected",
+            time.time(),
+            immediate=True,
+            exit_ip=exit_ip if result == "connected" else None,
+            exit_country=exit_country if result == "connected" else None,
+            latency_ms=latency if result == "connected" else None,
+            fail_reason=None if result == "connected" else result,
+        )
+    events.invalidate_snapshot()
+    events.broadcast_change("profile_tested")
     status = collect_tunnel_statuses([prof])[0]
 
     if result == "connected" and exit_country and prof["countryCode"] == "UN" and prof.get("owner"):
@@ -389,15 +414,20 @@ def tunnel_status(profile: dict) -> dict:
         up = age < STALE_AFTER
     else:
         # Allow a brief window right after interface creation for initial handshake.
-        up = (time.time() - STARTED_AT) < STARTUP_GRACE
+        up = (time.time() - float(profile.get("upAt", STARTED_AT))) < STARTUP_GRACE
     if up and tunnel_reachable(TUNNEL_PROBE_CACHE, profile["id"]) is False:
         up = False
+    probe_info = tunnel_probe_info(TUNNEL_PROBE_CACHE, profile["id"])
 
     return {
         **profile_public(profile),
         "up": up,
         "handshakeAgeSec": age,
         "endpoint": endpoint,
+        "exitIp": probe_info["exitIp"],
+        "exitCountry": probe_info["exitCountry"],
+        "latencyMs": probe_info["latencyMs"],
+        "failReason": probe_info["failReason"],
     }
 
 
@@ -451,85 +481,21 @@ def collect_tunnel_statuses(profiles: list[dict]) -> list[dict]:
         elif age is not None:
             up = age < STALE_AFTER
         else:
-            up = (now - STARTED_AT) < STARTUP_GRACE
+            up = (now - float(profile.get("upAt", STARTED_AT))) < STARTUP_GRACE
         if up and tunnel_reachable(TUNNEL_PROBE_CACHE, profile["id"]) is False:
             up = False
+        probe_info = tunnel_probe_info(TUNNEL_PROBE_CACHE, profile["id"])
         out.append({
             **profile_public(profile),
             "up": up,
             "handshakeAgeSec": age,
             "endpoint": endpoints.get(iface),
+            "exitIp": probe_info["exitIp"],
+            "exitCountry": probe_info["exitCountry"],
+            "latencyMs": probe_info["latencyMs"],
+            "failReason": probe_info["failReason"],
         })
     return out
-
-
-def ensure_jump(base: list[str], chain: str, jump: str) -> None:
-    """Keep exactly one `-i rakazo-c+ -j <jump>` rule at the top of `chain`.
-
-    The new rule goes in before any stale copy is deleted (by index), so the jump is never absent.
-    """
-    wanted = f"-A {chain} -i rakazo-c+ -j {jump}"
-    rc, out, err = sh([*base, "-S", chain])
-    if rc != 0:
-        raise RuntimeError(f"{base[0]} -S {chain} failed: {err}")
-    rules = [l.strip() for l in out.splitlines() if l.strip().startswith(f"-A {chain} ")]
-    hits = [i for i, l in enumerate(rules, 1) if l == wanted]
-    if not hits or hits[0] != 1:
-        rc, _, err = sh([*base, "-I", chain, "1", "-i", "rakazo-c+", "-j", jump])
-        if rc != 0:
-            raise RuntimeError(f"{base[0]} -I {chain} failed: {err}")
-        hits = [1] + [h + 1 for h in hits]
-    for idx in reversed(hits[1:]):
-        rc, _, err = sh([*base, "-D", chain, str(idx)])
-        if rc != 0:
-            raise RuntimeError(f"{base[0]} -D {chain} {idx} failed: {err}")
-
-
-def ensure_forward_hook_position() -> None:
-    """Keep the jumps to RAKAZO-VPN-KS / RAKAZO-VPN-MANGLE at rule #1 (above DOCKER-FORWARD) and block IPv6."""
-    ensure_jump(IPT, "FORWARD", KS_CHAIN)
-    ensure_jump([*IPT, "-t", "mangle"], "PREROUTING", MANGLE_CHAIN)
-    try:
-        ensure_jump(IPT6, "FORWARD", "DROP")
-    except RuntimeError as exc:
-        # Hosts without usable ip6tables never carried IPv6 for the computers; do not block IPv4 policy on it.
-        log(f"ipv6 FORWARD drop not ensured: {exc}")
-
-
-def restore_table(payload: str) -> None:
-    """Apply one table's rules in a single atomic iptables-restore transaction (only declared chains are touched)."""
-    rc, _, err = sh(["iptables-restore", "-w", "--noflush"], timeout=20, input_text=payload)
-    if rc != 0:
-        raise RuntimeError(f"iptables-restore failed (rc={rc}), previous rules kept: {err}")
-
-
-def build_policy_payloads(tunnels: dict[str, dict]) -> tuple[str, str]:
-    """iptables-restore payloads (filter, mangle) for RAKAZO-VPN-KS and RAKAZO-VPN-MANGLE from STATE + tunnel health."""
-    mangle_rules: list[str] = []
-    ks_rules = [f"-A {KS_CHAIN} -o rakazo-c+ -j RETURN"]
-
-    for bridge, cfg in sorted(STATE["bridges"].items()):
-        if not BRIDGE_RE.fullmatch(bridge):
-            continue
-        pid = cfg.get("profile")
-        locked = bool(cfg.get("locked", False))
-        prof = PROFILES.get(pid) if pid else None
-        t_info = tunnels.get(pid) if pid else None
-
-        if prof and (locked or (t_info and t_info["up"])):
-            mangle_rules.append(
-                f"-A {MANGLE_CHAIN} -i {bridge} -j MARK --set-xmark {prof['markHex']}/0xffff"
-            )
-
-        if locked:
-            if prof:
-                ks_rules.append(f"-A {KS_CHAIN} -i {bridge} -o {prof['iface']} -j RETURN")
-            ks_rules.append(f"-A {KS_CHAIN} -i {bridge} -j DROP")
-
-    def table(name: str, chain: str, rules: list[str]) -> str:
-        return "\n".join([f"*{name}", f":{chain} - [0:0]", f"-F {chain}", *rules, "COMMIT"]) + "\n"
-
-    return table("filter", KS_CHAIN, ks_rules), table("mangle", MANGLE_CHAIN, mangle_rules)
 
 
 def apply_iptables_policies() -> dict[str, dict]:
@@ -570,18 +536,26 @@ def refresh_host_ip() -> tuple[str | None, str | None]:
 
 def list_bot_containers_checked() -> tuple[bool, dict[str, str]]:
     """Return (ok, mapping of bridge_name -> container_name) for running bot containers."""
-    rc, out, err = sh(["docker", "ps", "--format", "{{.Names}}"], timeout=6)
+    rc, out, err = sh(["docker", "ps", "--format", '{{.Names}}\t{{.Label "rakazo.botId"}}'], timeout=6)
     if rc != 0:
         log(f"docker ps failed (rc={rc}): {err}")
         return False, {}
     mapping: dict[str, str] = {}
-    for name in out.split():
-        m = BOT_CONTAINER_RE.match(name)
-        if not m:
+    for line in out.splitlines():
+        raw = line.strip()
+        if not raw:
             continue
-        home_key = m.group(1)
-        bridge = bridge_for_home_key(home_key)
-        mapping[bridge] = name
+        parts = raw.split("\t", 1)
+        name = parts[0].strip()
+        label_id = parts[1].strip() if len(parts) > 1 else ""
+        if label_id:
+            home_key = label_id
+        else:
+            m = BOT_CONTAINER_RE.match(name)
+            if not m:
+                continue
+            home_key = m.group(1)
+        mapping[bridge_for_home_key(home_key)] = name
     return True, mapping
 
 
@@ -607,6 +581,21 @@ def probe_one_container(bridge: str, container_name: str) -> tuple[str, dict]:
                 "containerName": container_name,
                 "exitIp": ip,
                 "exitCountry": loc,
+                "reachable": True,
+                "probedAt": int(time.time()),
+            }
+    # Fallback probe over DNS-named endpoint when 1.1.1.1 edge blocks the VPN IP.
+    rc2, out2, _ = sh(
+        ["docker", "exec", container_name, "curl", "-4", "-s", "--max-time", "5", FALLBACK_IP_URLS[0]],
+        timeout=8,
+    )
+    if rc2 == 0 and out2:
+        ip2 = parse_plain_ip(out2)
+        if ip2:
+            return bridge, {
+                "containerName": container_name,
+                "exitIp": ip2,
+                "exitCountry": None,
                 "reachable": True,
                 "probedAt": int(time.time()),
             }
@@ -724,18 +713,20 @@ def build_snapshot() -> dict:
             if not is_running:
                 status = "stopped"
             elif locked:
-                if not t_info or not t_info["up"] or not reachable:
+                if not t_info or not t_info["up"]:
                     status = "blocked"
-                elif host_ip and exit_ip == host_ip:
+                elif probe is None:
+                    status = "starting"
+                elif not reachable or (host_ip and exit_ip == host_ip):
                     status = "blocked"
                 else:
                     status = "vpn"
             elif profile_id:
                 if not t_info or not t_info["up"]:
                     status = "fallback"
-                elif not reachable:
-                    status = "blocked"
-                elif host_ip and exit_ip == host_ip:
+                elif probe is None:
+                    status = "starting"
+                elif not reachable or (host_ip and exit_ip == host_ip):
                     status = "fallback"
                 else:
                     status = "vpn"
@@ -763,6 +754,30 @@ def build_snapshot() -> dict:
             "bridges": bridges_out,
             "updated": int(time.time()),
         }
+
+
+_DEFAULT_BUILD_SNAPSHOT = build_snapshot
+
+
+def get_snapshot(force: bool = False) -> dict:
+    """Serve a fresh cached snapshot so frequent status reads do not serialize on shell probes."""
+    if build_snapshot is not _DEFAULT_BUILD_SNAPSHOT:
+        return build_snapshot()
+    if not force:
+        cached = events.get_cached_snapshot()
+        if cached is not None:
+            return cached
+    snap = build_snapshot()
+    events.publish_snapshot(snap)
+    return snap
+
+
+def _probe_bridge_async(bridge: str) -> None:
+    try:
+        probe_bridges({bridge})
+        events.publish_snapshot(build_snapshot(), force_broadcast=True)
+    except Exception as exc:
+        log(f"async probe for {bridge} failed: {exc}")
 
 
 def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict:
@@ -794,9 +809,16 @@ def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict
             except Exception as exc:
                 log(f"rules rollback apply failed: {exc}")
             raise
+        # Clear cached reachability immediately even if the container is currently stopped.
+        LAST_GOOD.pop(bridge, None)
+        PROBE_FAILS.pop(bridge, None)
+        PROBE_CACHE.pop(bridge, None)
+        events.invalidate_snapshot()
 
-    probe_bridges({bridge})
-    snap = build_snapshot()
+    flush_bridge_conntrack(bridge)
+    snap = get_snapshot(force=True)
+    events.broadcast_change("bridge_policy")
+    threading.Thread(target=_probe_bridge_async, args=(bridge,), daemon=True).start()
     return snap["bridges"].get(bridge, {"bridge": bridge, "profile": profile_id, "locked": locked, "state": "stopped"})
 
 
@@ -841,8 +863,11 @@ def reconcile_bridges(desired: dict[str, dict]) -> dict:
     with LOCK:
         LAST_GOOD.clear()
         PROBE_FAILS.clear()
+        events.invalidate_snapshot()
     probe_bridges(None)
-    return build_snapshot()
+    snap = get_snapshot(force=True)
+    events.broadcast_change("reconcile")
+    return snap
 
 
 class _Manager:
@@ -859,23 +884,35 @@ TUNNEL_RETRY: dict[str, tuple[int, float]] = {}  # profile id -> (failures, next
 
 
 def retry_missing_tunnels(now: float) -> None:
-    """Bring up tunnels whose interface is missing (DNS not ready at boot), backing off to 5 min."""
+    """Bring up missing tunnels and rebuild stalled/unhealthy ones, backing off to 5 min."""
     with LOCK:
         profiles = [dict(p) for p in PROFILES.values()]
     for pid in set(TUNNEL_RETRY) - {p["id"] for p in profiles}:
         del TUNNEL_RETRY[pid]
     for prof in profiles:
-        fails, next_at = TUNNEL_RETRY.get(prof["id"], (0, 0.0))
-        if now < next_at or sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0:
+        pid = prof["id"]
+        fails, next_at = TUNNEL_RETRY.get(pid, (0, 0.0))
+        if now < next_at:
+            continue
+        link_exists = sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0
+        probe_info = tunnel_probe_info(TUNNEL_PROBE_CACHE, pid)
+        probe_failed = tunnel_reachable(TUNNEL_PROBE_CACHE, pid) is False and probe_info["fails"] >= 2
+        if link_exists and not probe_failed:
             continue
         try:
             with LOCK:
-                if prof["id"] in PROFILES:
+                if pid in PROFILES:
                     ensure_tunnel_up(prof)
-            TUNNEL_RETRY.pop(prof["id"], None)
+                    if probe_failed:
+                        TUNNEL_PROBE_CACHE.pop(pid, None)
+            TUNNEL_RETRY[pid] = (0, now + 30) if probe_failed else (0, 0.0)
+            if not probe_failed:
+                TUNNEL_RETRY.pop(pid, None)
+            else:
+                log(f"rebuilt stalled tunnel for profile {pid}")
         except Exception as exc:
-            TUNNEL_RETRY[prof["id"]] = (fails + 1, now + min(300, 15 * 2**fails))
-            log(f"profile {prof['id']} tunnel retry failed: {exc}")
+            TUNNEL_RETRY[pid] = (fails + 1, now + min(300, 15 * 2**fails))
+            log(f"profile {pid} tunnel retry failed: {exc}")
 
 
 def monitor_loop(stop_event: threading.Event) -> None:
@@ -891,6 +928,7 @@ def monitor_loop(stop_event: threading.Event) -> None:
             print(f"[rakazo-vpn-manager] monitor apply error: {exc}", file=sys.stderr, flush=True)
         try:
             probe_bridges(None)
+            events.publish_snapshot(build_snapshot())
         except Exception as exc:
             print(f"[rakazo-vpn-manager] monitor error: {exc}", file=sys.stderr, flush=True)
         stop_event.wait(12)

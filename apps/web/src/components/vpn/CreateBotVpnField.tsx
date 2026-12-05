@@ -3,6 +3,7 @@ import { Checkbox, Disclosure, Field, FieldLabel, OptionSelect } from "@rakazo/u
 import { useId, useMemo, useState } from "react";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
 import { useVpnTest } from "./use-vpn-test";
+import { VpnFallbackEditor } from "./VpnFallbackEditor";
 import { VpnTestReadout } from "./VpnTestReadout";
 import { vpnProfileLabel } from "./vpn-labels";
 import { sortVpnProfiles } from "./vpn-upload";
@@ -12,6 +13,10 @@ export interface NewBotVpnChoice {
   profile: string | null;
   /** Kill Switch: the bot's computer never goes online without the VPN. */
   locked: boolean;
+  /** Ordered backup VPN profile IDs tried or offered if the primary fails. */
+  fallbackProfiles?: string[];
+  /** Automatically fail over to a healthy configured backup without asking first. */
+  autoFallback?: boolean;
 }
 
 const NO_VPN = "none";
@@ -78,10 +83,12 @@ export function CreateBotVpnField({
             onValueChange={(next) =>
               onChange(
                 next === NO_VPN
-                  ? { profile: null, locked: false }
+                  ? { profile: null, locked: false, fallbackProfiles: [], autoFallback: false }
                   : {
                       profile: next,
                       locked: value.profile ? value.locked : overview.killSwitchAvailable,
+                      fallbackProfiles: (value.fallbackProfiles ?? []).filter((id) => id !== next),
+                      autoFallback: value.autoFallback ?? false,
                     },
               )
             }
@@ -102,12 +109,46 @@ export function CreateBotVpnField({
           <Checkbox
             id={lockId}
             checked={value.locked}
-            onCheckedChange={(checked) => onChange({ profile: selected, locked: checked === true })}
+            onCheckedChange={(checked) =>
+              onChange({
+                profile: selected,
+                locked: checked === true,
+                fallbackProfiles: value.fallbackProfiles,
+                autoFallback: value.autoFallback,
+              })
+            }
           />
           <FieldLabel htmlFor={lockId} className="font-normal">
             Block the internet if the VPN stops working
           </FieldLabel>
         </Field>
+      ) : null}
+      {selected && profiles.length > 1 ? (
+        <Disclosure
+          summary={
+            <span className="text-body-sm text-muted-foreground">
+              {value.fallbackProfiles?.length
+                ? `Backup VPNs (${value.fallbackProfiles.length})`
+                : "Add backup VPNs if this one fails"}
+            </span>
+          }
+          contentClassName="pt-2"
+        >
+          <VpnFallbackEditor
+            primaryProfile={selected}
+            profiles={profiles}
+            fallbackProfiles={value.fallbackProfiles ?? []}
+            autoFallback={Boolean(value.autoFallback)}
+            onChange={(next) =>
+              onChange({
+                profile: selected,
+                locked: value.locked,
+                fallbackProfiles: next.fallbackProfiles,
+                autoFallback: next.autoFallback,
+              })
+            }
+          />
+        </Disclosure>
       ) : null}
       {lastUpload?.failed.length ? (
         <VpnUploadSummary result={{ added: [], failed: lastUpload.failed }} />

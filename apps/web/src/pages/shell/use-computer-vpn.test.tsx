@@ -25,6 +25,7 @@ vi.mock("../../lib/vpn-sounds", () => ({
   primeVpnAudio: mocks.primeVpnAudio,
 }));
 
+import { vpnChanges } from "../../lib/query/space-changes";
 import { useComputerVpn } from "./use-computer-vpn";
 
 function overviewWith(state: "vpn" | "blocked" | "fallback"): ComputerVpnOverview {
@@ -201,5 +202,47 @@ describe("useComputerVpn outage alerts", () => {
     expect(mocks.toastError.mock.calls[0]?.[0]).toContain("BrazilFriend");
     expect(mocks.toastError.mock.calls[0]?.[0]).not.toContain("DirectBot");
     expect(mocks.toastWarning).not.toHaveBeenCalled();
+  });
+
+  it("refreshes reactively on server vpn change signals and resolves fallback switch prompts", async () => {
+    const vpnState = vi.fn(async () => overviewWith("vpn"));
+    const switchedOverview = overviewWith("vpn");
+    const resolveVpnSwitchPrompt = vi.fn(async () => switchedOverview);
+    let controller: ReturnType<typeof useComputerVpn> | null = null;
+
+    function Harness() {
+      controller = useComputerVpn({
+        rpc: {
+          computer: { vpnState, setVpn: vi.fn(), resolveVpnSwitchPrompt },
+        } as unknown as Parameters<typeof useComputerVpn>[0]["rpc"],
+        spaceId: "space-1",
+        refreshBots: async () => undefined,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    expect(vpnState).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vpnChanges.dispatchEvent(new Event("change"));
+    });
+    expect(vpnState).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await controller?.resolveSwitchPrompt?.({
+        promptId: "prompt-1",
+        action: "switch",
+        targetProfile: "wg-br-11",
+      });
+    });
+    expect(resolveVpnSwitchPrompt).toHaveBeenCalledWith({
+      promptId: "prompt-1",
+      action: "switch",
+      targetProfile: "wg-br-11",
+    });
+    expect(mocks.playVpnSound).toHaveBeenCalledWith("vpn-on");
   });
 });
