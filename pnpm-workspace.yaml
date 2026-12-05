@@ -108,3 +108,11 @@ allowBuilds:
   protobufjs: false
   react-native-enriched-markdown: false
   ssh2: false
+permissions:
+  '@insforge/instabox-sdk':
+    skills: false
+  dotenv:
+    skills: [dotenv]
+skills:
+  dirs:
+    - .claude/skills
