@@ -47,6 +47,9 @@ jobs:
       - name: Build & package Windows installer
         working-directory: apps/desktop
         shell: pwsh
+        env:
+          RAKAZO_CLOUD_URL: ${{ vars.RAKAZO_CLOUD_URL }}
+          RAKAZO_PASSKEY_RP_ID: ${{ vars.RAKAZO_PASSKEY_RP_ID }}
         run: |
           node scripts/build.mjs
           node scripts/copy-static.mjs
