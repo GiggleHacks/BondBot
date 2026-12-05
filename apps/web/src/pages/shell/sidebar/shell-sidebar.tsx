@@ -22,7 +22,9 @@ import { useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
+import { BulkSelectionBar } from "./bulk-selection-bar";
 import { SidebarFooter } from "./sidebar-footer";
+import type { BulkBotSelection } from "./use-bulk-bot-selection";
 
 type AppMarks = Array<{ name: string; logo?: string | null }>;
 
@@ -84,6 +86,10 @@ export function ShellSidebar({
   openSpaceChat,
   multiviewOpen = false,
   onToggleMultiview,
+  bulk,
+  totalBotCount = 0,
+  onBulkChangeModel,
+  onBulkSendPrompt,
 }: {
   scrollRef: Ref<HTMLDivElement>;
   isMobile: boolean;
@@ -113,6 +119,10 @@ export function ShellSidebar({
   openSpaceChat: (spaceId: string, path: string) => void;
   multiviewOpen?: boolean;
   onToggleMultiview?: () => void;
+  bulk?: BulkBotSelection;
+  totalBotCount?: number;
+  onBulkChangeModel?: () => void;
+  onBulkSendPrompt?: () => void;
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -175,6 +185,8 @@ export function ShellSidebar({
           onToggleMultiview={onToggleMultiview}
           searchOpen={searchOpen}
           onSearch={toggleSearch}
+          selectMode={bulk?.selectMode}
+          onToggleSelectMode={bulk?.toggleSelectMode}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
@@ -213,10 +225,27 @@ export function ShellSidebar({
             />
           </InputGroup>
         )}
+        {bulk && !mini && (bulk.selectMode || bulk.selectedIds.size > 0) ? (
+          <BulkSelectionBar
+            selectedCount={bulk.selectedIds.size}
+            totalCount={totalBotCount}
+            onSelectAll={bulk.selectAll}
+            onClear={bulk.clearSelection}
+            onChangeModel={() => onBulkChangeModel?.()}
+            onSendPrompt={() => onBulkSendPrompt?.()}
+          />
+        ) : null}
         <div
           ref={scrollRef}
           onScroll={resetFadeWhenUnscrollable}
-          className="rk-scroll scroll-fade-y scroll-fade-12 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5"
+          onPointerDown={
+            bulk && !mini && !showSpaceSearch
+              ? (event) => bulk.handleContainerPointerDown(event, event.currentTarget)
+              : undefined
+          }
+          className={`rk-scroll scroll-fade-y scroll-fade-12 relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5 ${
+            bulk?.marqueeRect ? "select-none" : ""
+          }`}
         >
           {showSpaceSearch && !mini ? (
             <SpaceSearchResults
@@ -230,6 +259,19 @@ export function ShellSidebar({
           ) : (
             roster
           )}
+          {bulk?.marqueeRect ? (
+            <div
+              aria-hidden="true"
+              data-testid="sidebar-marquee-box"
+              className="pointer-events-none absolute z-30 rounded border border-primary/80 bg-primary/15"
+              style={{
+                left: bulk.marqueeRect.left,
+                top: bulk.marqueeRect.top,
+                width: bulk.marqueeRect.width,
+                height: bulk.marqueeRect.height,
+              }}
+            />
+          ) : null}
         </div>
         {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}
         <div

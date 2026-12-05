@@ -8,6 +8,12 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - Desktop builds take their default server from the build-time `RAKAZO_CLOUD_URL` setting instead of an address hardcoded in source. Unset means the local stack.
 - Passkeys use `localhost` as the relying party when the default server is an IP address rather than a domain.
 
+## v0.21.0 / 1.23.0 (2026-12-05)  Multi-bot bulk selection & VPN alert fix
+
+- Multi-bot selection: Windows-style selection in the sidebar with click-and-drag marquee boxes, `Ctrl/Cmd+click` toggle, `Shift+click` range, `Ctrl/Cmd+A` / **All** select-all, `Escape` clear, and a **Select bots** toggle.
+- Bulk actions: right-click selected bots (or use the selection bar) to open bulk **Change Model** (model + effort level, Space default, or effort-only), **Send Prompt** (with confirmation warning for 5+ bots), **Move to** section, **Pin/Unpin all**, **Mark as Read/Unread**, **Archive**, and **Delete** with bounded concurrency and per-bot retry on failure.
+- VPN alerts: bots without a VPN profile or Kill Switch stay in `direct` state and no longer show `VPN stopped working` / `VPN BLOCKED` alerts when unreachable.
+
 ## v0.20.1 / 1.22.1 (2026-12-05)  Hide the sidebar
 
 - Sidebar: a new button in the sidebar header hides the whole sidebar on desktop, leaving the chat the full window (the Chats/Board rail stays). A show button at the top left of the chat and Multiview headers brings it back at its previous width, icon strip included. The choice is remembered per account, and the sidebar toggle and New shortcuts also bring it back.

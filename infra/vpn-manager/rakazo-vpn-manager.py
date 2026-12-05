@@ -740,7 +740,9 @@ def build_snapshot() -> dict:
                 else:
                     status = "vpn"
             else:
-                status = "direct" if reachable else "blocked"
+                # A running bridge without a VPN profile or Kill Switch is always direct, even if
+                # its internet probe failed or has not run yet.
+                status = "direct"
 
             bridges_out[bridge] = {
                 "bridge": bridge,

@@ -90,7 +90,10 @@ export function resolveBotVpnDisplay(
     ? overview.profiles.find((p) => p.id === botVpn.vpnProfile)
     : undefined;
   const hostCountry = overview.hostCountry ?? UNKNOWN_COUNTRY;
-  const state = botVpn.state;
+  const state =
+    !botVpn.vpnProfile && (botVpn.state === "blocked" || botVpn.state === "fallback")
+      ? "direct"
+      : botVpn.state;
   const profileHealth = botVpn.vpnProfile ? getProfileHealth(botVpn.vpnProfile, overview) : null;
 
   if (state === "vpn" && profile) {

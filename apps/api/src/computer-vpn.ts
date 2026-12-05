@@ -271,6 +271,15 @@ export function buildBotVpnStatus(
       exitIp = hostIp;
       exitCountry = hostCountry;
     }
+  } else if (
+    !computer.vpnProfile &&
+    !computer.vpnLocked &&
+    (state === "blocked" || state === "fallback")
+  ) {
+    // A computer with no VPN or Kill Switch cannot be blocked or in VPN fallback.
+    state = "direct";
+    exitIp = exitIp ?? hostIp;
+    exitCountry = exitCountry ?? hostCountry;
   }
 
   return {

@@ -1,0 +1,328 @@
+// @vitest-environment jsdom
+
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock("@lingui/react/macro", () => ({
+  Trans: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useLingui: () => ({
+    t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
+      parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
+  }),
+}));
+
+vi.mock("@lingui/core/macro", () => ({
+  t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
+    parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
+  plural: (count: number, forms: { one?: string; other: string }) =>
+    (count === 1 && forms.one ? forms.one : forms.other).replace("#", String(count)),
+}));
+
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (opts: { queryKey?: unknown[] }) => {
+    const key = JSON.stringify(opts?.queryKey ?? []);
+    if (key.includes("credentials")) {
+      return {
+        data: [
+          {
+            id: "cred-1",
+            provider: "anthropic",
+            label: "Anthropic",
+            source: "api_key",
+            models: ["claude-sonnet-4-5"],
+          },
+        ],
+      };
+    }
+    if (key.includes("models")) {
+      return {
+        data: [
+          {
+            provider: "anthropic",
+            id: "claude-sonnet-4-5",
+            label: "Anthropic: Claude Sonnet 4.5",
+            thinkingLevels: ["low", "medium", "high"],
+            defaultThinkingLevel: "medium",
+          },
+        ],
+      };
+    }
+    if (key.includes("me")) {
+      return {
+        data: {
+          defaultProvider: "anthropic",
+          defaultModel: "claude-sonnet-4-5",
+          defaultCredentialId: "cred-1",
+        },
+      };
+    }
+    return { data: undefined };
+  },
+}));
+
+vi.mock("../../../lib/query/query", () => ({
+  useSpaceQueries: () => ({
+    models: {
+      credentials: { queryOptions: () => ({ queryKey: ["credentials"] }) },
+      list: { queryOptions: () => ({ queryKey: ["models"] }) },
+    },
+    me: { queryOptions: () => ({ queryKey: ["me"] }) },
+  }),
+}));
+
+vi.mock("@rakazo/ui-web", () => ({
+  Button: ({
+    children,
+    variant: _v,
+    size: _s,
+    ...props
+  }: React.ComponentProps<"button"> & { variant?: string; size?: string }) => (
+    <button type="button" {...props}>
+      {children}
+    </button>
+  ),
+  Dialog: ({ children, open }: { children: ReactNode; open?: boolean }) =>
+    open ? <div>{children}</div> : null,
+  DialogContent: ({ children, ...props }: React.ComponentProps<"div">) => (
+    <div {...props}>{children}</div>
+  ),
+  DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  OptionSelect: ({
+    options,
+    value,
+    onValueChange,
+    ...props
+  }: {
+    id?: string;
+    className?: string;
+    disabled?: boolean;
+    value: string;
+    onValueChange: (val: string) => void;
+    options: Array<{ value: string; label: string }>;
+  }) => (
+    <select
+      aria-label="select"
+      value={value}
+      disabled={props.disabled}
+      onChange={(e) => onValueChange(e.target.value)}
+    >
+      {options.map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  ),
+  Progress: ({ value }: { value?: number }) => <progress value={value} max={100} />,
+  Textarea: (props: React.ComponentProps<"textarea">) => <textarea {...props} />,
+  Toggle: ({
+    children,
+    pressed,
+    onPressedChange,
+    variant: _v,
+    ...props
+  }: React.ComponentProps<"button"> & {
+    pressed?: boolean;
+    variant?: string;
+    onPressedChange?: (pressed: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={() => onPressedChange?.(!pressed)}
+      {...props}
+    >
+      {children}
+    </button>
+  ),
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+  },
+}));
+
+vi.mock("../chat/chat-model-picker", () => ({
+  ChatModelPicker: ({
+    choices,
+    value,
+    onChange,
+  }: {
+    choices: Array<{ key: string; label: string }>;
+    value: string;
+    onChange: (key: string) => void;
+  }) => (
+    <select
+      data-testid="mock-model-picker"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {choices.map((c) => (
+        <option key={c.key} value={c.key}>
+          {c.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+
+import type { BulkBotTarget } from "./bulk-bot-actions";
+import { BulkChangeModelDialog, BulkSendPromptDialog } from "./bulk-bot-dialogs";
+
+function makeBots(count: number): BulkBotTarget[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    id: `bot-${idx + 1}`,
+    spaceId: "space-1",
+    name: `Bot ${idx + 1}`,
+    pinned: false,
+    sectionId: null,
+    unread: false,
+    status: "idle",
+    modelProvider: "anthropic",
+    modelId: "claude-sonnet-4-5",
+    computerAsleep: false,
+  }));
+}
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("BulkSendPromptDialog", () => {
+  it("requires confirmation for 5+ bots and supports retrying only failed bots", async () => {
+    const send = vi.fn(async (input: { botId: string }) => {
+      if (input.botId === "bot-3" && send.mock.calls.length <= 5) {
+        throw new Error("timeout");
+      }
+      return { runId: `run-${input.botId}` };
+    });
+    const onClose = vi.fn();
+    const rpc = { threads: { send } } as unknown as Parameters<
+      typeof BulkSendPromptDialog
+    >[0]["rpc"];
+
+    act(() => {
+      root.render(<BulkSendPromptDialog bots={makeBots(5)} rpc={rpc} onClose={onClose} />);
+    });
+
+    const input = container.querySelector(
+      '[data-testid="bulk-send-prompt-input"]',
+    ) as HTMLTextAreaElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(input, "Check status now");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const submit = container.querySelector(
+      '[data-testid="bulk-send-prompt-submit"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      submit.click();
+    });
+
+    // Must enter confirmation step before sending to 5 bots.
+    expect(send).not.toHaveBeenCalled();
+    const confirmStep = container.querySelector('[data-testid="bulk-send-confirm-step"]');
+    expect(confirmStep?.textContent).toContain("5 selected bots");
+
+    const confirmBtn = container.querySelector(
+      '[data-testid="bulk-send-confirm-button"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      confirmBtn.click();
+    });
+
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(onClose).not.toHaveBeenCalled();
+    const failureNotice = container.querySelector('[data-testid="bulk-failure-notice"]');
+    expect(failureNotice?.textContent).toContain("Bot 3");
+    expect(failureNotice?.textContent).toContain("timeout");
+
+    // Retry failed sends only to bot-3 and closes on success.
+    const retryBtn = container.querySelector(
+      '[data-testid="bulk-retry-failed"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      retryBtn.click();
+    });
+    expect(send).toHaveBeenCalledTimes(6);
+    expect(send.mock.calls[5]?.[0].botId).toBe("bot-3");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("BulkChangeModelDialog", () => {
+  it("applies effort-only updates across all selected bots", async () => {
+    const update = vi.fn(async () => ({}));
+    const onCompleted = vi.fn(async () => undefined);
+    const onClose = vi.fn();
+    const rpc = { bots: { update } } as unknown as Parameters<
+      typeof BulkChangeModelDialog
+    >[0]["rpc"];
+
+    act(() => {
+      root.render(
+        <BulkChangeModelDialog
+          bots={makeBots(3)}
+          rpc={rpc}
+          onClose={onClose}
+          onCompleted={onCompleted}
+        />,
+      );
+    });
+
+    const effortModeBtn = [...container.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("Effort only"),
+    );
+    act(() => {
+      effortModeBtn?.click();
+    });
+
+    const select = container.querySelector("select") as HTMLSelectElement;
+    act(() => {
+      select.value = "high";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const applyBtn = container.querySelector(
+      '[data-testid="bulk-change-model-submit"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      applyBtn.click();
+    });
+
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenCalledWith(
+      { botId: "bot-1", thinkingLevel: "high" },
+      { context: { spaceId: "space-1" } },
+    );
+    expect(onCompleted).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

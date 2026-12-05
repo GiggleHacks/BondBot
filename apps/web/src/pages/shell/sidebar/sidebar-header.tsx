@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { LayoutGrid, Plus, Search } from "lucide-react";
+import { CheckSquare, LayoutGrid, Plus, Search } from "lucide-react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
@@ -22,6 +22,8 @@ export function SidebarHeader({
   onToggleMultiview,
   searchOpen = false,
   onSearch,
+  selectMode = false,
+  onToggleSelectMode,
   bots,
   setMobileSidebarOpen,
   setPanel,
@@ -37,6 +39,8 @@ export function SidebarHeader({
   onToggleMultiview?: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
+  selectMode?: boolean;
+  onToggleSelectMode?: () => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
@@ -77,6 +81,21 @@ export function SidebarHeader({
               className="app-no-drag max-md:hidden"
             >
               <Search className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
+        {onToggleSelectMode && !mini && bots.length > 0 ? (
+          <IconTooltip label={selectMode ? "Done selecting" : "Select bots"} side={labelSide}>
+            <Button
+              variant="floating"
+              size="icon"
+              aria-label={selectMode ? "Done selecting" : "Select bots"}
+              aria-pressed={selectMode}
+              data-testid="sidebar-select-toggle"
+              onClick={onToggleSelectMode}
+              className={`app-no-drag ${selectMode ? "text-primary ring-1 ring-primary/60" : ""}`}
+            >
+              <CheckSquare className={ICON} strokeWidth={STROKE} aria-hidden="true" />
             </Button>
           </IconTooltip>
         ) : null}

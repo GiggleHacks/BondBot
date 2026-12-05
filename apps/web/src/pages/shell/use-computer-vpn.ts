@@ -79,7 +79,9 @@ export function vpnOutageLabel(status: BotVpnStatus, overview: ComputerVpnOvervi
 }
 
 export function isBotVpnBroken(status: BotVpnStatus | undefined): boolean {
-  return status?.state === "blocked" || status?.state === "fallback";
+  return (
+    Boolean(status?.vpnProfile) && (status?.state === "blocked" || status?.state === "fallback")
+  );
 }
 
 /** Polls live per-computer VPN state and exit IPs, and exposes mutations. */

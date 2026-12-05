@@ -1,6 +1,6 @@
 import type { Bot, BotSection, Group } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
-import { ContextMenu } from "@rakazo/ui-web";
+import { ContextMenu, toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
@@ -8,12 +8,18 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { PendingVpnChoice } from "../computer-vpn-control";
 import { resolveBotVpnDisplay } from "../computer-vpn-control";
 import type { ShellDialogsState } from "../shell-dialogs";
+import type { BulkBotTarget } from "../sidebar/bulk-bot-actions";
+import { runBulkBots } from "../sidebar/bulk-bot-actions";
+import type { BulkDialogState } from "../sidebar/bulk-bot-dialogs";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import type { useChatRead } from "./use-chat-read";
 
 const BotContextMenu = lazyOverlay(() =>
   import("./bot-context-menu").then((module) => module.BotContextMenu),
+);
+const BulkBotContextMenu = lazyOverlay(() =>
+  import("../sidebar/bulk-bot-context-menu").then((module) => module.BulkBotContextMenu),
 );
 
 type ChatRead = ReturnType<typeof useChatRead>;
@@ -33,26 +39,41 @@ export type ChatMenuState = {
 export function useChatMenu({
   bots,
   groups,
+  bulkBots = [],
   ...menuProps
-}: { bots: Bot[]; groups: Group[] } & Omit<
+}: {
+  bots: Bot[];
+  groups: Group[];
+  bulkBots?: BulkBotTarget[];
+} & Omit<
   ComponentProps<typeof ChatContextMenu>,
-  "bot" | "group" | "onClose"
+  "bot" | "group" | "onClose" | "bulkBots"
 >): ChatMenuState {
   const [menu, setMenu] = useState<ChatMenuTarget | null>(null);
   const close = useCallback(() => setMenu(null), []);
-  const bot = menu?.kind === "bot" ? bots.find((item) => item.id === menu.id) : undefined;
+  const bot =
+    menu?.kind === "bot"
+      ? (bots.find((item) => item.id === menu.id) ?? bulkBots.find((item) => item.id === menu.id))
+      : undefined;
   const group = menu?.kind === "group" ? groups.find((item) => item.id === menu.id) : undefined;
   return {
     menu,
     setMenu,
     content:
       bot || group ? (
-        <ChatContextMenu {...menuProps} bot={bot} group={group} onClose={close} />
+        <ChatContextMenu
+          {...menuProps}
+          bot={bot}
+          group={group}
+          bulkBots={bulkBots}
+          onClose={close}
+        />
       ) : null,
     // Search can list a chat the roster doesn't hold; it has no menu to show.
     has: (target) =>
       target.kind === "bot"
-        ? bots.some((item) => item.id === target.id)
+        ? bots.some((item) => item.id === target.id) ||
+          bulkBots.some((item) => item.id === target.id)
         : groups.some((item) => item.id === target.id),
   };
 }
@@ -101,6 +122,8 @@ export function ChatContextMenu({
   rpc,
   bot,
   group,
+  bulkBots = [],
+  onOpenBulkDialog,
   sections,
   spaceId,
   onClose,
@@ -114,8 +137,10 @@ export function ChatContextMenu({
   onTeamVpnConfirm,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
-  bot: Bot | undefined;
+  bot: BulkBotTarget | undefined;
   group: Group | undefined;
+  bulkBots?: BulkBotTarget[];
+  onOpenBulkDialog?: (dialog: NonNullable<BulkDialogState>) => void;
   sections: BotSection[];
   spaceId: string | undefined;
   onClose: () => void;
@@ -128,15 +153,86 @@ export function ChatContextMenu({
   vpn?: ComputerVpnController;
   onTeamVpnConfirm?: (choice: PendingVpnChoice) => void;
 }) {
-  const chat = bot ?? group;
+  if (bot && bulkBots.length >= 2 && bulkBots.some((item) => item.id === bot.id)) {
+    const runQuickBulk = (
+      label: string,
+      action: (target: BulkBotTarget) => Promise<unknown>,
+      refresh = true,
+    ) => {
+      onClose();
+      void runBulkBots(bulkBots, action, undefined, label).then(async (outcome) => {
+        if (refresh) await refreshBots().catch(() => undefined);
+        if (outcome.failed.length > 0) {
+          const names = outcome.failed.map((item) => item.bot.name).join(", ");
+          toast.error(`${label} failed for ${names}.`);
+        }
+      });
+    };
+    return (
+      <BulkBotContextMenu
+        bots={bulkBots}
+        sections={sections}
+        activeSpaceId={spaceId}
+        onClose={onClose}
+        onChangeModel={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "model", bots: bulkBots });
+        }}
+        onSendPrompt={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "prompt", bots: bulkBots });
+        }}
+        onTogglePinned={(pinned) =>
+          runQuickBulk("Pin update", (target) =>
+            rpc.bots.update({ botId: target.id, pinned }, { context: { spaceId: target.spaceId } }),
+          )
+        }
+        onMoveToSection={(sectionId) =>
+          runQuickBulk("Move to section", (target) =>
+            rpc.bots.update(
+              { botId: target.id, sectionId },
+              { context: { spaceId: target.spaceId } },
+            ),
+          )
+        }
+        onToggleUnread={(unread) =>
+          runQuickBulk(
+            unread ? "Mark as unread" : "Mark as read",
+            (target) =>
+              unread
+                ? rpc.threads.markUnread(
+                    { botId: target.id },
+                    { context: { spaceId: target.spaceId } },
+                  )
+                : rpc.threads.markRead(
+                    { botId: target.id },
+                    { context: { spaceId: target.spaceId } },
+                  ),
+            false,
+          )
+        }
+        onArchive={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "archive", bots: bulkBots });
+        }}
+        onDelete={() => {
+          onClose();
+          onOpenBulkDialog?.({ kind: "delete", bots: bulkBots });
+        }}
+      />
+    );
+  }
+  const singleBot = bot && "archivedAt" in bot ? (bot as Bot) : undefined;
+  const chat = singleBot ?? group;
   if (!chat) return null;
-  const target = bot
-    ? { kind: "bot" as const, chat: bot }
+  const target = singleBot
+    ? { kind: "bot" as const, chat: singleBot }
     : { kind: "group" as const, chat: group! };
-  const botVpn = bot && vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+  const botVpn =
+    singleBot && vpn?.overview?.supported ? vpn.overview.bots[singleBot.id] : undefined;
   const vpnDisplay = botVpn ? resolveBotVpnDisplay(botVpn, vpn?.overview ?? null) : null;
   const vpnMenu =
-    bot && botVpn && vpnDisplay && vpn?.overview
+    singleBot && botVpn && vpnDisplay && vpn?.overview
       ? {
           currentCode: vpnDisplay.countryCode,
           currentProfile: botVpn.vpnProfile,
@@ -147,8 +243,8 @@ export function ChatContextMenu({
             onClose();
             if (botVpn.computerMode === "team" && profile !== null && onTeamVpnConfirm) {
               onTeamVpnConfirm({
-                botId: bot.id,
-                botName: bot.name,
+                botId: singleBot.id,
+                botName: singleBot.name,
                 profile,
                 locked: botVpn.vpnLocked,
                 label,
@@ -156,7 +252,7 @@ export function ChatContextMenu({
               return;
             }
             void vpn.setBotVpn({
-              botId: bot.id,
+              botId: singleBot.id,
               profile,
               locked: profile ? botVpn.vpnLocked : false,
             });
@@ -167,8 +263,8 @@ export function ChatContextMenu({
             if (botVpn.computerMode === "team" && locked && onTeamVpnConfirm) {
               const prof = vpn.overview?.profiles.find((p) => p.id === botVpn.vpnProfile);
               onTeamVpnConfirm({
-                botId: bot.id,
-                botName: bot.name,
+                botId: singleBot.id,
+                botName: singleBot.name,
                 profile: botVpn.vpnProfile,
                 locked: true,
                 label: prof ? `${prof.countryName} (${prof.serverLabel})` : botVpn.vpnProfile,
@@ -176,7 +272,7 @@ export function ChatContextMenu({
               return;
             }
             void vpn.setBotVpn({
-              botId: bot.id,
+              botId: singleBot.id,
               profile: botVpn.vpnProfile,
               locked,
             });
@@ -191,8 +287,8 @@ export function ChatContextMenu({
       vpnMenu={vpnMenu}
       onTogglePinned={() => {
         onClose();
-        const request = bot
-          ? rpc.bots.update({ botId: bot.id, pinned: !bot.pinned })
+        const request = singleBot
+          ? rpc.bots.update({ botId: singleBot.id, pinned: !singleBot.pinned })
           : rpc.groups.update({
               groupId: group!.id,
               pinned: !group!.pinned,
@@ -202,8 +298,10 @@ export function ChatContextMenu({
       onToggleUnread={() => {
         const unread = !chat.unread;
         onClose();
-        if (bot) {
-          const request = unread ? read.markBotUnread(bot.id) : read.markBotRead(bot.id);
+        if (singleBot) {
+          const request = unread
+            ? read.markBotUnread(singleBot.id)
+            : read.markBotRead(singleBot.id);
           void request.catch(() => undefined);
         } else {
           read.toggleGroupUnread(group!.id, unread);
@@ -217,8 +315,8 @@ export function ChatContextMenu({
       onMoveToSection={(sectionId) => {
         onClose();
         if (sectionId === chat.sectionId) return;
-        const request = bot
-          ? rpc.bots.update({ botId: bot.id, sectionId })
+        const request = singleBot
+          ? rpc.bots.update({ botId: singleBot.id, sectionId })
           : rpc.groups.update({ groupId: group!.id, sectionId });
         void request.then(() => refreshBots());
       }}
@@ -232,17 +330,17 @@ export function ChatContextMenu({
         onClose();
       }}
       onEdit={() => {
-        openChatSettings(bot ? "bot" : "group", chat.id);
+        openChatSettings(singleBot ? "bot" : "group", chat.id);
         onClose();
       }}
       onDuplicate={() => {
         onClose();
-        const request = bot
-          ? rpc.bots.duplicate({ botId: bot.id })
+        const request = singleBot
+          ? rpc.bots.duplicate({ botId: singleBot.id })
           : rpc.groups.duplicate({ groupId: group!.id });
         void request.then(async (copy) => {
           await refreshBots();
-          navigate(bot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
+          navigate(singleBot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
         });
       }}
       onClear={() => {
@@ -251,13 +349,13 @@ export function ChatContextMenu({
       }}
       onArchive={() => {
         onClose();
-        const request = bot
-          ? rpc.bots.archive({ botId: bot.id })
+        const request = singleBot
+          ? rpc.bots.archive({ botId: singleBot.id })
           : rpc.groups.archive({ groupId: group!.id });
         void request.then(() => refreshBots(true));
       }}
       onDelete={() => {
-        if (bot) dialogs.setDeleteTarget(bot);
+        if (singleBot) dialogs.setDeleteTarget(singleBot);
         else dialogs.setDeleteGroupTarget(group!);
         onClose();
       }}

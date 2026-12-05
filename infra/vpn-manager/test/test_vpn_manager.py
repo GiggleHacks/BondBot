@@ -795,6 +795,33 @@ class ProbeTests(Base):
         up.assert_called_once()
         self.assertNotIn("p1", mgr.TUNNEL_RETRY)
 
+    def test_unassigned_running_bridge_stays_direct_even_when_unreachable(self):
+        mgr.HOST_IP_CACHE.update(ip="198.51.100.1", country="US", at=time.time())
+        mgr.STATE = {"bridges": {BR_A: {"profile": "p1", "locked": True}}}
+        mgr.PROFILES = {"p1": profile("p1", 0x7101)}
+        mgr.PROBE_CACHE[BR_A] = {
+            "containerName": "rakazo-bot-a",
+            "exitIp": None,
+            "exitCountry": None,
+            "reachable": False,
+            "probedAt": int(time.time()),
+        }
+        mgr.PROBE_CACHE[BR_B] = {
+            "containerName": "rakazo-bot-b",
+            "exitIp": None,
+            "exitCountry": None,
+            "reachable": False,
+            "probedAt": int(time.time()),
+        }
+        with mock.patch.object(
+            mgr,
+            "list_bot_containers_checked",
+            return_value=(True, {BR_A: "rakazo-bot-a", BR_B: "rakazo-bot-b"}),
+        ), mock.patch.object(mgr, "collect_tunnel_statuses", return_value=[{"id": "p1", "up": False}]):
+            snap = mgr.build_snapshot()
+        self.assertEqual(snap["bridges"][BR_A]["state"], "blocked")
+        self.assertEqual(snap["bridges"][BR_B]["state"], "direct")
+
 
 class DashboardTests(unittest.TestCase):
     def test_no_innerhtml_or_template_interpolation(self):

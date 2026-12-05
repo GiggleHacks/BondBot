@@ -65,10 +65,14 @@ import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { isApplePlatform } from "./shell/shell-shortcuts";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
+import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
+import type { BulkDialogState } from "./shell/sidebar/bulk-bot-dialogs";
+import { BulkDialogsHost } from "./shell/sidebar/bulk-bot-dialogs";
 import { ShellSidebar } from "./shell/sidebar/shell-sidebar";
 import { BotsSidebarLayout } from "./shell/sidebar/sidebar-layout";
 import { SidebarRoster } from "./shell/sidebar/sidebar-roster";
 import { SnoozedChats } from "./shell/sidebar/snoozed-chats";
+import { useBulkBotSelection } from "./shell/sidebar/use-bulk-bot-selection";
 import { useChatSnooze } from "./shell/sidebar/use-chat-snooze";
 import { useMobileSidebar } from "./shell/sidebar/use-mobile-sidebar";
 import { useSidebarExpansion } from "./shell/sidebar/use-sidebar-expansion";
@@ -210,6 +214,34 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     searchQuery: search.query,
     now: snoozeNow,
   });
+  const allSidebarBots = useMemo(() => {
+    const byId = new Map<string, BulkBotTarget>();
+    for (const bot of bots) byId.set(bot.id, bot);
+    for (const space of spaces) {
+      for (const bot of space.bots) {
+        if (!byId.has(bot.id)) byId.set(bot.id, bot);
+      }
+    }
+    return [...byId.values()];
+  }, [bots, spaces]);
+  const orderedVisibleBotIds = useMemo(
+    () =>
+      sidebar.sidebarGroups.flatMap((group) =>
+        group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat.id] : [])),
+      ),
+    [sidebar.sidebarGroups],
+  );
+  const allBotIds = useMemo(() => new Set(allSidebarBots.map((bot) => bot.id)), [allSidebarBots]);
+  const bulk = useBulkBotSelection({
+    orderedBotIds: orderedVisibleBotIds,
+    allBotIds,
+    active: !sidebar.mini,
+  });
+  const [bulkDialog, setBulkDialog] = useState<BulkDialogState>(null);
+  const bulkSelectedBots = useMemo(
+    () => allSidebarBots.filter((bot) => bulk.selectedIds.has(bot.id)),
+    [allSidebarBots, bulk.selectedIds],
+  );
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
   const { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot } =
@@ -641,6 +673,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const chatMenu = useChatMenu({
     bots,
     groups,
+    bulkBots: bulkSelectedBots,
+    onOpenBulkDialog: setBulkDialog,
     rpc,
     sections: botSections,
     spaceId: bootstrapMe?.spaceId,
@@ -726,6 +760,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             reorderRosterBot={roster.reorderRosterBot}
             activeSnapshot={activeSnapshot}
             vpn={vpn}
+            bulk={bulk}
           />
         }
         archived={
@@ -761,6 +796,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         }}
         multiviewOpen={multiviewOpen}
         onToggleMultiview={toggleMultiview}
+        bulk={bulk}
+        totalBotCount={orderedVisibleBotIds.length}
+        onBulkChangeModel={() => {
+          if (bulkSelectedBots.length > 0) setBulkDialog({ kind: "model", bots: bulkSelectedBots });
+        }}
+        onBulkSendPrompt={() => {
+          if (bulkSelectedBots.length > 0)
+            setBulkDialog({ kind: "prompt", bots: bulkSelectedBots });
+        }}
       />
 
       <ShellChatArea
@@ -949,6 +993,16 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           }}
         />
       </Suspense>
+
+      <BulkDialogsHost
+        dialog={bulkDialog}
+        rpc={rpc}
+        onClose={() => setBulkDialog(null)}
+        onCompleted={async (includeArchived) => {
+          await refreshBots(includeArchived);
+          bulk.clearSelection();
+        }}
+      />
 
       <KeyboardShortcutsDialog
         open={shortcutsOpen}

@@ -256,4 +256,39 @@ describe("VPN status accuracy", () => {
     );
     expect(japanButton?.textContent).toContain("Tunnel ready");
   });
+
+  it("shows no VPN alert or VPN BLOCKED state for a bot without a VPN profile", () => {
+    const overview = makeOverview("blocked");
+    overview.bots["bot-direct"] = {
+      botId: "bot-direct",
+      computerId: "comp-team",
+      computerMode: "team",
+      vpnProfile: null,
+      vpnLocked: false,
+      state: "blocked",
+      exitIp: null,
+      exitCountry: null,
+    };
+    const vpn: ComputerVpnController = {
+      overview,
+      pendingBotId: null,
+      refreshVpn: vi.fn(async () => undefined),
+      setBotVpn: vi.fn(async () => null),
+    };
+
+    expect(resolveBotVpnDisplay(overview.bots["bot-direct"], overview)?.state).toBe("direct");
+
+    act(() => {
+      root.render(
+        <div>
+          <BotVpnAlertBar botId="bot-direct" botName="DirectBot" vpn={vpn} />
+          <ComputerVpnFlagChip botVpn={overview.bots["bot-direct"]} overview={overview} />
+        </div>,
+      );
+    });
+
+    expect(container.querySelector('[data-testid="bot-vpn-alert"]')).toBeNull();
+    expect(container.textContent).toContain("VPN OFF");
+    expect(container.textContent).not.toContain("VPN BLOCKED");
+  });
 });
