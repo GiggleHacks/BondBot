@@ -53,7 +53,9 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
 
   await captureScreenshot(page, testInfo, "avatar-studio-bot-tab");
   await styles.getByRole("button", { name: "BondBot", exact: true }).click();
-  await expect(studio.locator(`.rakazo-logo-avatar${outsideStyles}`).first()).toBeVisible();
+  await expect(
+    studio.getByTestId("avatar-studio-preview").locator(".rakazo-logo-avatar"),
+  ).toBeVisible();
   await studio.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
   await openBotPanel(page);
