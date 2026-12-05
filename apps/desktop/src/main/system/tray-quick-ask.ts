@@ -132,7 +132,7 @@ export function registerDesktopTrayQuickAsk(reopen: (focusComposer: boolean) => 
           tray?.destroy();
           tray = undefined;
         });
-        tray.setToolTip(t("Rakazo"));
+        tray.setToolTip("BondBot");
         if (isMac) updateUnreadTitle();
         refreshMenu();
       })(),

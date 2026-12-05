@@ -40,23 +40,23 @@ interface BuildAvailability {
   version: string | null;
 }
 
-async function checkBuild(route: string, signal?: AbortSignal): Promise<BuildAvailability> {
+async function checkBuild(route: string, signal?: AbortSignal): Promise<BuildAvailability | null> {
   try {
     const res = await fetch(`${route}/version`, { signal, cache: "no-store" });
-    if (!res.ok) return { available: false, version: null };
+    if (!res.ok) return null;
     const data = (await res.json()) as { available?: unknown; version?: unknown };
     return {
       available: data.available === true,
       version: typeof data.version === "string" ? data.version : null,
     };
   } catch {
-    return { available: false, version: null };
+    return null;
   }
 }
 
 /**
- * The builds to offer, this visitor's platform first. Builds not yet cached on this server fall
- * back to the GitHub release page instead of serving a raw 404.
+ * The builds to offer, this visitor's platform first. Builds explicitly reported as not yet cached
+ * on this server fall back to the GitHub release page instead of serving a raw 404.
  */
 export function useDesktopBuilds(): DesktopBuild[] {
   const { data } = useQuery({
@@ -72,22 +72,28 @@ export function useDesktopBuilds(): DesktopBuild[] {
     staleTime: 60_000,
   });
 
-  const winBuild: DesktopBuild =
-    data?.win.available === false
-      ? { ...WINDOWS, href: GITHUB_RELEASES_URL, external: true }
-      : { ...WINDOWS, version: data?.win.version };
-  const linuxBuild: DesktopBuild =
-    data?.linux.available === true
-      ? { ...LINUX, version: data.linux.version }
-      : { ...LINUX, href: GITHUB_RELEASES_URL, external: true };
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const touchPoints = typeof navigator !== "undefined" ? navigator.maxTouchPoints : 0;
 
-  const builds: DesktopBuild[] = [winBuild, linuxBuild];
-  if (data?.mac.available) {
+  const winBuild: DesktopBuild =
+    data?.win?.available === false
+      ? { ...WINDOWS, href: GITHUB_RELEASES_URL, external: true }
+      : { ...WINDOWS, version: data?.win?.version };
+
+  const builds: DesktopBuild[] = [winBuild];
+  if (data?.linux?.available === true) {
+    builds.push({ ...LINUX, version: data.linux.version });
+  } else if (isLinux(ua)) {
+    builds.push(
+      data?.linux?.available === false
+        ? { ...LINUX, href: GITHUB_RELEASES_URL, external: true }
+        : { ...LINUX },
+    );
+  }
+  if (data?.mac?.available === true) {
     builds.push({ ...MAC, version: data.mac.version });
   }
 
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  const touchPoints = typeof navigator !== "undefined" ? navigator.maxTouchPoints : 0;
   if (isMac(ua, touchPoints)) {
     return builds.sort((a, b) => (a.platform === "mac" ? -1 : b.platform === "mac" ? 1 : 0));
   }

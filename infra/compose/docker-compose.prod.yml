@@ -674,6 +674,7 @@ services:
       BONDBOT_UPDATER_URL:
       BONDBOT_UPDATER_TOKEN:
       BONDBOT_ANY_MEMBER_UPDATE:
+      GITHUB_TOKEN:
     expose:
       - "3100"
     volumes:

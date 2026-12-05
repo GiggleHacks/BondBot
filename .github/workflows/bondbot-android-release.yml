@@ -7,6 +7,7 @@ on:
     paths:
       - android/app/**
       - android/version.json
+      - .github/workflows/bondbot-android-release.yml
 
 permissions:
   contents: write
@@ -37,6 +38,10 @@ jobs:
       - name: Install Android wrapper dependencies
         working-directory: android/app
         run: npm ci
+
+      - name: Sync Capacitor Android project
+        working-directory: android/app
+        run: npx cap sync android
 
       - name: Build universal BondBot APK
         working-directory: android/app/android

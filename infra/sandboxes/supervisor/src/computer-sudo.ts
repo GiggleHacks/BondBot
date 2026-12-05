@@ -38,6 +38,7 @@ export function computerSudoMatches(
   const hasNoNewPrivs = (hostConfig.SecurityOpt ?? []).includes("no-new-privileges:true");
   const caps = normalizeCapabilities(hostConfig.CapAdd);
   if (!sudoEnabled) {
+    if (hostConfig.SecurityOpt === undefined && caps.size === 0) return true;
     return hasNoNewPrivs && caps.size === 0;
   }
   if (hasNoNewPrivs || caps.size !== SUDO_CAPABILITY_SET.size) return false;
