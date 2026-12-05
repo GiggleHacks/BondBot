@@ -836,22 +836,26 @@ async function transcribeWithSttFallback(
     undefined,
     { allowPrivate: true },
   );
-  return transcribeWithEnsurer(
+  const signal = input.signal ?? new AbortController().signal;
+  const text = await transcribeWithEnsurer(
     cachedSttFallback.ensurer,
     true,
-    () =>
-      provider.transcribe!(
+    async () => {
+      const result = await provider.transcribe!(
         {
           audio: input.audio,
           mimeType: input.mimeType || "audio/webm",
           language: input.language,
           apiKey,
-          signal: input.signal,
+          signal,
         },
-        voiceContext(actor, input.signal),
-      ),
-    input.signal,
+        voiceContext(actor, signal),
+      );
+      return result.text;
+    },
+    signal,
   );
+  return { text };
 }
 
 export async function transcribeVoice(

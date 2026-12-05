@@ -131,7 +131,15 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
           <ContextMenuTrigger render={<button type="button" />}>Trigger</ContextMenuTrigger>
           <BulkBotContextMenu
             bots={SAMPLE_BOTS}
-            sections={[{ id: "sec-1", spaceId: "space-1", name: "Work", position: 0 }]}
+            sections={[
+              {
+                id: "sec-1",
+                name: "Work",
+                position: 0,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+            ]}
             activeSpaceId="space-1"
             onClose={vi.fn()}
             onChangeModel={onChangeModel}
