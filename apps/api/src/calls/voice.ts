@@ -53,6 +53,7 @@ import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import { createSttModelEnsurer, transcribeWithEnsurer } from "../voice/ensure-stt-model.js";
 import {
   decodeAudioBase64,
   optionalString,
@@ -806,6 +807,53 @@ export async function synthesizeVoice(
   );
 }
 
+let cachedSttFallback:
+  | { key: string; ensurer: ReturnType<typeof createSttModelEnsurer> }
+  | undefined;
+
+async function transcribeWithSttFallback(
+  actor: Actor,
+  input: {
+    audio: Uint8Array;
+    mimeType: string;
+    language?: string;
+    signal?: AbortSignal;
+  },
+  fallback: { baseUrl: string; model: string },
+) {
+  if (input.audio.byteLength === 0 || input.audio.byteLength > MAX_TRANSCRIBE_BYTES) {
+    throw new ORPCError("BAD_REQUEST", { message: "That recording is empty or too large." });
+  }
+  const key = `${fallback.baseUrl}|${fallback.model}`;
+  if (cachedSttFallback?.key !== key) {
+    cachedSttFallback = { key, ensurer: createSttModelEnsurer(fallback) };
+  }
+  const provider = createVoiceProvider(OPENAI_COMPATIBLE_VOICE_PROVIDER_ID, {
+    allowPrivateEndpoint: true,
+  });
+  const apiKey = serializeOpenAiCompatibleVoiceSecret(
+    { baseUrl: fallback.baseUrl, sttModel: fallback.model },
+    undefined,
+    { allowPrivate: true },
+  );
+  return transcribeWithEnsurer(
+    cachedSttFallback.ensurer,
+    true,
+    () =>
+      provider.transcribe!(
+        {
+          audio: input.audio,
+          mimeType: input.mimeType || "audio/webm",
+          language: input.language,
+          apiKey,
+          signal: input.signal,
+        },
+        voiceContext(actor, input.signal),
+      ),
+    input.signal,
+  );
+}
+
 export async function transcribeVoice(
   deps: VoiceDeps,
   actor: Actor,
@@ -825,7 +873,15 @@ export async function transcribeVoice(
     input.signal,
     "transcribe",
   );
-  if (!loaded) throw new NoVoiceConfigured("key");
+  if (!loaded) {
+    const sttUrl = process.env.VOICE_NOTES_STT_URL?.trim();
+    if (!sttUrl) throw new NoVoiceConfigured("key");
+    const sttModel = process.env.VOICE_NOTES_STT_MODEL?.trim() || "whisper-1";
+    return transcribeWithSttFallback(actor, input, {
+      baseUrl: sttUrl,
+      model: sttModel,
+    });
+  }
   if (
     !loaded.deployment &&
     !(await hasCredentialVoiceConsent(deps.prisma, actor, loaded.cred.provider, loaded.apiKey))

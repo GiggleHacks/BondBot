@@ -144,6 +144,9 @@ vi.mock("@rakazo/ui-web", () => ({
       {children}
     </button>
   ),
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipContent: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  TooltipTrigger: ({ render }: { render: ReactNode }) => <>{render}</>,
   toast: {
     success: mocks.toastSuccess,
     error: mocks.toastError,
@@ -249,6 +252,53 @@ describe("BulkSendPromptDialog", () => {
     expect(send).toHaveBeenCalledTimes(6);
     expect(send.mock.calls[5]?.[0].botId).toBe("bot-3");
     expect(onClose).toHaveBeenCalledOnce();
+  });
+  it("records a voice prompt and appends the transcribed text into the prompt box", async () => {
+    const { dictation } = await import("../../../lib/calls/dictation");
+    let capturedOnFinal: ((text: string) => void) | undefined;
+    let notify:
+      | ((snap: { status: "idle" | "listening" | "transcribing"; transcript: string }) => void)
+      | undefined;
+    vi.spyOn(dictation, "subscribe").mockImplementation((fn) => {
+      notify = fn;
+      fn({ status: "idle", transcript: "" });
+      return () => {};
+    });
+    vi.spyOn(dictation, "listen").mockImplementation(async (opts) => {
+      capturedOnFinal = opts.onFinal;
+      notify?.({ status: "listening", transcript: "check" });
+    });
+    vi.spyOn(dictation, "submitHold").mockImplementation(() => {
+      notify?.({ status: "idle", transcript: "" });
+      capturedOnFinal?.("Check all bots status now");
+    });
+
+    const rpc = { threads: { send: vi.fn() } } as unknown as Parameters<
+      typeof BulkSendPromptDialog
+    >[0]["rpc"];
+    act(() => {
+      root.render(<BulkSendPromptDialog bots={makeBots(2)} rpc={rpc} onClose={vi.fn()} />);
+    });
+
+    const micBtn = container.querySelector('[data-testid="bulk-voice-mic"]') as HTMLButtonElement;
+    expect(micBtn).not.toBeNull();
+    await act(async () => {
+      micBtn.click();
+    });
+
+    expect(container.querySelector('[data-testid="bulk-voice-strip"]')?.textContent).toContain(
+      "check",
+    );
+
+    const stopBtn = container.querySelector('[data-testid="bulk-voice-stop"]') as HTMLButtonElement;
+    act(() => {
+      stopBtn.click();
+    });
+
+    const textarea = container.querySelector(
+      '[data-testid="bulk-send-prompt-input"]',
+    ) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("Check all bots status now");
   });
 });
 

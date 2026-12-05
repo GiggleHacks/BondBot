@@ -1,4 +1,4 @@
-import { useListSearch } from "@rakazo/chat-ui/hooks";
+import { useListSearch, useNow } from "@rakazo/chat-ui/hooks";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import type { ChatModelChoice } from "@rakazo/core";
 import {
@@ -28,12 +28,15 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Check } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowUp, Check, Mic, Square, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { IconTooltip } from "../../../components/IconTooltip";
 import { ModelBrandIcon, modelBrandKey } from "../../../components/ModelBrandIcon";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
 import { Notice } from "../../../components/Notice";
+import type { DictationSnapshot } from "../../../lib/calls/dictation";
+import { dictation } from "../../../lib/calls/dictation";
 import { isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -498,6 +501,21 @@ export function BulkSendPromptDialog({
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failures, setFailures] = useState<BulkFailure[]>([]);
+  const [voiceSnap, setVoiceSnap] = useState<DictationSnapshot>(dictation.state);
+  const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
+  const autoSubmitOnVoiceRef = useRef(false);
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
+
+  const isListening = voiceSnap.status === "listening";
+  const isTranscribing = voiceSnap.status === "transcribing";
+  const voiceActive = isListening || isTranscribing;
+  const now = useNow(isListening ? 500 : null);
+  const elapsedSec = recordingStartedAt
+    ? Math.max(0, Math.floor((now - recordingStartedAt) / 1000))
+    : 0;
+
+  useEffect(() => dictation.subscribe(setVoiceSnap), []);
 
   useEffect(() => {
     setFailures([]);
@@ -505,14 +523,22 @@ export function BulkSendPromptDialog({
     setConfirming(false);
   }, [bots]);
 
+  useEffect(() => {
+    return () => {
+      autoSubmitOnVoiceRef.current = false;
+      dictation.stop("cancel");
+    };
+  }, []);
+
   const trimmed = text.trim();
   const busy = progress !== null;
   const needsConfirm = bots.length >= BULK_CONFIRM_THRESHOLD;
   const busyCount = bots.filter((bot) => bot.status !== "idle").length;
   const asleepCount = bots.filter((bot) => isBotAsleep(bot)).length;
 
-  const execute = async (targets: BulkBotTarget[]) => {
-    if (!trimmed) return;
+  const execute = async (targets: BulkBotTarget[], overrideText?: string) => {
+    const payload = (overrideText ?? text).trim();
+    if (!payload) return;
     setFailures([]);
     setProgress({ done: 0, total: targets.length });
     const outcome = await runBulkBots(
@@ -521,7 +547,7 @@ export function BulkSendPromptDialog({
         rpc.threads.send(
           {
             botId: bot.id,
-            text: trimmed,
+            text: payload,
             clientNonce: newClientId(),
           },
           { context: { spaceId: bot.spaceId } },
@@ -539,17 +565,65 @@ export function BulkSendPromptDialog({
     onClose();
   };
 
-  const onSubmit = () => {
-    if (!trimmed || busy) return;
+  const submitPrompt = (overrideText?: string) => {
+    const payload = (overrideText ?? text).trim();
+    if (!payload || busy) return;
     if (needsConfirm && !confirming) {
       setConfirming(true);
       return;
     }
-    void execute(bots);
+    void execute(botsRef.current, payload);
+  };
+
+  const onSubmit = () => {
+    submitPrompt();
+  };
+
+  const startVoiceRecording = () => {
+    if (busy || confirming || voiceActive) return;
+    autoSubmitOnVoiceRef.current = false;
+    setRecordingStartedAt(Date.now());
+    void dictation.listen({
+      mode: "hold",
+      transcribe: true,
+      onFinal: (spoken) => {
+        const cleaned = spoken.trim();
+        setRecordingStartedAt(null);
+        const shouldSubmit = autoSubmitOnVoiceRef.current;
+        autoSubmitOnVoiceRef.current = false;
+        if (!cleaned) return;
+        setText((current) => {
+          const next = current.trim() ? `${current.trimEnd()} ${cleaned}` : cleaned;
+          if (shouldSubmit) {
+            queueMicrotask(() => submitPrompt(next));
+          }
+          return next;
+        });
+      },
+    });
+  };
+
+  const stopVoiceRecording = (andSubmit: boolean) => {
+    if (!isListening) return;
+    autoSubmitOnVoiceRef.current = andSubmit;
+    setRecordingStartedAt(null);
+    dictation.submitHold();
+  };
+
+  const discardVoiceRecording = () => {
+    autoSubmitOnVoiceRef.current = false;
+    setRecordingStartedAt(null);
+    dictation.stop("cancel");
+  };
+
+  const handleDialogClose = () => {
+    if (busy) return;
+    discardVoiceRecording();
+    onClose();
   };
 
   return (
-    <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
+    <Dialog open onOpenChange={(open) => (!open ? handleDialogClose() : undefined)}>
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
         data-testid="bulk-send-prompt-dialog"
@@ -587,6 +661,33 @@ export function BulkSendPromptDialog({
                 </span>
               </div>
             ) : null}
+            {voiceActive ? (
+              <div
+                data-testid="bulk-voice-strip"
+                className="flex min-h-7 items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-body-sm"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
+                />
+                {isListening ? (
+                  <span className="shrink-0 tabular-nums text-foreground/80">
+                    {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")}
+                  </span>
+                ) : null}
+                <span
+                  dir="auto"
+                  aria-live="polite"
+                  className={`truncate ${voiceSnap.transcript ? "text-foreground" : "text-muted-foreground"}`}
+                >
+                  {isTranscribing
+                    ? "Transcribing voice prompt…"
+                    : voiceSnap.transcript || "Recording… tap stop to transcribe"}
+                </span>
+              </div>
+            ) : voiceSnap.error ? (
+              <Notice tone="warning">{voiceSnap.error}</Notice>
+            ) : null}
             <Textarea
               autoFocus
               rows={10}
@@ -594,7 +695,7 @@ export function BulkSendPromptDialog({
               disabled={busy}
               data-testid="bulk-send-prompt-input"
               className="min-h-[240px] max-h-[50vh] resize-y text-body leading-relaxed"
-              placeholder={`Write a prompt to send to all ${bots.length} selected bots…`}
+              placeholder={`Write or dictate a prompt to send to all ${bots.length} selected bots…`}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
                 if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -645,19 +746,82 @@ export function BulkSendPromptDialog({
               </Button>
             </>
           ) : (
-            <>
-              <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={!trimmed || busy}
-                data-testid="bulk-send-prompt-submit"
-                onClick={onSubmit}
-              >
-                {busy ? "Sending…" : `Send to ${botLabel(bots.length)}`}
-              </Button>
-            </>
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {isListening ? (
+                  <>
+                    <IconTooltip label="Discard recording">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Discard recording"
+                        data-testid="bulk-voice-discard"
+                        disabled={busy}
+                        onClick={discardVoiceRecording}
+                        className="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                      >
+                        <Trash2 size={16} strokeWidth={1.8} />
+                      </Button>
+                    </IconTooltip>
+                    <IconTooltip label="Stop & transcribe">
+                      <Button
+                        type="button"
+                        size="icon"
+                        aria-label="Stop recording"
+                        data-testid="bulk-voice-stop"
+                        disabled={busy}
+                        onClick={() => stopVoiceRecording(false)}
+                        className="shrink-0 animate-pulse rounded-full bg-destructive-fill text-destructive-foreground shadow-sm hover:bg-destructive-fill/90"
+                      >
+                        <Square size={11} strokeWidth={0} fill="currentColor" />
+                      </Button>
+                    </IconTooltip>
+                    <IconTooltip label="Send voice prompt">
+                      <Button
+                        type="button"
+                        size="icon"
+                        aria-label="Stop & send"
+                        data-testid="bulk-voice-send"
+                        disabled={busy}
+                        onClick={() => stopVoiceRecording(true)}
+                        className="shrink-0 rounded-full shadow-sm"
+                      >
+                        <ArrowUp size={16} strokeWidth={2.2} />
+                      </Button>
+                    </IconTooltip>
+                  </>
+                ) : (
+                  <IconTooltip label={isTranscribing ? "Transcribing…" : "Tap to record"}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Record voice prompt"
+                      data-testid="bulk-voice-mic"
+                      disabled={busy || isTranscribing}
+                      onClick={startVoiceRecording}
+                      className="shrink-0 rounded-full text-foreground/75"
+                    >
+                      <Mic size={16} strokeWidth={1.8} />
+                    </Button>
+                  </IconTooltip>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="ghost" disabled={busy} onClick={handleDialogClose}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!trimmed || busy || isListening || isTranscribing}
+                  data-testid="bulk-send-prompt-submit"
+                  onClick={onSubmit}
+                >
+                  {busy ? "Sending…" : `Send to ${botLabel(bots.length)}`}
+                </Button>
+              </div>
+            </div>
           )}
         </DialogFooter>
       </DialogContent>
