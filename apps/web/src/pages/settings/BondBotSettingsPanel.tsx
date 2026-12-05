@@ -78,8 +78,17 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
     switches: [
       flagSwitch("multiview", "Multiview", "Watch 2 to 4 bots side by side."),
       flagSwitch("dockedScreen", "Docked screen", "Pin a bot's live screen above its chat."),
-      flagSwitch("connectionBars", "Connection bars", "Signal bars and latency in the chat header."),
+      flagSwitch(
+        "connectionBars",
+        "Connection bars",
+        "Signal bars and latency in the chat header.",
+      ),
       flagSwitch("hostStats", "Server stats", "CPU, RAM and ping at the bottom of the sidebar."),
+      flagSwitch(
+        "connectAppsButton",
+        "Connect apps button",
+        "A shortcut to your apps at the bottom of the sidebar.",
+      ),
       flagSwitch("stopAllButton", "Stop all", "One button to stop every working bot."),
       flagSwitch("voiceNotes", "Voice notes", "Hold to talk in the message box."),
       flagSwitch("largeUploads", "Large uploads", "Send files up to 10 GiB in resumable pieces.", {
@@ -107,6 +116,11 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         use: () => typingEffectPreference.use(),
       },
       flagSwitch("foldLongMessages", "Fold long messages", "Messages you send over 8 lines fold."),
+      flagSwitch(
+        "botTintedBubbles",
+        "Bot-coloured bubbles",
+        "Your messages take a dark tint of the bot's colour.",
+      ),
       flagSwitch("modelSwitchFx", "Model switch wave", "A wave of pixels when you change model."),
       {
         id: "screenBackdrop",

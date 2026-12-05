@@ -1,11 +1,11 @@
 // Local addition (BondBot): centralized persistent switches for BondBot-added features.
-// Every feature defaults to on when unset while preserving any saved choice.
+// Features default to on when unset (a few opt-in ones to off) while preserving any saved choice.
 import { createStoredPreference } from "./stored-preference";
 
-function flag(key: string) {
+function flag(key: string, defaultOn = true) {
   return createStoredPreference<boolean>({
     key: `bondbot.feature.${key}`,
-    parse: (raw) => raw !== "off",
+    parse: (raw) => (raw === null ? defaultOn : raw !== "off"),
     serialize: (enabled) => (enabled ? "on" : "off"),
   });
 }
@@ -29,6 +29,10 @@ export const bondbotFeatures = {
   voiceNotes: flag("voiceNotes"),
   /** Collapse long sent messages over 8 lines behind a "Show more" toggle. */
   foldLongMessages: flag("foldLongMessages"),
+  /** Your message bubbles take a dark tint of the bot's colour instead of one fixed colour. */
+  botTintedBubbles: flag("botTintedBubbles", false),
+  /** A "Connect apps" button beside the account menu at the bottom of the sidebar. */
+  connectAppsButton: flag("connectAppsButton", false),
 } as const;
 
 export type BondBotFeatureKey = keyof typeof bondbotFeatures;

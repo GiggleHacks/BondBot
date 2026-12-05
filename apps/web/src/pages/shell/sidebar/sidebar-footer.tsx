@@ -12,6 +12,7 @@ import {
   Link2,
   LogOut,
   MonitorDown,
+  Plug,
   Plus,
   ScrollText,
   Settings,
@@ -34,6 +35,8 @@ type Props = {
   email?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Shows the Connect apps button when given. */
+  onIntegrations?: () => void;
   onSkills: () => void;
   onBoard?: () => void;
   links?: NavLink[];
@@ -77,6 +80,7 @@ export function SidebarFooter({
   email,
   open,
   onOpenChange,
+  onIntegrations,
   onSkills,
   onBoard,
   links = [],
@@ -158,6 +162,17 @@ export function SidebarFooter({
               onSwitch={onSwitchOrganization}
               onCreate={onCreateOrganization}
             />
+            {mini && onIntegrations ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onIntegrations}
+              >
+                <Plug className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Connect apps</Trans>
+              </Button>
+            ) : null}
             {usage ? (
               <Button
                 variant="ghost"
@@ -276,6 +291,19 @@ export function SidebarFooter({
           </PopoverContent>
         ) : null}
       </Popover>
+      {!mini && onIntegrations ? (
+        <Button
+          variant="secondary"
+          onClick={onIntegrations}
+          size="lg"
+          className="min-w-0 flex-1 justify-start gap-2"
+        >
+          <Plug className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+          <span className="truncate">
+            <Trans>Connect apps</Trans>
+          </span>
+        </Button>
+      ) : null}
       {update.available ? (
         <IconTooltip label={t`Install update`}>
           <Button

@@ -13,6 +13,7 @@ import { UpdateCard } from "../../../components/bondbot-update/UpdateCard";
 import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { useSignOut } from "../../../lib/auth/sign-out";
+import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import { useQueryUserId } from "../../../lib/query/query";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
@@ -335,6 +336,7 @@ function ShellSidebarFooter({
       ? billing.byokFreeUntil
       : null;
   const usage = useUsageHint();
+  const connectApps = bondbotFeatures.connectAppsButton.use();
   const [menuOpen, setMenuOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
@@ -372,6 +374,14 @@ function ShellSidebarFooter({
           setMenuOpen(open);
           if (!open) setLogOutError(null);
         }}
+        onIntegrations={
+          connectApps
+            ? () => {
+                setMenuOpen(false);
+                openSettings("integrations");
+              }
+            : undefined
+        }
         onSkills={() => {
           setMenuOpen(false);
           openSkills();
