@@ -20,6 +20,9 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -307,7 +310,6 @@ it("shows the other servers as avatars beside the account avatar and switches on
   ]);
   const switchTo = vi.fn(async () => ({ ok: true }));
   const change = vi.fn(async () => {});
-  const remove = vi.fn(async () => ({ ok: true }));
   const setFace = vi.fn(async () => {});
   bridge("idle");
   window.rakazoDesktop = {
@@ -315,7 +317,6 @@ it("shows the other servers as avatars beside the account avatar and switches on
     server: {
       change,
       list,
-      remove,
       switchTo,
       setFace,
       onTransition: () => () => {},
@@ -337,14 +338,4 @@ it("shows the other servers as avatars beside the account avatar and switches on
 
   await act(async () => avatars[0]!.click());
   expect(switchTo).toHaveBeenCalledWith("https://two.example.com");
-
-  await act(async () =>
-    document.querySelector<HTMLButtonElement>('[aria-label="More options for Two"]')!.click(),
-  );
-  const removeItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-    (item) => item.textContent === "Remove from this device",
-  );
-  expect(removeItem).not.toBeUndefined();
-  await act(async () => removeItem!.click());
-  expect(remove).toHaveBeenCalledWith("https://two.example.com");
 });

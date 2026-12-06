@@ -37,6 +37,7 @@ concurrency:
 jobs:
   build:
     name: Build preview image
+    if: vars.FLY_PREVIEW_ORG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

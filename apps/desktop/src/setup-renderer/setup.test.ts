@@ -209,13 +209,13 @@ describe("setup", () => {
     expect(element<HTMLInputElement>("server-url").value).toBe("https://one.example");
 
     element<HTMLButtonElement>("server-pick").click();
-    const options = element<HTMLUListElement>("server-list").querySelectorAll("li");
+    const options = element<HTMLDivElement>("server-list").querySelectorAll('[role="option"]');
     expect([...options].map((option) => option.textContent)).toEqual([
       "Onehttps://one.example",
       "Twohttps://two.example:5173",
     ]);
-    (options[1] as HTMLLIElement).click();
-    expect(element<HTMLUListElement>("server-list").hidden).toBe(true);
+    (options[1] as HTMLDivElement).click();
+    expect(element<HTMLDivElement>("server-list").hidden).toBe(true);
     expect(element<HTMLInputElement>("server-url").value).toBe("https://two.example:5173");
     expect(element<HTMLTextAreaElement>("server-headers").value).toBe("X-Key: abc");
 
