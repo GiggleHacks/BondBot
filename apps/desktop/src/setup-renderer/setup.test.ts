@@ -85,6 +85,7 @@ function mount(
   locale = ENGLISH,
   platform = "linux",
   error?: string,
+  servers?: DesktopSetup[],
 ): Harness {
   document.body.innerHTML = setupBody ?? "";
   const checkCalls: Array<Deferred<DesktopReachability>> = [];
@@ -142,7 +143,13 @@ function mount(
   new Function(setupScript)();
 
   const initState = stateCalls.shift();
-  initState?.resolve({ defaultLocalUrl: DEFAULT_LOCAL_URL, cloudUrl: CLOUD_URL, saved, error });
+  initState?.resolve({
+    defaultLocalUrl: DEFAULT_LOCAL_URL,
+    cloudUrl: CLOUD_URL,
+    saved,
+    error,
+    servers,
+  });
   return {
     nextCheck: () => {
       const call = checkCalls.shift();
@@ -173,8 +180,9 @@ async function boot(
   locale = ENGLISH,
   platform = "linux",
   error?: string,
+  servers?: DesktopSetup[],
 ): Promise<Harness> {
-  const ui = mount(saved, locale, platform, error);
+  const ui = mount(saved, locale, platform, error, servers);
   await flush(); // init reaches its stack.state call only after its state await resumes
   ui.resolveStackState(stackState("idle"));
   await flush();
@@ -187,6 +195,33 @@ describe("setup", () => {
     vi.useRealTimers();
     document.body.innerHTML = "";
     delete (window as { rakazoSetup?: RakazoSetup }).rakazoSetup;
+  });
+
+  it("offers servers connected before and fills the address and headers from the one picked", async () => {
+    const one = { mode: "existing" as const, serverUrl: "https://one.example" };
+    const two = {
+      mode: "existing" as const,
+      serverUrl: "https://two.example:5173",
+      headers: { "X-Key": "abc" },
+    };
+    const ui = await boot(null, ENGLISH, "linux", undefined, [one, two]);
+    element<HTMLInputElement>("mode-existing").click();
+    expect(element<HTMLInputElement>("server-url").value).toBe("https://one.example");
+
+    element<HTMLButtonElement>("server-pick").click();
+    const options = element<HTMLUListElement>("server-list").querySelectorAll("li");
+    expect([...options].map((option) => option.textContent)).toEqual([
+      "Onehttps://one.example",
+      "Twohttps://two.example:5173",
+    ]);
+    (options[1] as HTMLLIElement).click();
+    expect(element<HTMLUListElement>("server-list").hidden).toBe(true);
+    expect(element<HTMLInputElement>("server-url").value).toBe("https://two.example:5173");
+    expect(element<HTMLTextAreaElement>("server-headers").value).toBe("X-Key: abc");
+
+    element<HTMLFormElement>("setup").requestSubmit();
+    await flush();
+    expect(ui.saves).toEqual([two]);
   });
 
   it.each([

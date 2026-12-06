@@ -178,6 +178,11 @@ export interface RakazoDesktop {
     onTransition?: (listener: (transition: DesktopServerTransition) => void) => () => void;
     /** Fires when the saved server list or active server changes. */
     onListChanged?: (listener: () => void) => () => void;
+    /**
+     * Tells the app who is signed in to this server, so the other servers' windows can show
+     * that account's picture in their switcher. Absent on older desktop releases.
+     */
+    setFace?: (face: DesktopServerFace) => Promise<void>;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {
@@ -253,6 +258,8 @@ export interface DesktopSetupState {
   /** Hosted Rakazo origin, saved as an `existing` server when chosen. */
   cloudUrl: string;
   saved: DesktopSetup | null;
+  /** Existing servers connected before, most recent first, so setup can offer them again. */
+  servers?: DesktopSetup[];
   /** Present when a saved or newly selected server could not be reopened. */
   error?: string;
 }
@@ -268,6 +275,15 @@ export interface DesktopServerSummary {
   mode: DesktopInstanceMode;
   active: boolean;
   warm: boolean;
+  /** Who was last signed in there, as that server's own window reported it. */
+  face?: DesktopServerFace;
+}
+
+export interface DesktopServerFace {
+  name: string;
+  initials: string | null;
+  /** A small `data:image/png` picture, or null when the account has none. */
+  image: string | null;
 }
 
 export interface DesktopServerTransition {

@@ -36,6 +36,7 @@ import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } f
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
+import { readServerFaces } from "./setup/server-faces.js";
 import { syncSessionServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -677,6 +678,7 @@ app.whenReady().then(async () => {
   });
   ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
     await readSavedSetup(userDataDir));
+  desktop.serverFaces = await readServerFaces(userDataDir);
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
@@ -876,7 +878,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  registerServerSwitcherIpc();
+  registerServerSwitcherIpc(userDataDir);
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);

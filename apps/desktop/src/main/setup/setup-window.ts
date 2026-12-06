@@ -16,6 +16,7 @@ import {
   managedLocalOpenUrl,
   parseSetupInput,
   RAKAZO_CLOUD_URL,
+  rememberedServers,
   serversAfterSwitch,
 } from "./setup-config.js";
 import { writeSetup } from "./setup-store.js";
@@ -213,6 +214,7 @@ export function registerSetupIpc({
     defaultLocalUrl: desktop.localStack.webUrl(),
     cloudUrl: RAKAZO_CLOUD_URL,
     saved: desktop.currentSetup,
+    servers: rememberedServers(desktop.currentSetup, desktop.savedServers, RAKAZO_CLOUD_URL),
     error: desktop.setupError ?? undefined,
   }));
 
