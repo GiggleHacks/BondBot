@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
-  chatUserBubbleColors,
   isRunWaitingOnUser,
   isRunWorking,
   liveActivityLine,
@@ -36,6 +35,7 @@ import { useUiLocale } from "../../lib/i18n/i18n";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
+import { FIXED_USER_BUBBLE } from "../../lib/messages/user-bubble";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
 import { useChatOnScreen } from "../../lib/pages/page-card-detail";
@@ -306,10 +306,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
   const activityLine = liveActivityLine(snap?.messages ?? []);
   const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
-  const userBubble = useMemo(
-    () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),
-    [inGroup, titleBot?.color, titleBot?.id],
-  );
+  const userBubble = inGroup || titleBot ? FIXED_USER_BUBBLE : undefined;
   const activeGroupBots = useMemo(() => {
     if (!inGroup) return [];
     const seen = new Set<string>();

@@ -4,16 +4,17 @@ import { useMemo, useRef } from "react";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import type { ChatTarget } from "../../lib/query/query";
 
-/** My messages keep one colour in every chat; the bot's colour tints the bot's own bubbles. */
-export const FIXED_USER_BUBBLE = { background: "#2b2f3a", foreground: "#ffffff" };
+/** My messages keep one universal iMessage/Telegram-style colour; bot bubbles stay neutral. */
+export const FIXED_USER_BUBBLE = { background: "#2b5278", foreground: "#ffffff" };
 
-/** My bubble in a bot's chat: the fixed colour, or a dark tint of the bot's colour when chosen. */
-export function useUserBubble(bot: Pick<Bot, "color" | "id"> | undefined) {
+/** My bubble in any chat: one universal colour, or a dark tint of the bot's colour when chosen. */
+export function useUserBubble(bot: Pick<Bot, "color" | "id"> | undefined, hasChat = Boolean(bot)) {
   const tinted = bondbotFeatures.botTintedBubbles.use();
   return useMemo(() => {
-    if (!bot) return undefined;
+    if (!hasChat) return undefined;
+    if (!bot) return FIXED_USER_BUBBLE;
     return tinted ? chatUserBubbleColors(bot.color, bot.id) : FIXED_USER_BUBBLE;
-  }, [bot?.color, bot?.id, tinted]);
+  }, [bot?.color, bot?.id, hasChat, tinted]);
 }
 
 /** The chat the shell shows: the one the route names, or one to stand in for it. */
@@ -43,7 +44,7 @@ export function useActiveChat({
         // With no chat named, open one that's in the list, not a snoozed one.
         bots.find((b) => !chatSnoozed(b, now)) ??
         bots[0]);
-  const userBubble = useUserBubble(active);
+  const userBubble = useUserBubble(active, Boolean(active) || inGroup);
   const activeGroup = groups.find((group) => group.id === groupId);
   const activeBotId = useRef<string | undefined>(inGroup ? undefined : active?.id);
   activeBotId.current = inGroup ? undefined : active?.id;

@@ -7,11 +7,11 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("user bubbles keep one dark colour with white text whatever the bot's colour", async ({
+test("user bubbles keep one universal colour and bot bubbles stay neutral whatever the bot's colour", async ({
   page,
 }, testInfo) => {
-  // BondBot's fixed bubble colour, unchanged by the orange set below.
-  const tint = "rgb(43, 47, 58)";
+  // BondBot's universal user bubble colour (Telegram-style blue), unchanged by the orange set below.
+  const tint = "rgb(43, 82, 120)";
   await signup(page, `bubble-colors-${Date.now()}@rakazo.test`, "password12", "Bubble Demo");
   await completeOnboarding(page);
   await rpc(page, "bots/update", { botId: activeBotId(page), color: "#FF781C" });
