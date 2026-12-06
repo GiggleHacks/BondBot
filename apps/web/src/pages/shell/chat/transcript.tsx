@@ -99,6 +99,7 @@ export const Transcript = memo(function Transcript({
   workingBots,
   workingRoutine,
   userBubble,
+  botBubble,
   onCallBack,
   onLoadOlder,
   onOpenBot,
@@ -145,8 +146,10 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
-  /** Your bubbles take the bot's color in its own chat. */
+  /** Universal or chosen colors for your own bubbles. */
   userBubble?: { background: string; foreground: string };
+  /** Chosen colors for the bot's bubbles, distinct from userBubble. */
+  botBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
   onLoadOlder: () => void | Promise<void>;
@@ -708,10 +711,20 @@ export const Transcript = memo(function Transcript({
           }}
           className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7 pt-(--chat-top-clearance) pb-12 md:pb-13 ${TRANSCRIPT_CONTENT_PADDING}`}
           style={
-            userBubble
+            userBubble || botBubble
               ? ({
-                  "--chat-user": userBubble.background,
-                  "--chat-user-foreground": userBubble.foreground,
+                  ...(userBubble
+                    ? {
+                        "--chat-user": userBubble.background,
+                        "--chat-user-foreground": userBubble.foreground,
+                      }
+                    : {}),
+                  ...(botBubble
+                    ? {
+                        "--chat-bot": botBubble.background,
+                        "--chat-bot-foreground": botBubble.foreground,
+                      }
+                    : {}),
                 } as CSSProperties)
               : undefined
           }

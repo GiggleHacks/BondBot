@@ -30,6 +30,7 @@ import {
   TextSizePicker,
 } from "./appearance-pickers";
 import { BondBotReadinessCard } from "./BondBotReadinessCard";
+import { ChatBubbleSettings } from "./ChatBubbleSettings";
 import { ChatSoundSettings } from "./ChatSoundSettings";
 import { ChatStylePreview } from "./ChatStylePreview";
 import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
@@ -130,12 +131,6 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         use: () => typingEffectPreference.use(),
       },
       flagSwitch("foldLongMessages", "Fold long messages", "Messages you send over 8 lines fold."),
-      flagSwitch(
-        "botTintedBubbles",
-        "Bot-coloured bubbles",
-        "Your messages take a dark tint of the bot's colour.",
-        { optIn: true },
-      ),
       flagSwitch("modelSwitchFx", "Model switch wave", "A wave of pixels when you change model."),
       {
         id: "screenBackdrop",
@@ -231,7 +226,7 @@ export function BondBotSettingsPanel() {
           }
         />
         <SettingsRow
-          label="Chat colors"
+          label="Syntax & tool colors"
           control={
             <ChatPalettePicker
               value={chatPalette}
@@ -253,6 +248,12 @@ export function BondBotSettingsPanel() {
             <TextSizePicker value={textSize} onChange={(next) => textSizePreference.set(next)} />
           }
         />
+      </SettingsGroup>
+
+      <SettingsGroup title="Chat colors" data-testid="bondbot-chat-colors-settings">
+        <div className="px-4 py-3.5">
+          <ChatBubbleSettings chatPalette={previewPalette ?? chatPalette} />
+        </div>
       </SettingsGroup>
 
       {groups.map((group, index) => (

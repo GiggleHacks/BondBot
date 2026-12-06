@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.24.4 / 1.26.4 (2026-12-06)  Universal chat bubble colors & BondBot Chat Colors customizer
+
+- **Universal chat colors**: removed per-bot bubble tinting so bot replies no longer shift with the bot's avatar color; bot avatars and speaker names keep each bot's color, while human and bot messages default to a clear Telegram-style contrast (`#2b5278` vs `#182533`) on web, desktop, and mobile.
+- **BondBot › Chat colors**: added a live human-vs-bot conversation preview, preset look cards (`Telegram`, `iMessage`, `Tinted`, `Forest`, `Daylight`), quick accent swatches, and full color pickers for your bubble, your text, bot bubble, bot text, and chat background, automatically keeping human and bot bubbles visually distinct.
+
 ## v0.24.3 / 1.26.3 (2026-12-06)  Consistent user chat bubble colour & ignorable VPN privacy warnings
 
 - **User chat bubble colour**: kept the user's message bubble a single consistent colour (`#444954`) across every theme and chat so dark themes like Monokai, Ebony and Proton Mail never blend user bubbles with bot bubbles.

@@ -1,8 +1,9 @@
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
 import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
+import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { ChatFindBar } from "./chat-find-bar";
@@ -19,6 +20,7 @@ export function ChatColumn({
   header,
   pinTarget,
   onJumpToMessage,
+  chatBackground,
   children,
   composer,
 }: {
@@ -32,11 +34,13 @@ export function ChatColumn({
   header: ReactNode;
   pinTarget?: ChatTarget;
   onJumpToMessage?: (messageId: string) => void;
+  chatBackground?: string | null;
   children: ReactNode;
   composer: ReactNode;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
+  const surfaceStyle = chatSurfaceTokens(chatBackground ?? null) as CSSProperties | undefined;
   return (
     // Keep the composer's z-index inside the chat so phone overlays like the side panel cover it.
     <main
@@ -44,7 +48,8 @@ export function ChatColumn({
       data-space-switch="main"
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
-      className="relative isolate flex min-w-0 flex-1 flex-col bg-background"
+      style={surfaceStyle}
+      className="relative isolate flex min-h-0 flex-1 flex-col bg-background"
     >
       <ThemeBackdrop />
       {/* Inside main so the composer and its menus stay above it. */}

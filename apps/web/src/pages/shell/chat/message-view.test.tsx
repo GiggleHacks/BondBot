@@ -515,3 +515,30 @@ it("draws a reply's pictures in one row instead of one under another", async () 
   ]);
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
 });
+
+it("keeps bot bubbles neutral while keeping the bot's color on its name", () => {
+  const orangeHex = "#FF781C";
+  const orangeBot: PeerBot = () => ({ color: orangeHex });
+  renderView("bot", [{ kind: "text", text: "Neutral bubble" }], {
+    message: {
+      id: "bot-msg",
+      threadId: "thread",
+      seq: 1,
+      role: "bot",
+      botId: "bot-orange",
+      createdAt: new Date().toISOString(),
+      blocks: [{ kind: "text", text: "Neutral bubble" }],
+    },
+    speakerName: "Scout",
+    peerBot: orangeBot,
+  });
+
+  const bubble = container.querySelector<HTMLElement>('[data-testid="message-bot-bubble"]');
+  expect(bubble?.className).toContain("bg-muted");
+  expect(bubble?.style.backgroundColor).toBe("");
+
+  const label = [...container.querySelectorAll<HTMLElement>("div")].find(
+    (el) => el.textContent === "Scout",
+  );
+  expect(label?.style.color).toBe("rgb(255, 120, 28)");
+});

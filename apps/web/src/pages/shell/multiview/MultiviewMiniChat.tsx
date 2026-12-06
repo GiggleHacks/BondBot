@@ -8,17 +8,18 @@ import type {
 } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
-import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
+import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { useMemo, useRef, useState } from "react";
 import {
   composerDraftKey,
   readComposerDraft,
   writeComposerDraft,
 } from "../../../lib/composer/composer-draft";
+import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
-import { useUserBubble } from "../use-active-chat";
+import { useChatBubbleColors } from "../use-active-chat";
 import {
   MULTIVIEW_DEFAULT_CHAT_HEIGHT,
   MULTIVIEW_MAX_CHAT_HEIGHT,
@@ -192,7 +193,7 @@ export function MultiviewMiniChat({
     }),
     [],
   );
-  const userBubble = useUserBubble(bot);
+  const { userBubble, botBubble, chatBackground } = useChatBubbleColors();
   const draftKey = composerDraftKey({ botId: bot.id });
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
   function editDraft(text: string) {
@@ -290,6 +291,7 @@ export function MultiviewMiniChat({
 
   return (
     <div
+      style={chatSurfaceTokens(chatBackground) as CSSProperties | undefined}
       className={cn(
         "flex min-h-0 flex-col bg-background/95",
         fill ? "flex-1" : "border-t border-border/70",
@@ -409,6 +411,7 @@ export function MultiviewMiniChat({
               unreadAfterSeq={null}
               loadingOlder={loadingOlder}
               userBubble={userBubble}
+              botBubble={botBubble}
               speakingMessageId={null}
               onLoadOlder={handlers.onLoadOlder}
               onOpenBot={handlers.onOpenBot}

@@ -60,6 +60,8 @@ export function ShellChatArea({
   chatPreferences,
   multiview,
   userBubble,
+  botBubble,
+  chatBackground,
   active,
   activeGroup,
   inGroup,
@@ -122,6 +124,8 @@ export function ShellChatArea({
   shellSpaceId: ReturnType<typeof selectedSpaceId>;
   chatPreferences: ReturnType<typeof useChatPreferences>;
   userBubble: ReturnType<typeof useActiveChat>["userBubble"];
+  botBubble: ReturnType<typeof useActiveChat>["botBubble"];
+  chatBackground: ReturnType<typeof useActiveChat>["chatBackground"];
   active: ReturnType<typeof useActiveChat>["active"];
   activeGroup: ReturnType<typeof useActiveChat>["activeGroup"];
   inGroup: boolean;
@@ -246,6 +250,7 @@ export function ShellChatArea({
         <ChatColumn
           pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
           onJumpToMessage={jumpToReplyMessage}
+          chatBackground={chatBackground}
           drawerOpen={mobileSidebarOpen}
           covered={panelCoversChat}
           findOpen={findOpen}
@@ -357,6 +362,7 @@ export function ShellChatArea({
                 unreadAfterSeq={read.unreadAfterSeq}
                 loadingOlder={loadingOlder}
                 userBubble={userBubble}
+                botBubble={botBubble}
                 onCallBack={undefined}
                 onLoadOlder={loadOlder}
                 onOpenBot={openBot}
