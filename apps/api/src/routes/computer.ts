@@ -25,7 +25,6 @@ import {
   scheduleComputerSleep,
   screenLeaseIdForRun,
   sleepDeferReason,
-  switchBotComputer,
   toComputerRef,
   touchRunningComputer,
   WorkspacePathError,
@@ -49,21 +48,6 @@ import {
   recordComputerRunEnd,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { canManageBondbotUpdate } from "../bondbot-update/bondbot-update-service.js";
-import {
-  addVpnProfiles,
-  assembleVpnOverview,
-  assertVpnProfileVisible,
-  buildBotVpnStatus,
-  clearSupervisorVpnCooldown,
-  fetchSupervisorVpnStatus,
-  listSpaceBotsForVpn,
-  removeVpnProfile,
-  rotateBotComputerVpn,
-  setSupervisorHomeVpn,
-  setupSupervisorVpn,
-  testVpnProfile,
-} from "../computer-vpn.js";
 import {
   acquireBootLease,
   answerComputerRequest,
@@ -84,6 +68,7 @@ import {
   withViewOnly,
 } from "../computers/computer-control.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { computerVpnRoutes } from "./computer-vpn-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -143,109 +128,7 @@ export function computerRoutes(ctx: RouterContext) {
           return null;
         }
       }),
-      vpnState: authed.computer.vpnState.handler(async ({ context }) => {
-        const [bots, supervisorStatus, canManageSetup] = await Promise.all([
-          listSpaceBotsForVpn(deps.prisma, context.actor.spaceId),
-          fetchSupervisorVpnStatus(deps.env),
-          canManageBondbotUpdate(deps, context.actor),
-        ]);
-        return assembleVpnOverview(bots, supervisorStatus, context.actor.spaceId, canManageSetup);
-      }),
-      setupVpn: authed.computer.setupVpn.handler(async ({ context }) => {
-        if (!(await canManageBondbotUpdate(deps, context.actor))) {
-          throw new ORPCError("FORBIDDEN", {
-            message: "Only this server's admin can install or enable VPN support.",
-          });
-        }
-        const [supervisorStatus, bots] = await Promise.all([
-          setupSupervisorVpn(deps.env),
-          listSpaceBotsForVpn(deps.prisma, context.actor.spaceId),
-        ]);
-        return assembleVpnOverview(bots, supervisorStatus, context.actor.spaceId, true);
-      }),
-      addVpnProfiles: authed.computer.addVpnProfiles.handler(({ context, input }) =>
-        addVpnProfiles(deps.env, context.actor.spaceId, input),
-      ),
-      removeVpnProfile: authed.computer.removeVpnProfile.handler(async ({ context, input }) => {
-        await removeVpnProfile(deps.prisma, deps.env, context.actor.spaceId, input.id);
-        return { ok: true as const };
-      }),
-      testVpnProfile: authed.computer.testVpnProfile.handler(({ context, input }) =>
-        testVpnProfile(deps.env, context.actor.spaceId, input.id),
-      ),
-      setVpn: authed.computer.setVpn.handler(async ({ context, input }) => {
-        let bot = await repos.getBot(context.actor, input.botId);
-        if (!bot.computer) throw new IsolationError();
-
-        if (input.locked && !input.profile) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Select a VPN country before enabling Kill Switch lock",
-          });
-        }
-
-        if (input.switchToDedicated && bot.computer.scope === "team") {
-          const { switched } = await switchBotComputer(
-            { ...deps, repos },
-            context.actor,
-            bot.id,
-            "dedicated",
-          );
-          if (switched)
-            deps.analytics?.capture(context.actor.userId, {
-              name: "bot_setting_changed",
-              setting: "computer",
-            });
-          bot = await repos.getBot(context.actor, input.botId);
-          if (!bot.computer) throw new IsolationError();
-        }
-
-        if (input.profile !== null && input.profile !== bot.computer.vpnProfile) {
-          await assertVpnProfileVisible(deps.env, context.actor.spaceId, input.profile);
-        }
-
-        if (bot.computer.vpnLocked && input.profile === null) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Unlock Kill Switch before switching to Direct",
-          });
-        }
-
-        const bridgeState = await setSupervisorHomeVpn(deps.env, bot.computer.homeKey, {
-          profile: input.profile,
-          locked: input.locked,
-        });
-
-        const updatedComputer = await deps.prisma.computer.update({
-          where: { id: bot.computer.id },
-          data: {
-            vpnProfile: input.profile,
-            vpnLocked: input.locked,
-          },
-          select: {
-            id: true,
-            scope: true,
-            homeKey: true,
-            state: true,
-            vpnProfile: true,
-            vpnLocked: true,
-          },
-        });
-
-        return buildBotVpnStatus(bot.id, updatedComputer, bridgeState, null, null);
-      }),
-      rotateVpn: authed.computer.rotateVpn.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        if (!bot.computer) throw new IsolationError();
-        return rotateBotComputerVpn(
-          deps.prisma,
-          deps.env,
-          context.actor.spaceId,
-          { id: bot.id, computer: bot.computer },
-          input,
-        );
-      }),
-      clearVpnCooldown: authed.computer.clearVpnCooldown.handler(({ context, input }) =>
-        clearSupervisorVpnCooldown(deps.env, context.actor.spaceId, input.id, input.domain),
-      ),
+      ...computerVpnRoutes(ctx),
       boot: authed.computer.boot.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();

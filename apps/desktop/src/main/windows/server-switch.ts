@@ -10,9 +10,60 @@ import { destroySetupWindow, showSetupWindow, switchToSavedServer } from "../set
 import { revealAppWindow, syncWindowBoundsFrom } from "./app-window.js";
 
 const MAX_WARM_SERVER_WINDOWS = 3;
+/** Hidden warm server windows are cleanly evicted after 5 minutes of inactivity to free RAM. */
+export const WARM_WINDOW_IDLE_MS = 5 * 60 * 1_000;
 const SWITCH_CAPTURE_TIMEOUT_MS = 350;
 /** Time for the incoming page to lay the outgoing picture over itself before it is shown. */
 const TRANSITION_PREP_DELAY_MS = 80;
+
+const warmWindowIdleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function warmWindowIdleMs(): number {
+  const override = Number(process.env.RAKAZO_WARM_WINDOW_IDLE_MS);
+  return Number.isFinite(override) && override > 0 ? override : WARM_WINDOW_IDLE_MS;
+}
+
+function notifyServerVisibility(win: BrowserWindow, visible: boolean) {
+  if (win.isDestroyed()) return;
+  const contents = win.webContents;
+  if (!contents || (typeof contents.isDestroyed === "function" && contents.isDestroyed())) return;
+  contents.send("desktop.server.visibility", { visible });
+}
+
+export function clearWarmWindowIdleTimer(key: string) {
+  const timer = warmWindowIdleTimers.get(key);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    warmWindowIdleTimers.delete(key);
+  }
+}
+
+export function clearAllWarmWindowIdleTimers() {
+  for (const timer of warmWindowIdleTimers.values()) clearTimeout(timer);
+  warmWindowIdleTimers.clear();
+}
+
+function scheduleWarmWindowEviction(key: string, win: BrowserWindow) {
+  clearWarmWindowIdleTimer(key);
+  const timer = setTimeout(() => {
+    warmWindowIdleTimers.delete(key);
+    if (desktop.warmServerWindows.get(key) !== win) return;
+    desktop.warmServerWindows.delete(key);
+    if (!win.isDestroyed() && win !== desktop.mainWindow) {
+      win.destroy();
+    }
+    emitServerListChanged();
+  }, warmWindowIdleMs());
+  if (typeof timer.unref === "function") timer.unref();
+  warmWindowIdleTimers.set(key, timer);
+  if (typeof win.once === "function") {
+    win.once("closed", () => {
+      if (warmWindowIdleTimers.get(key) === timer) {
+        clearWarmWindowIdleTimer(key);
+      }
+    });
+  }
+}
 
 export function safeUrlOrigin(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
@@ -71,6 +122,7 @@ function connectedServers() {
 
 export function takeWarmServerWindow(targetUrl: string): BrowserWindow | undefined {
   const normalizedTarget = normalizeServerUrl(targetUrl) ?? targetUrl;
+  clearWarmWindowIdleTimer(normalizedTarget);
   const warm = desktop.warmServerWindows.get(normalizedTarget);
   if (warm === undefined) return undefined;
   desktop.warmServerWindows.delete(normalizedTarget);
@@ -87,8 +139,11 @@ export function activateWarmServerWindow(
   warm: BrowserWindow,
   previous: BrowserWindow | null,
 ): BrowserWindow {
+  const warmUrl = appWindowTargets.get(warm);
+  if (warmUrl) clearWarmWindowIdleTimer(normalizeServerUrl(warmUrl) ?? warmUrl);
   syncWindowBoundsFrom(previous, warm);
   warm.webContents.setAudioMuted(false);
+  notifyServerVisibility(warm, true);
   desktop.mainWindow = warm;
   desktop.replacedAppWindow =
     previous !== null && !previous.isDestroyed() && previous !== warm ? previous : null;
@@ -108,15 +163,19 @@ export function stashWarmServerWindow(previous: BrowserWindow | null) {
     return;
   }
   previous.webContents.setAudioMuted(true);
+  notifyServerVisibility(previous, false);
   previous.hide();
   const existing = desktop.warmServerWindows.get(normalizedPrevious);
   if (existing && existing !== previous && !existing.isDestroyed()) existing.destroy();
+  clearWarmWindowIdleTimer(normalizedPrevious);
   desktop.warmServerWindows.delete(normalizedPrevious);
   desktop.warmServerWindows.set(normalizedPrevious, previous);
+  scheduleWarmWindowEviction(normalizedPrevious, previous);
   while (desktop.warmServerWindows.size > MAX_WARM_SERVER_WINDOWS) {
     const oldestKey = desktop.warmServerWindows.keys().next().value;
     if (oldestKey === undefined) break;
     const oldest = desktop.warmServerWindows.get(oldestKey);
+    clearWarmWindowIdleTimer(oldestKey);
     desktop.warmServerWindows.delete(oldestKey);
     if (oldest && !oldest.isDestroyed() && oldest !== desktop.mainWindow) {
       oldest.destroy();

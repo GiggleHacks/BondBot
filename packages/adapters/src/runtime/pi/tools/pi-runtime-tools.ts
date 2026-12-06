@@ -50,6 +50,13 @@ import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
+import type { PartialParallelToolBatchCoordinator } from "./pi-tool-batch.js";
+
+export {
+  executePartialParallelBatch,
+  PartialParallelToolBatchCoordinator,
+  partitionToolBatch,
+} from "./pi-tool-batch.js";
 
 export interface ToolCallBudget {
   count: number;
@@ -366,23 +373,285 @@ function toAgentTool(
     viaUseTool = false,
   }: { deferred?: ConnectorTool[]; listed?: ConnectorTool[]; viaUseTool?: boolean } = {},
 ): AgentTool {
+  const executeDirect = async (toolCallId: string, params: unknown): Promise<AgentToolResult<unknown>> =>
+    withPiTelemetrySpan(
+      "pi.agent.tool",
+      {
+        "pi.agent.tool.name": tool.name,
+      },
+      async (span) => {
+        host.signal.throwIfAborted();
+        if (
+          host.computerModeAllowed &&
+          COMPUTER_MODE_TOOLS.has(tool.name) &&
+          !host.computerModeAllowed()
+        )
+          throw new Error("Enter top-level computer mode before using computer tools");
+        const args = (params ?? {}) as Record<string, unknown>;
+        const keepToolResultWhole = (name: string, callArgs: Record<string, unknown>) =>
+          VERBATIM_TOOL_RESULTS.has(name) ||
+          isVerbatimMcpResult(name, callArgs, host.request.verbatimMcpServers);
+        recordPiTelemetryContent(span, "pi.agent.tool.arguments", args);
+        const rawCallId =
+          providerToolCallId(host.providerToolCallIds, toolCallId) ||
+          `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
+        // Backend idempotency includes the agent namespace; Pi wire IDs remain untouched.
+        const executionId = JSON.stringify(["pi-tool", host.agentNamespace ?? "main", rawCallId]);
+        // A sequential tail cannot start after its preceding call pauses.
+        // This makes the saved sequential tail safe to resolve on resume.
+        if (host.pausePending)
+          return { content: [], details: { skipped: true }, terminate: true };
+        await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+        if (host.pausePending)
+          return { content: [], details: { skipped: true }, terminate: true };
+        if (!beginToolCall(host)) {
+          return {
+            content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
+            details: { skipped: true },
+          };
+        }
+        host.queue.push({
+          type: "tool",
+          name: tool.name,
+          args,
+          executionId,
+          response: host.modelResponses,
+          ...(viaUseTool ? { viaUseTool } : {}),
+        });
+        const startedAt = Date.now();
+        let result: unknown;
+        let failure: unknown;
+        try {
+          result = await (async () => {
+            if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
+              return {
+                content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
+                details: undefined,
+              };
+            }
+            if (tool.name === "request_takeover") {
+              host.pausePending = true;
+              host.queue.push({
+                type: "takeover",
+                ...(host.request.onCheckpoint ? { executionId } : {}),
+                reason: String(args.reason ?? "I need you on the screen."),
+              });
+              return {
+                content: [{ type: "text", text: "Takeover requested." }],
+                details: args,
+                terminate: true,
+              };
+            }
+            if (tool.name === "ask_user") {
+              const options = Array.isArray(args.options)
+                ? args.options.map((option) => String(option).trim())
+                : [];
+              if (
+                options.length < 2 ||
+                options.length > 4 ||
+                options.some((option) => option.length === 0 || option.length > 80) ||
+                new Set(options).size !== options.length
+              ) {
+                throw new Error("ask_user requires two to four unique, non-empty options");
+              }
+              if (typeof args.question !== "string" || args.question.trim().length === 0) {
+                // A blank question is a card nobody can answer, not a way to end quietly.
+                throw new Error(
+                  `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
+                );
+              }
+              // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
+              // that asks nothing; a real question has more than one word or real choices.
+              if (
+                !/\s/.test(args.question.trim()) &&
+                options.every((option) => option.length === 1)
+              ) {
+                throw new Error(
+                  "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
+                );
+              }
+              host.pausePending = true;
+              host.queue.push({
+                type: "ask",
+                ...(host.request.onCheckpoint ? { executionId } : {}),
+                text: String(args.question ?? "What should I use?"),
+                ...(typeof args.detail === "string" && args.detail
+                  ? { detail: args.detail }
+                  : {}),
+                actions: options.map((label, index) => ({
+                  id: `choice-${index + 1}`,
+                  label,
+                })),
+              });
+              return {
+                content: [{ type: "text", text: "Waiting for the user's choice." }],
+                details: args,
+                terminate: true,
+              };
+            }
+            if (tool.name === "request_secret") {
+              if (host.request.executeTool) {
+                const result = await host.request.executeTool(tool.name, args, executionId);
+                if (isAgentToolExecutionResult(result)) {
+                  if (isToolPauseResult(result)) host.pausePending = true;
+                  return result;
+                }
+                return {
+                  content: [
+                    {
+                      type: "text",
+                      text: serializeToolResult(
+                        result,
+                        host.request.contextStrategy,
+                        tool.name,
+                        args,
+                      ),
+                    },
+                  ],
+                  details: result,
+                };
+              }
+              host.pausePending = true;
+              return {
+                content: [{ type: "text", text: "Protected input requested." }],
+                details: args,
+                terminate: true,
+              };
+            }
+            if (tool.name === FIND_TOOL) {
+              // Outside computer mode, screen tools are reached by entering it, not by search.
+              const findable =
+                host.computerModeAllowed && !host.computerModeAllowed()
+                  ? deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name))
+                  : deferred;
+              const { hits, result } = await findTools(
+                { deferred: findable, listed, search: host.request.searchTools },
+                args,
+                host.request.unavailableToolReasons,
+              );
+              for (const hit of hits) {
+                if (!hit.connectorId) continue;
+                host.foundConnectorTools ??= new Map();
+                host.foundConnectorTools.set(hit.id, hit.connectorId);
+              }
+              return {
+                content: [{ type: "text", text: JSON.stringify(result) }],
+                details: result,
+              };
+            }
+            if (host.request.executeTool) {
+              const result = await host.request.executeTool(
+                tool.name,
+                args,
+                executionId,
+                tool.route,
+                {
+                  onShellStillRunning: (completion) => {
+                    host.pendingShells.push(completion);
+                  },
+                },
+              );
+              const agentResult = isAgentToolExecutionResult(result);
+              const recovery =
+                tool.route &&
+                !isInternalTermination(result) &&
+                toolResultError(agentResult ? result : { details: result }) === undefined
+                  ? host.toolResultRecovery
+                  : undefined;
+              const offerRecovery =
+                recovery &&
+                ((text: string, shortening: boolean) => {
+                  recovery.offer(toolCallId, text);
+                  return shortening ? recovery.notice(toolCallId, text) : undefined;
+                });
+              if (agentResult) {
+                if (isToolPauseResult(result)) host.pausePending = true;
+                return keepToolResultWhole(tool.name, args)
+                  ? result
+                  : boundAgentToolResult(result, offerRecovery);
+              }
+              const lifted = liftMcpResultImages(result);
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: serializeToolResult(
+                      lifted.result,
+                      host.request.contextStrategy,
+                      tool.name,
+                      args,
+                      host.request.verbatimMcpServers,
+                      offerRecovery,
+                    ),
+                  },
+                  ...lifted.images,
+                ],
+                details: lifted.result,
+              };
+            }
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `${tool.name} is unavailable without an executor.`,
+                },
+              ],
+              details: { error: "no executor" },
+            };
+          })();
+          if (keepToolResultWhole(tool.name, args)) return result as AgentToolResult<unknown>;
+          return boundAgentToolResult(result as AgentToolResult<unknown>);
+        } catch (error) {
+          failure = error;
+          throw error;
+        } finally {
+          // Pi only terminates a parallel batch when every result terminates.
+          // A single paused or turn-ending call must stop the turn before another
+          // model request, or the next assistant message replaces its final reply.
+          if (host.pausePending || isTerminatingReplyResult(result)) host.abortTurn?.();
+          const details = (
+            result as AgentToolResult<{ error?: unknown; isError?: unknown }> | undefined
+          )?.details;
+          const failed =
+            failure !== undefined || details?.error != null || details?.isError === true;
+          span?.setAttributes({ "pi.agent.tool.success": !failed });
+          recordPiTelemetryContent(span, "pi.agent.tool.result", result);
+          if (failed) span?.setStatus({ status: "error" });
+          endToolCall(host);
+          const completion: AgentToolCompletion = {
+            name: tool.name,
+            executionId,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            ...(result === undefined ? {} : { result }),
+            ...(failure === undefined ? {} : { error: failure }),
+            ...(host.pausePending ? { paused: true } : {}),
+          };
+          try {
+            void Promise.resolve(host.request.onToolCompleted?.(completion)).catch(
+              () => undefined,
+            );
+          } catch {
+            // Audit hooks are best effort and must never change tool behavior.
+          }
+        }
+      },
+    );
+  const sequential =
+    SCHEDULE_TOOL_NAMES.has(tool.name) ||
+    tool.name === "remember" ||
+    tool.name === "request_secret" ||
+    PAGE_CHANGING_TOOL_NAMES.has(tool.name);
+  if (!sequential && !viaUseTool) {
+    host.batchCoordinator?.registerTool(exposedName, executeDirect);
+  }
   return {
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    // Pi runs a turn's tool calls concurrently by default, so a batch that
-    // creates a routine and lists routines can read the list before the row
-    // exists. Pi runs the whole batch in order when any call in it is
-    // sequential. Remember also needs this to avoid competing revision writes, request_secret
-    // so a sibling request cannot start after one pauses for its card and share its answer, and the
-    // page and desktop tools so a page action is gated against the page it will act on, never one
-    // a sibling is about to change.
-    ...(SCHEDULE_TOOL_NAMES.has(tool.name) ||
-    tool.name === "remember" ||
-    tool.name === "request_secret" ||
-    PAGE_CHANGING_TOOL_NAMES.has(tool.name)
-      ? { executionMode: "sequential" as const }
-      : {}),
+    // Sequential tools keep executionMode:"sequential" so Pi preserves ordering and
+    // checkpointing; PartialParallelToolBatchCoordinator runs adjacent parallel-safe
+    // calls in mixed batches concurrently via Promise.all.
+    ...(sequential ? { executionMode: "sequential" as const } : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
@@ -493,269 +762,10 @@ function toAgentTool(
       }
       return raw as never;
     },
-    execute: async (toolCallId, params): Promise<AgentToolResult<unknown>> =>
-      withPiTelemetrySpan(
-        "pi.agent.tool",
-        {
-          "pi.agent.tool.name": tool.name,
-        },
-        async (span) => {
-          host.signal.throwIfAborted();
-          if (
-            host.computerModeAllowed &&
-            COMPUTER_MODE_TOOLS.has(tool.name) &&
-            !host.computerModeAllowed()
-          )
-            throw new Error("Enter top-level computer mode before using computer tools");
-          const args = (params ?? {}) as Record<string, unknown>;
-          const keepToolResultWhole = (name: string, callArgs: Record<string, unknown>) =>
-            VERBATIM_TOOL_RESULTS.has(name) ||
-            isVerbatimMcpResult(name, callArgs, host.request.verbatimMcpServers);
-          recordPiTelemetryContent(span, "pi.agent.tool.arguments", args);
-          const rawCallId =
-            providerToolCallId(host.providerToolCallIds, toolCallId) ||
-            `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
-          // Backend idempotency includes the agent namespace; Pi wire IDs remain untouched.
-          const executionId = JSON.stringify(["pi-tool", host.agentNamespace ?? "main", rawCallId]);
-          // A sequential tail cannot start after its preceding call pauses.
-          // This makes the saved sequential tail safe to resolve on resume.
-          if (host.pausePending)
-            return { content: [], details: { skipped: true }, terminate: true };
-          await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
-          if (host.pausePending)
-            return { content: [], details: { skipped: true }, terminate: true };
-          if (!beginToolCall(host)) {
-            return {
-              content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
-              details: { skipped: true },
-            };
-          }
-          host.queue.push({
-            type: "tool",
-            name: tool.name,
-            args,
-            executionId,
-            response: host.modelResponses,
-            ...(viaUseTool ? { viaUseTool } : {}),
-          });
-          const startedAt = Date.now();
-          let result: unknown;
-          let failure: unknown;
-          try {
-            result = await (async () => {
-              if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
-                return {
-                  content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
-                  details: undefined,
-                };
-              }
-              if (tool.name === "request_takeover") {
-                host.pausePending = true;
-                host.queue.push({
-                  type: "takeover",
-                  ...(host.request.onCheckpoint ? { executionId } : {}),
-                  reason: String(args.reason ?? "I need you on the screen."),
-                });
-                return {
-                  content: [{ type: "text", text: "Takeover requested." }],
-                  details: args,
-                  terminate: true,
-                };
-              }
-              if (tool.name === "ask_user") {
-                const options = Array.isArray(args.options)
-                  ? args.options.map((option) => String(option).trim())
-                  : [];
-                if (
-                  options.length < 2 ||
-                  options.length > 4 ||
-                  options.some((option) => option.length === 0 || option.length > 80) ||
-                  new Set(options).size !== options.length
-                ) {
-                  throw new Error("ask_user requires two to four unique, non-empty options");
-                }
-                if (typeof args.question !== "string" || args.question.trim().length === 0) {
-                  // A blank question is a card nobody can answer, not a way to end quietly.
-                  throw new Error(
-                    `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
-                  );
-                }
-                // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
-                // that asks nothing; a real question has more than one word or real choices.
-                if (
-                  !/\s/.test(args.question.trim()) &&
-                  options.every((option) => option.length === 1)
-                ) {
-                  throw new Error(
-                    "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
-                  );
-                }
-                host.pausePending = true;
-                host.queue.push({
-                  type: "ask",
-                  ...(host.request.onCheckpoint ? { executionId } : {}),
-                  text: String(args.question ?? "What should I use?"),
-                  ...(typeof args.detail === "string" && args.detail
-                    ? { detail: args.detail }
-                    : {}),
-                  actions: options.map((label, index) => ({
-                    id: `choice-${index + 1}`,
-                    label,
-                  })),
-                });
-                return {
-                  content: [{ type: "text", text: "Waiting for the user's choice." }],
-                  details: args,
-                  terminate: true,
-                };
-              }
-              if (tool.name === "request_secret") {
-                if (host.request.executeTool) {
-                  const result = await host.request.executeTool(tool.name, args, executionId);
-                  if (isAgentToolExecutionResult(result)) {
-                    if (isToolPauseResult(result)) host.pausePending = true;
-                    return result;
-                  }
-                  return {
-                    content: [
-                      {
-                        type: "text",
-                        text: serializeToolResult(
-                          result,
-                          host.request.contextStrategy,
-                          tool.name,
-                          args,
-                        ),
-                      },
-                    ],
-                    details: result,
-                  };
-                }
-                host.pausePending = true;
-                return {
-                  content: [{ type: "text", text: "Protected input requested." }],
-                  details: args,
-                  terminate: true,
-                };
-              }
-              if (tool.name === FIND_TOOL) {
-                // Outside computer mode, screen tools are reached by entering it, not by search.
-                const findable =
-                  host.computerModeAllowed && !host.computerModeAllowed()
-                    ? deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name))
-                    : deferred;
-                const { hits, result } = await findTools(
-                  { deferred: findable, listed, search: host.request.searchTools },
-                  args,
-                  host.request.unavailableToolReasons,
-                );
-                for (const hit of hits) {
-                  if (!hit.connectorId) continue;
-                  host.foundConnectorTools ??= new Map();
-                  host.foundConnectorTools.set(hit.id, hit.connectorId);
-                }
-                return {
-                  content: [{ type: "text", text: JSON.stringify(result) }],
-                  details: result,
-                };
-              }
-              if (host.request.executeTool) {
-                const result = await host.request.executeTool(
-                  tool.name,
-                  args,
-                  executionId,
-                  tool.route,
-                  {
-                    onShellStillRunning: (completion) => {
-                      host.pendingShells.push(completion);
-                    },
-                  },
-                );
-                const agentResult = isAgentToolExecutionResult(result);
-                const recovery =
-                  tool.route &&
-                  !isInternalTermination(result) &&
-                  toolResultError(agentResult ? result : { details: result }) === undefined
-                    ? host.toolResultRecovery
-                    : undefined;
-                const offerRecovery =
-                  recovery &&
-                  ((text: string, shortening: boolean) => {
-                    recovery.offer(toolCallId, text);
-                    return shortening ? recovery.notice(toolCallId, text) : undefined;
-                  });
-                if (agentResult) {
-                  if (isToolPauseResult(result)) host.pausePending = true;
-                  return keepToolResultWhole(tool.name, args)
-                    ? result
-                    : boundAgentToolResult(result, offerRecovery);
-                }
-                const lifted = liftMcpResultImages(result);
-                return {
-                  content: [
-                    {
-                      type: "text",
-                      text: serializeToolResult(
-                        lifted.result,
-                        host.request.contextStrategy,
-                        tool.name,
-                        args,
-                        host.request.verbatimMcpServers,
-                        offerRecovery,
-                      ),
-                    },
-                    ...lifted.images,
-                  ],
-                  details: lifted.result,
-                };
-              }
-              return {
-                content: [
-                  {
-                    type: "text",
-                    text: `${tool.name} is unavailable without an executor.`,
-                  },
-                ],
-                details: { error: "no executor" },
-              };
-            })();
-            if (keepToolResultWhole(tool.name, args)) return result as AgentToolResult<unknown>;
-            return boundAgentToolResult(result as AgentToolResult<unknown>);
-          } catch (error) {
-            failure = error;
-            throw error;
-          } finally {
-            // Pi only terminates a parallel batch when every result terminates.
-            // A single paused or turn-ending call must stop the turn before another
-            // model request, or the next assistant message replaces its final reply.
-            if (host.pausePending || isTerminatingReplyResult(result)) host.abortTurn?.();
-            const details = (
-              result as AgentToolResult<{ error?: unknown; isError?: unknown }> | undefined
-            )?.details;
-            const failed =
-              failure !== undefined || details?.error != null || details?.isError === true;
-            span?.setAttributes({ "pi.agent.tool.success": !failed });
-            recordPiTelemetryContent(span, "pi.agent.tool.result", result);
-            if (failed) span?.setStatus({ status: "error" });
-            endToolCall(host);
-            const completion: AgentToolCompletion = {
-              name: tool.name,
-              executionId,
-              durationMs: Math.max(0, Date.now() - startedAt),
-              ...(result === undefined ? {} : { result }),
-              ...(failure === undefined ? {} : { error: failure }),
-              ...(host.pausePending ? { paused: true } : {}),
-            };
-            try {
-              void Promise.resolve(host.request.onToolCompleted?.(completion)).catch(
-                () => undefined,
-              );
-            } catch {
-              // Audit hooks are best effort and must never change tool behavior.
-            }
-          }
-        },
-      ),
+    execute: (toolCallId, params) =>
+      host.batchCoordinator
+        ? host.batchCoordinator.runOrAwait(toolCallId, params, executeDirect)
+        : executeDirect(toolCallId, params),
   };
 }
 
@@ -836,6 +846,8 @@ export interface ToolHost {
   modelResponses?: number;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */
   foundConnectorTools?: Map<string, string>;
+  /** Coordinates partial-parallel tool execution in mixed batches containing sequential tools. */
+  batchCoordinator?: PartialParallelToolBatchCoordinator;
 }
 
 export function toolCallBudgetExceededMessage(limit: number) {

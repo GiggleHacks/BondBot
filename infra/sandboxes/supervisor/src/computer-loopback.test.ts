@@ -15,6 +15,20 @@ import {
   hostComputerUser,
   screenPorts,
 } from "./computer-spec.js";
+import {
+  computerDisplayEnv,
+  IPV6_DISABLE_SYSCTLS,
+  screenGeometryForBot,
+} from "./computer-display.js";
+import { computerSudoHostConfig } from "./computer-sudo.js";
+
+function defaultBotEnv(botId: string) {
+  return computerDisplayEnv({
+    displayMode: "on-demand",
+    displayIdleSec: 300,
+    screenGeometry: screenGeometryForBot(botId),
+  });
+}
 
 const mocks = vi.hoisted(() => ({
   docker: {
@@ -340,10 +354,12 @@ describe("computer loopback provision lifecycle", () => {
       Image: "test-image-id",
       Config: {
         User: hostComputerUser(),
+        Env: defaultBotEnv("bot"),
         Labels: { "rakazo.managed": "true", "rakazo.botId": "bot", "rakazo.spaceId": "space" },
       },
       HostConfig: {
         NetworkMode: computerNetworkNameFor("bot"),
+        ...computerSudoHostConfig(),
         PortBindings: { "7070/tcp": hosts.map((HostIp) => ({ HostIp, HostPort: "0" })) },
       },
       State: { Running: false },
@@ -660,9 +676,17 @@ describe("restricted egress rekeying", () => {
       Image: "test-image-id",
       Config: {
         User: hostComputerUser(),
+        Env: defaultBotEnv("bot"),
         Labels: { "rakazo.managed": "true", "rakazo.botId": "bot", "rakazo.spaceId": "space" },
       },
-      HostConfig: { NetworkMode: botNet, PortBindings: {} },
+      HostConfig: {
+        NetworkMode: botNet,
+        ...computerSudoHostConfig(),
+        ...(process.env.SANDBOX_COMPUTER_EGRESS === "restricted"
+          ? { Sysctls: { ...IPV6_DISABLE_SYSCTLS } }
+          : {}),
+        PortBindings: {},
+      },
       State: { Running: false },
       NetworkSettings: {
         Ports: { "6080/tcp": [{ HostIp: "127.0.0.1", HostPort: screenPort }] },
@@ -1002,6 +1026,7 @@ describe("space computer limit enforcement", () => {
         Image: "image",
         Config: {
           User: hostComputerUser(process.getuid?.(), process.getgid?.()),
+          Env: defaultBotEnv("bot-existing"),
           Labels: {
             "rakazo.managed": "true",
             "rakazo.botId": "bot-existing",
@@ -1011,6 +1036,7 @@ describe("space computer limit enforcement", () => {
         State: { Running: true },
         HostConfig: {
           NetworkMode: computerNetworkNameFor("bot-existing"),
+          ...computerSudoHostConfig(),
           PortBindings: {},
           Mounts: [],
         },
@@ -1190,6 +1216,7 @@ describe("space computer limit enforcement", () => {
         Image: "stale-image",
         Config: {
           User: hostComputerUser(process.getuid?.(), process.getgid?.()),
+          Env: defaultBotEnv("bot-existing"),
           Labels: {
             "rakazo.managed": "true",
             "rakazo.botId": "bot-existing",
@@ -1199,6 +1226,7 @@ describe("space computer limit enforcement", () => {
         State: { Running: true },
         HostConfig: {
           NetworkMode: computerNetworkNameFor("bot-existing"),
+          ...computerSudoHostConfig(),
           PortBindings: {},
           Mounts: [],
         },
@@ -2639,9 +2667,17 @@ describe("computer network reclaim", () => {
         Image: "image",
         Config: {
           User: hostComputerUser(),
+          Env: defaultBotEnv("bot"),
           Labels: { "rakazo.managed": "true", "rakazo.botId": "bot", "rakazo.spaceId": "space" },
         },
-        HostConfig: { NetworkMode: botNet, PortBindings: {} },
+        HostConfig: {
+          NetworkMode: botNet,
+          ...computerSudoHostConfig(),
+          ...(process.env.SANDBOX_COMPUTER_EGRESS === "restricted"
+            ? { Sysctls: { ...IPV6_DISABLE_SYSCTLS } }
+            : {}),
+          PortBindings: {},
+        },
         State: { Running: false },
         NetworkSettings: { Networks: networks },
       };
@@ -2770,9 +2806,10 @@ describe("computer network reclaim", () => {
           Image: "image",
           Config: {
             User: hostComputerUser(),
+            Env: defaultBotEnv("bot"),
             Labels: { "rakazo.managed": "true", "rakazo.botId": "bot", "rakazo.spaceId": "space" },
           },
-          HostConfig: { NetworkMode: botNet, PortBindings: {} },
+          HostConfig: { NetworkMode: botNet, ...computerSudoHostConfig(), PortBindings: {} },
           State: { Running: false },
           NetworkSettings: { Networks: { [botNet]: { NetworkID: "net-v4" } } },
         }),
@@ -2835,13 +2872,14 @@ describe("computer network reclaim", () => {
             Image: "image",
             Config: {
               User: hostComputerUser(),
+              Env: defaultBotEnv("bot"),
               Labels: {
                 "rakazo.managed": "true",
                 "rakazo.botId": "bot",
                 "rakazo.spaceId": "space",
               },
             },
-            HostConfig: { NetworkMode: botNet, PortBindings: {} },
+            HostConfig: { NetworkMode: botNet, ...computerSudoHostConfig(), PortBindings: {} },
             State: { Running: false },
             NetworkSettings: {
               Networks: detached ? {} : { [botNet]: { NetworkID: "net-v4" } },

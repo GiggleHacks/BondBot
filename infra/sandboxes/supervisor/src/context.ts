@@ -26,6 +26,7 @@ import {
 } from "./computer-spec.js";
 import { resolveComputerSubnets } from "./computer-subnets.js";
 import { resolveComputerGoldenHome } from "./home-snapshots.js";
+import { resolveWarmPoolSize } from "./warm-pool.js";
 
 loadRootEnv();
 
@@ -57,6 +58,7 @@ export const computerDisplayMode = resolveComputerDisplayMode();
 export const computerDisplayIdleSec = resolveComputerDisplayIdleSec();
 export const computerBotvaultUrl = resolveComputerBotvaultUrl();
 export const computerGoldenHome = resolveComputerGoldenHome();
+export const computerWarmPoolSize = resolveWarmPoolSize();
 export const computerMounts = resolveComputerMounts(undefined, [dataDir, dockerSocketPath]);
 // Docker follows symlinks in a bind source, so also check where a locally visible source points.
 assertComputerMountSources(

@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { BotAvatar, Button } from "@rakazo/ui-web";
-import { HardDrive, Maximize2, X } from "lucide-react";
+import { HardDrive, Loader2, Maximize2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
@@ -170,10 +170,8 @@ function ComputerPreview({
   );
   const controlling = Boolean(hasControl && showingScreen);
   const taking = Boolean(takingControl && showingScreen && !controlling);
-  // A bot at work is interrupted only from the full screen, whose Take control button says so.
-  const canControlOnClick = Boolean(
-    onTakeControl && showingScreen && !controlling && !taking && computer?.controlHolder !== "bot",
-  );
+  // Always allow grabbing control straight from the preview; backend takeover safely pauses any active run.
+  const canControlOnClick = Boolean(onTakeControl && showingScreen && !controlling && !taking);
   return (
     <div>
       <div
@@ -292,6 +290,59 @@ function ComputerPreview({
           </Button>
         ) : null}
       </div>
+      {showingScreen && (onTakeControl || (controlling && onRelease)) ? (
+        <div className="mt-2 flex items-center gap-2">
+          {controlling ? (
+            onRelease ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="computer-preview-release-button"
+                className="flex-1"
+                onClick={onRelease}
+              >
+                <Trans>Release control</Trans>
+              </Button>
+            ) : null
+          ) : onTakeControl ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="computer-preview-take-control-button"
+              className="flex-1"
+              disabled={taking}
+              onClick={onTakeControl}
+            >
+              {taking ? (
+                <>
+                  <Loader2
+                    size={14}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden
+                  />
+                  <Trans>Taking control…</Trans>
+                </>
+              ) : (
+                <Trans>Take control</Trans>
+              )}
+            </Button>
+          ) : null}
+          {canOpen ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="computer-preview-fullscreen-button"
+              onClick={onOpen}
+            >
+              <Maximize2 size={14} strokeWidth={1.9} aria-hidden />
+              <Trans>Full screen</Trans>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

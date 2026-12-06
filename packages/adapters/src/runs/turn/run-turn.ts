@@ -68,6 +68,7 @@ export async function consumeRunEvents(
         botId: bot.id,
         runId,
         type: "thread.meta",
+        ephemeral: true,
         lease: { owner: ctx.workerId, fence: ctx.fence },
         payload: { activity: { thinking: active } },
       });
@@ -96,6 +97,7 @@ export async function consumeRunEvents(
         botId: bot.id,
         type: "thread.progress",
         runId,
+        ephemeral: true,
         payload: { reasoning: redactSecrets(chunk, ctx.secrets) },
       });
     } catch (error) {
@@ -345,6 +347,7 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
       botId: bot.id,
       type: "thread.progress",
       runId,
+      ephemeral: true,
       payload: { delta: reply.pendingProgress, streaming: true, ...shownProgress(ctx) },
     });
     reply.pendingProgress = "";
@@ -356,6 +359,7 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
     botId: bot.id,
     type: "thread.progress",
     runId,
+    ephemeral: true,
     payload: {
       text: redactSecrets(event.text, ctx.secrets),
       ...(event.activity ? { activity: true } : {}),

@@ -450,8 +450,16 @@ export function attachNovncProxy(server: WebServerHost, settings: WebServerSetti
       stopChecking();
       upstream.destroy();
     });
+    socket.once("error", () => {
+      stopChecking();
+      upstream.destroy();
+    });
     upstream.once("close", () => {
       logClose("upstream");
+      stopChecking();
+      socket.destroy();
+    });
+    upstream.once("error", () => {
       stopChecking();
       socket.destroy();
     });

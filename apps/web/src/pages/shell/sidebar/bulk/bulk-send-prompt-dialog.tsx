@@ -14,35 +14,53 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { AlertTriangle, ArrowUp, Mic, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconTooltip } from "../../../../components/IconTooltip";
 import { Notice } from "../../../../components/Notice";
 import type { DictationSnapshot } from "../../../../lib/calls/dictation";
 import { dictation } from "../../../../lib/calls/dictation";
 import { rosterWorkStatusLabel } from "../../../../lib/chat/roster-status";
+import type { UploadLimits, ValidatedAttachment } from "../../../../lib/composer/attachment-upload";
 import { isBotAsleep } from "../../../../lib/computers/bot-asleep";
 import type { createSpaceRpc } from "../../../../lib/query/rpc";
+import { dispatchFanoutBroadcast } from "../../fleet/fanout-dispatch";
+import type { BroadcastMatrixRow } from "../../fleet/fanout-parser";
+import { parseFanoutInput, renderFanoutPrompt } from "../../fleet/fanout-parser";
 import type { BulkBotTarget, BulkFailure } from "../bulk-bot-actions";
 import { BULK_CONFIRM_THRESHOLD, runBulkBots } from "../bulk-bot-actions";
 import type { BulkCompletionOptions } from "./bulk-dialog-shared";
 import { BulkFailurePanel, botLabel, summarizeBotNames } from "./bulk-dialog-shared";
+import { BulkFanoutPanel } from "./bulk-fanout-panel";
+
+type PromptSendMode = "same" | "fanout";
 
 /** Bulk Send Prompt dialog: sends the same prompt simultaneously, confirming when targeting 5+ bots. */
 export function BulkSendPromptDialog({
   bots,
   rpc,
   voiceTranscribe = true,
+  uploadLimits,
   onClose,
   onCompleted,
+  onOpenBroadcastMatrix,
 }: {
   bots: BulkBotTarget[];
   rpc: ReturnType<typeof createSpaceRpc>;
   voiceTranscribe?: boolean;
+  uploadLimits?: UploadLimits | null;
   onClose: () => void;
   onCompleted?: (options?: BulkCompletionOptions) => Promise<void>;
+  onOpenBroadcastMatrix?: (rows: BroadcastMatrixRow[]) => void;
 }) {
   const { t } = useLingui();
+  const [mode, setMode] = useState<PromptSendMode>("same");
   const [text, setText] = useState("");
+  const [fanoutInput, setFanoutInput] = useState("");
+  const [fanoutHeaderRow, setFanoutHeaderRow] = useState(true);
+  const [fanoutTemplate, setFanoutTemplate] = useState("{{row}}");
+  const [staggerMs, setStaggerMs] = useState(250);
+  const [attachments, setAttachments] = useState<ValidatedAttachment[]>([]);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failures, setFailures] = useState<BulkFailure[]>([]);
@@ -89,12 +107,59 @@ export function BulkSendPromptDialog({
   }, []);
 
   const trimmed = text.trim();
+  const parsedFanout = useMemo(
+    () => parseFanoutInput(fanoutInput, fanoutHeaderRow),
+    [fanoutInput, fanoutHeaderRow],
+  );
+  const fanoutAssignments = useMemo(() => {
+    if (parsedFanout.rows.length === 0) return [];
+    return remainingBots.slice(0, parsedFanout.rows.length).map((bot, index) => ({
+      bot,
+      prompt: renderFanoutPrompt(fanoutTemplate, parsedFanout.rows[index]!, bot.name, index),
+    }));
+  }, [fanoutTemplate, parsedFanout.rows, remainingBots]);
   const busy = progress !== null;
   busyRef.current = busy;
   const busyCount = remainingBots.filter((bot) =>
     Boolean(rosterWorkStatusLabel(bot.status)),
   ).length;
   const asleepCount = remainingBots.filter((bot) => isBotAsleep(bot)).length;
+
+  const executeFanout = useCallback(async () => {
+    if (fanoutAssignments.length === 0 || busyRef.current) return;
+    busyRef.current = true;
+    setFailures([]);
+    setProgress({ done: 0, total: fanoutAssignments.length });
+    const outcome = await dispatchFanoutBroadcast({
+      assignments: fanoutAssignments,
+      attachments,
+      staggerMs,
+      rpc,
+      limits: uploadLimits,
+      onProgress: (done, total) => setProgress({ done, total }),
+    });
+    busyRef.current = false;
+    setProgress(null);
+    setConfirming(false);
+    await onCompleted?.({ includeArchived: false, clearSelection: outcome.failed.length === 0 });
+    onOpenBroadcastMatrix?.(outcome.rows);
+    if (outcome.failed.length > 0 && !onOpenBroadcastMatrix) {
+      setFailures(outcome.failed);
+      setRemainingBots(outcome.failed.map((item) => item.bot));
+      return;
+    }
+    toast.success(`Dispatched ${outcome.rows.length} personalized task(s).`);
+    onClose();
+  }, [
+    attachments,
+    fanoutAssignments,
+    onClose,
+    onCompleted,
+    onOpenBroadcastMatrix,
+    rpc,
+    staggerMs,
+    uploadLimits,
+  ]);
 
   const execute = useCallback(
     async (targets: BulkBotTarget[], overrideText?: string) => {
@@ -150,6 +215,10 @@ export function BulkSendPromptDialog({
 
   const onSubmit = () => {
     if (isListening || isTranscribing) return;
+    if (mode === "fanout") {
+      void executeFanout();
+      return;
+    }
     submitPrompt();
   };
 
@@ -231,6 +300,42 @@ export function BulkSendPromptDialog({
           </div>
         ) : (
           <div className="space-y-3">
+            <div
+              role="tablist"
+              aria-label="Prompt dispatch mode"
+              className="inline-flex items-center gap-1 rounded-lg bg-muted/70 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "same"}
+                data-testid="bulk-mode-same"
+                disabled={busy}
+                onClick={() => setMode("same")}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  mode === "same"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Same Prompt
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "fanout"}
+                data-testid="bulk-mode-fanout"
+                disabled={busy}
+                onClick={() => setMode("fanout")}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  mode === "fanout"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Per-Bot Fan-Out (CSV / Lines)
+              </button>
+            </div>
             {busyCount > 0 || asleepCount > 0 ? (
               <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-body-sm text-muted-foreground">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
@@ -244,55 +349,78 @@ export function BulkSendPromptDialog({
                 </div>
               </div>
             ) : null}
-            {voiceActive ? (
-              <div
-                data-testid="bulk-voice-strip"
-                className="flex min-h-7 items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-body-sm"
-              >
-                <span
-                  aria-hidden="true"
-                  className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
-                />
-                {isListening ? (
-                  <span className="shrink-0 tabular-nums text-foreground/80">
-                    {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")}
-                  </span>
+            {mode === "fanout" ? (
+              <BulkFanoutPanel
+                rawInput={fanoutInput}
+                onRawInputChange={setFanoutInput}
+                hasHeaderRow={fanoutHeaderRow}
+                onHasHeaderRowChange={setFanoutHeaderRow}
+                template={fanoutTemplate}
+                onTemplateChange={setFanoutTemplate}
+                staggerMs={staggerMs}
+                onStaggerMsChange={setStaggerMs}
+                attachments={attachments}
+                onAttachmentsChange={setAttachments}
+                attachmentNotice={attachmentNotice}
+                onAttachmentNotice={setAttachmentNotice}
+                parsed={parsedFanout}
+                assignments={fanoutAssignments}
+                limits={uploadLimits}
+                busy={busy}
+              />
+            ) : (
+              <>
+                {voiceActive ? (
+                  <div
+                    data-testid="bulk-voice-strip"
+                    className="flex min-h-7 items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-body-sm"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
+                    />
+                    {isListening ? (
+                      <span className="shrink-0 tabular-nums text-foreground/80">
+                        {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")}
+                      </span>
+                    ) : null}
+                    <span
+                      dir="auto"
+                      aria-live="polite"
+                      className={`truncate ${voiceSnap.transcript ? "text-foreground" : "text-muted-foreground"}`}
+                    >
+                      {isTranscribing
+                        ? t`Transcribing voice prompt…`
+                        : voiceSnap.transcript || t`Recording… tap stop to transcribe`}
+                    </span>
+                  </div>
+                ) : ownsVoice && voiceSnap.error ? (
+                  <Notice tone="warning">{voiceSnap.error}</Notice>
                 ) : null}
-                <span
-                  dir="auto"
-                  aria-live="polite"
-                  className={`truncate ${voiceSnap.transcript ? "text-foreground" : "text-muted-foreground"}`}
-                >
-                  {isTranscribing
-                    ? t`Transcribing voice prompt…`
-                    : voiceSnap.transcript || t`Recording… tap stop to transcribe`}
-                </span>
-              </div>
-            ) : ownsVoice && voiceSnap.error ? (
-              <Notice tone="warning">{voiceSnap.error}</Notice>
-            ) : null}
-            <Textarea
-              autoFocus
-              rows={10}
-              value={text}
-              disabled={busy}
-              data-testid="bulk-send-prompt-input"
-              className="min-h-[240px] max-h-[50vh] resize-y text-body leading-relaxed"
-              placeholder={t`Write or dictate a prompt to send to all ${targetCount} selected bots…`}
-              onChange={(event) => {
-                textRef.current = event.target.value;
-                setText(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                  event.preventDefault();
-                  onSubmit();
-                }
-              }}
-            />
-            <p className="text-caption text-muted-foreground">
-              {t`Press Ctrl+Enter (Cmd+Enter on Mac) to send.`}
-            </p>
+                <Textarea
+                  autoFocus
+                  rows={10}
+                  value={text}
+                  disabled={busy}
+                  data-testid="bulk-send-prompt-input"
+                  className="min-h-[240px] max-h-[50vh] resize-y text-body leading-relaxed"
+                  placeholder={t`Write or dictate a prompt to send to all ${targetCount} selected bots…`}
+                  onChange={(event) => {
+                    textRef.current = event.target.value;
+                    setText(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                      event.preventDefault();
+                      onSubmit();
+                    }
+                  }}
+                />
+                <p className="text-caption text-muted-foreground">
+                  {t`Press Ctrl+Enter (Cmd+Enter on Mac) to send.`}
+                </p>
+              </>
+            )}
           </div>
         )}
 
@@ -400,11 +528,19 @@ export function BulkSendPromptDialog({
                 </Button>
                 <Button
                   type="button"
-                  disabled={!trimmed || busy || isListening || isTranscribing || targetCount === 0}
+                  disabled={
+                    mode === "fanout"
+                      ? fanoutAssignments.length === 0 || busy
+                      : !trimmed || busy || isListening || isTranscribing || targetCount === 0
+                  }
                   data-testid="bulk-send-prompt-submit"
                   onClick={onSubmit}
                 >
-                  {busy ? t`Sending…` : t`Send to ${targetLabel}`}
+                  {busy
+                    ? t`Sending…`
+                    : mode === "fanout"
+                      ? `Dispatch to ${fanoutAssignments.length} bot${fanoutAssignments.length === 1 ? "" : "s"}`
+                      : t`Send to ${targetLabel}`}
                 </Button>
               </div>
             </div>

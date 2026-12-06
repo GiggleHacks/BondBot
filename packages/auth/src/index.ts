@@ -233,6 +233,7 @@ export function authRateLimitOptions(
       "/confirm-identity": rule,
       // Takes the current password, which may be a short PIN.
       "/change-password": rule,
+      "/delete-user": rule,
       "/passkey/verify-authentication": rule,
       "/passkey/verify-registration": rule,
       // Sign-in pages request a challenge on load for passkey autofill.
@@ -309,6 +310,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     secret: env.secret,
     baseURL: env.baseURL,
     disabledPaths: ["/token"],
+    session: {
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
+    },
     trustedOrigins: (request) => [
       ...buildTrustedOrigins({
         origins: [env.webOrigin, env.baseURL],

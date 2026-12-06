@@ -29,13 +29,17 @@ import {
 import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
+import { createPersistentLoginCipher, createPersistentLoginStore } from "./auth/persistent-login.js";
+import { registerPersistentLoginIpc } from "./auth/persistent-login-ipc.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
+import { registerHostBridgeIpc } from "./host-bridge.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
+import { persistentProfileDir } from "./setup/persistent-profile.js";
 import { readServerFaces } from "./setup/server-faces.js";
 import { syncSessionServerHeaders } from "./setup/server-request-headers.js";
 import {
@@ -507,9 +511,11 @@ function abandonPendingAppSwitch(
 }
 /** Best-effort restore of setup.json after a failed save that already wrote disk. */
 async function rollbackSetupFile(userDataDir: string, previousSetup: DesktopSetup | null) {
+  const persistentDir = persistentProfileDir();
   try {
-    if (previousSetup !== null) await writeSetup(userDataDir, previousSetup, desktop.savedServers);
-    else await clearSetup(userDataDir);
+    if (previousSetup !== null)
+      await writeSetup(userDataDir, previousSetup, desktop.savedServers, persistentDir);
+    else await clearSetup(userDataDir, persistentDir);
   } catch {
     // Disk rollback is best-effort; callers already restored in-memory state when possible.
   }
@@ -577,24 +583,20 @@ app.whenReady().then(async () => {
   repairInstalledWindowsShortcuts();
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
+  const persistentDir = persistentProfileDir();
   startDesktopLocale(
-    await readUiLocale(userDataDir),
+    await readUiLocale(userDataDir, persistentDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
-  desktop.desktopUpdater = createDesktopUpdateController(
-    updaterEnvironment,
-    usesServerWindowsUpdater,
-  );
+  desktop.desktopUpdater = createDesktopUpdateController(updaterEnvironment, usesServerWindowsUpdater);
   followUpdateState(() => installApplicationMenu());
   installUpdateWhenAway();
   desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
   const screenDriver = screenDriverRelease(process.platform);
   const screenPermissions: ScreenPermissionApi = {
-    isTrustedAccessibilityClient: (prompt) =>
-      systemPreferences.isTrustedAccessibilityClient(prompt),
+    isTrustedAccessibilityClient: (prompt) => systemPreferences.isTrustedAccessibilityClient(prompt),
     getMediaAccessStatus: (type) => systemPreferences.getMediaAccessStatus(type),
-    requestScreenCapture: () =>
-      desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 0, height: 0 } }),
+    requestScreenCapture: () => desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 0, height: 0 } }),
   };
   const prepareComputerAccess = createComputerPermissionSetup({
     platform: process.platform,
@@ -683,8 +685,10 @@ app.whenReady().then(async () => {
         ...events,
       }),
   });
-  ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
-    await readSavedSetup(userDataDir));
+  ({ setup: desktop.currentSetup, servers: desktop.savedServers } = await readSavedSetup(
+    userDataDir,
+    persistentDir,
+  ));
   desktop.serverFaces = await readServerFaces(userDataDir);
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
@@ -861,7 +865,10 @@ app.whenReady().then(async () => {
   });
   handleIpc(
     "desktop.locale.set",
-    createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
+    createLocaleHandler(
+      (locale) => writeUiLocale(userDataDir, locale, persistentDir),
+      installApplicationMenu,
+    ),
   );
   const startTray = registerDesktopTrayQuickAsk(reopenAppWindow);
   if (process.platform === "darwin") {
@@ -872,20 +879,22 @@ app.whenReady().then(async () => {
     const speech = createSystemSpeech(permissionTarget, (language) =>
       spawn(helper, [language], { stdio: "pipe" }),
     );
-    handleIpc("desktop.speech.start", (event, language, session) =>
-      speech.start(event, language, session),
-    );
-    handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
-    handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
+  handleIpc("desktop.speech.start", (event, language, session) => speech.start(event, language, session));
+  handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
+  handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
   }
-  handleIpc(
-    "desktop.clipboard.write",
-    createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
-  );
+  handleIpc("desktop.clipboard.write", createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)));
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
+  const hostBridge = registerHostBridgeIpc(userDataDir);
+  app.on("before-quit", () => {
+    hostBridge.revoke();
+  });
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   registerServerSwitcherIpc(userDataDir);
+  registerPersistentLoginIpc(
+    createPersistentLoginStore({ persistentDir, cipher: createPersistentLoginCipher() }),
+  );
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);
@@ -894,6 +903,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.update.install", () => installUpdate(), updateState);
   registerSetupIpc({
     userDataDir,
+    persistentDir,
     appOpener,
     probeServer,
     configureHeaderSession,

@@ -88,6 +88,7 @@ function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
         botId: bot.id,
         runId,
         type: "computer.command",
+        ephemeral: payload.status === "running",
         payload,
       })
       // The Activity feed is a view; losing an entry must not fail the tool.

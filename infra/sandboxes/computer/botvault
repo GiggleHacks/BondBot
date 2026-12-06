@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""The bots' shared password vault: a small wrapper around Bitwarden's `bw` command.
+"""The bots' shared password vault: a hardened wrapper around Bitwarden's `bw`.
 
-Secret values go to `bw` and `xdotool` on stdin, never on a command line.
+Security & performance properties:
+- Vault state (`BITWARDENCLI_APPDATA_DIR`) lives exclusively in tmpfs (`/tmp/rakazo-bw`, 0700),
+  never in the persistent `/home/rakazo` volume.
+- Printing permanent secrets (`botvault get <name> password|totp` or hidden custom fields) is
+  refused by default unless `BOTVAULT_ALLOW_PRINT_SECRETS=1` is set; prefer `botvault type`.
+- Starts a lazy persistent `bw serve --hostname 127.0.0.1 --port <ephemeral>` daemon with an
+  automatic idle reaper (`BOTVAULT_DAEMON_IDLE_SEC`, default 600s) so repeat lookups take ~20ms
+  instead of 40s cold starts, falling back seamlessly to `bw` CLI if `bw serve` is unavailable.
+- Secret values go to `bw` and `xdotool` via stdin or localhost JSON, never on a command line.
 """
 
 import argparse
@@ -13,11 +21,14 @@ import os
 import secrets
 import shutil
 import signal
+import socket
 import string
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ENV_VARIABLES = {
@@ -28,11 +39,14 @@ ENV_VARIABLES = {
 LOGIN, SECURE_NOTE = 1, 2
 HIDDEN_FIELD = 1
 LOGIN_FIELDS = ("user", "password", "totp")
+SECRET_PRINT_FIELDS = frozenset({"password", "totp"})
 RESERVED_SAVE_FIELDS = {
     "username": "use --field user instead of --field username",
     "code": "use --field totp to store a 2FA secret",
 }
 SYMBOLS = "!@#$%^&*-_"
+DEFAULT_STATE_DIR = "/tmp/rakazo-bw"
+DEFAULT_DAEMON_IDLE_SEC = 600
 
 
 class Refused(Exception):
@@ -52,14 +66,149 @@ def parse_timeout(env_name, default):
     return value
 
 
+def resolve_state_dir() -> Path:
+    raw = (os.environ.get("BOTVAULT_STATE_DIR") or DEFAULT_STATE_DIR).strip() or DEFAULT_STATE_DIR
+    path = Path(raw)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
+def daemon_enabled() -> bool:
+    raw = (os.environ.get("BOTVAULT_DAEMON") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def daemon_idle_sec() -> int:
+    raw = (os.environ.get("BOTVAULT_DAEMON_IDLE_SEC") or "").strip()
+    if not raw:
+        return DEFAULT_DAEMON_IDLE_SEC
+    try:
+        val = int(raw)
+        return max(0, min(val, 86400))
+    except ValueError:
+        return DEFAULT_DAEMON_IDLE_SEC
+
+
+def _pick_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _stop_daemon_state(state_dir: Path) -> None:
+    meta_path = state_dir / "serve.json"
+    pid = None
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            pid = int(meta.get("pid") or 0)
+        except Exception:
+            pid = None
+        try:
+            meta_path.unlink()
+        except OSError:
+            pass
+    if pid and _pid_alive(pid):
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        for _ in range(20):
+            if not _pid_alive(pid):
+                break
+            time.sleep(0.05)
+        if _pid_alive(pid):
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
+
+def _spawn_idle_reaper(state_dir: Path, pid: int, idle_sec: int) -> None:
+    if idle_sec <= 0:
+        return
+    reaper = (
+        "import json, os, signal, time\n"
+        "from pathlib import Path\n"
+        f"meta_path = Path({str(state_dir / 'serve.json')!r})\n"
+        f"state_dir = Path({str(state_dir)!r})\n"
+        f"target_pid = {int(pid)}\n"
+        f"idle_sec = {int(idle_sec)}\n"
+        "while True:\n"
+        "    time.sleep(min(30, max(5, idle_sec // 4)))\n"
+        "    try:\n"
+        "        os.kill(target_pid, 0)\n"
+        "    except OSError:\n"
+        "        break\n"
+        "    try:\n"
+        "        meta = json.loads(meta_path.read_text(encoding='utf-8'))\n"
+        "    except Exception:\n"
+        "        break\n"
+        "    if int(meta.get('pid') or 0) != target_pid:\n"
+        "        break\n"
+        "    if time.time() - float(meta.get('lastUsedAt') or 0) >= idle_sec:\n"
+        "        try:\n"
+        "            import urllib.request\n"
+        "            port = int(meta.get('port') or 0)\n"
+        "            if port:\n"
+        "                req = urllib.request.Request(f'http://127.0.0.1:{port}/lock', data=b'', method='POST')\n"
+        "                urllib.request.urlopen(req, timeout=3).close()\n"
+        "        except Exception:\n"
+        "            pass\n"
+        "        try:\n"
+        "            os.killpg(target_pid, signal.SIGTERM)\n"
+        "        except OSError:\n"
+        "            pass\n"
+        "        try:\n"
+        "            meta_path.unlink()\n"
+        "        except OSError:\n"
+        "            pass\n"
+        "        break\n"
+    )
+    try:
+        subprocess.Popen(
+            [sys.executable, "-c", reaper],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        pass
+
+
 class Vault:
-    def __init__(self):
-        missing = [name for env, name in ENV_VARIABLES.items() if not os.environ.get(env)]
-        if missing:
-            raise Refused(f"missing BondBot Vault variables: {', '.join(missing)}")
-        self.url = (os.environ.get("BOTVAULT_URL") or "").strip()
-        if not self.url:
-            raise Refused("missing BOTVAULT_URL environment variable")
+    def __init__(self, *, require_env=True):
+        self.state_dir = resolve_state_dir()
+        if require_env:
+            missing = [name for env, name in ENV_VARIABLES.items() if not os.environ.get(env)]
+            if missing:
+                raise Refused(f"missing BondBot Vault variables: {', '.join(missing)}")
+            self.url = (os.environ.get("BOTVAULT_URL") or "").strip()
+            if not self.url:
+                raise Refused("missing BOTVAULT_URL environment variable")
+        else:
+            self.url = (os.environ.get("BOTVAULT_URL") or "").strip()
         sibling_bw = Path(__file__).resolve().parent / "bw"
         self.bw = (
             os.environ.get("BOTVAULT_BW")
@@ -69,10 +218,19 @@ class Vault:
         )
         self.timeout = parse_timeout("BOTVAULT_TIMEOUT", 60.0)
         self.session = None
+        self.serve_port = None
         # Each bw command has self.timeout. This also bounds the wait for the lock plus all of them,
         # with room for a busy server, where one cold start of bw has taken over 40 seconds.
         total = parse_timeout("BOTVAULT_TOTAL_TIMEOUT", 180.0)
         self.deadline = time.monotonic() + total
+
+    def _bw_env(self):
+        env = dict(os.environ)
+        # Always keep Bitwarden CLI appdata in ephemeral tmpfs, never in persistent /home/rakazo.
+        env["BITWARDENCLI_APPDATA_DIR"] = str(self.state_dir)
+        if self.session:
+            env["BW_SESSION"] = self.session
+        return env
 
     def wait_for_turn(self, lock):
         while True:
@@ -85,10 +243,8 @@ class Vault:
                 time.sleep(0.1)
 
     def run(self, *args, data=None, explain=False):
-        """Run bw. `explain` adds bw's own reason, only for calls that carry no item values."""
-        env = dict(os.environ)
-        if self.session:
-            env["BW_SESSION"] = self.session
+        """Run bw CLI. `explain` adds bw's own reason, only for calls that carry no item values."""
+        env = self._bw_env()
         late = f"the vault did not answer in time (bw {args[0]})"
         left = min(self.timeout, self.deadline - time.monotonic())
         if left <= 0:
@@ -149,7 +305,111 @@ class Vault:
                 text = text.replace(secret, "***")
         return f": {text}"
 
+    # --- Persistent `bw serve` local HTTP API ---
+
+    def _serve_meta_path(self) -> Path:
+        return self.state_dir / "serve.json"
+
+    def _touch_serve_meta(self, pid: int, port: int) -> None:
+        meta = {
+            "pid": pid,
+            "port": port,
+            "url": self.url,
+            "lastUsedAt": time.time(),
+        }
+        tmp = self.state_dir / "serve.json.tmp"
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh)
+        os.replace(tmp, self._serve_meta_path())
+
+    def _serve_request(self, method: str, path: str, body=None, timeout: float = 10.0):
+        assert self.serve_port is not None
+        url = f"http://127.0.0.1:{self.serve_port}{path}"
+        data = json.dumps(body).encode("utf-8") if body is not None else (b"" if method in ("POST", "PUT") else None)
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+                parsed = json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as err:
+            raw = err.read().decode("utf-8", "replace")
+            try:
+                parsed = json.loads(raw)
+            except Exception:
+                parsed = {"success": False, "message": f"HTTP {err.code}"}
+            raise Refused(parsed.get("message") or f"bw serve {method} {path} failed") from None
+        except (OSError, ValueError) as err:
+            raise RuntimeError(f"bw serve unavailable: {err}") from err
+        if not parsed.get("success", False):
+            raise Refused(parsed.get("message") or f"bw serve {path} failed")
+        return parsed.get("data")
+
+    def _connect_existing_daemon(self) -> bool:
+        meta_path = self._serve_meta_path()
+        if not meta_path.is_file():
+            return False
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            pid = int(meta.get("pid") or 0)
+            port = int(meta.get("port") or 0)
+            if meta.get("url") != self.url or not _pid_alive(pid) or not (1024 <= port <= 65535):
+                _stop_daemon_state(self.state_dir)
+                return False
+            self.serve_port = port
+            data = self._serve_request("GET", "/status", timeout=2.0)
+            status = (data or {}).get("template", {}).get("status") or (data or {}).get("status")
+            if status == "locked":
+                self._serve_request("POST", "/unlock", {"password": os.environ["BW_PASSWORD"]}, timeout=15.0)
+            elif status != "unlocked":
+                self.serve_port = None
+                _stop_daemon_state(self.state_dir)
+                return False
+            self._touch_serve_meta(pid, port)
+            return True
+        except Exception:
+            self.serve_port = None
+            _stop_daemon_state(self.state_dir)
+            return False
+
+    def _start_daemon(self) -> bool:
+        port = _pick_free_port()
+        env = self._bw_env()
+        try:
+            proc = subprocess.Popen(
+                [self.bw, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                start_new_session=True,
+            )
+        except OSError:
+            return False
+        self.serve_port = port
+        wait_until = min(time.monotonic() + 12.0, self.deadline)
+        while time.monotonic() < wait_until:
+            if proc.poll() is not None:
+                self.serve_port = None
+                return False
+            try:
+                data = self._serve_request("GET", "/status", timeout=1.0)
+                status = (data or {}).get("template", {}).get("status") or (data or {}).get("status")
+                if status == "locked":
+                    self._serve_request("POST", "/unlock", {"password": os.environ["BW_PASSWORD"]}, timeout=15.0)
+                self._touch_serve_meta(proc.pid, port)
+                _spawn_idle_reaper(self.state_dir, proc.pid, daemon_idle_sec())
+                return True
+            except Exception:
+                time.sleep(0.15)
+        self.serve_port = None
+        self._kill_proc(proc)
+        return False
+
     def open(self):
+        if daemon_enabled() and self._connect_existing_daemon():
+            return
         status = json.loads(self.run("status", explain=True) or "{}").get("status")
         if status == "unauthenticated":
             self.log_in()
@@ -163,6 +423,9 @@ class Vault:
             self.log_in()
             self.unlock()
         self.run("sync", explain=True)
+        if daemon_enabled():
+            # Best-effort persistent daemon start; if unavailable, direct CLI still works.
+            self._start_daemon()
 
     def log_in(self):
         self.run("config", "server", self.url, explain=True)
@@ -174,6 +437,13 @@ class Vault:
         ).strip()
 
     def search(self, text):
+        if self.serve_port:
+            try:
+                q = urllib.parse.urlencode({"search": text})
+                data = self._serve_request("GET", f"/list/object/items?{q}", timeout=10.0)
+                return list((data or {}).get("data") or [])
+            except RuntimeError:
+                self.serve_port = None
         return json.loads(self.run("list", "items", "--search", text))
 
     def match(self, name):
@@ -191,22 +461,65 @@ class Vault:
         return item
 
     def write(self, item):
+        if self.serve_port:
+            try:
+                if item.get("id"):
+                    self._serve_request("PUT", f"/object/item/{urllib.parse.quote(item['id'], safe='')}", item, timeout=15.0)
+                else:
+                    self._serve_request("POST", "/object/item", item, timeout=15.0)
+                return
+            except RuntimeError:
+                self.serve_port = None
         encoded = self.run("encode", data=json.dumps(item))
         if item.get("id"):
             self.run("edit", "item", item["id"], data=encoded)
         else:
             self.run("create", "item", data=encoded)
 
+    def delete_item(self, item_id):
+        if self.serve_port:
+            try:
+                self._serve_request("DELETE", f"/object/item/{urllib.parse.quote(item_id, safe='')}", timeout=15.0)
+                return
+            except RuntimeError:
+                self.serve_port = None
+        self.run("delete", "item", item_id)
+
     def value(self, name, field):
         item = self.item(name)
         if field == "code":
             if not (item.get("login") or {}).get("totp"):
                 raise Refused(f"{item['name']!r} has no 2FA key")
+            if self.serve_port:
+                try:
+                    data = self._serve_request("GET", f"/object/totp/{urllib.parse.quote(item['id'], safe='')}", timeout=10.0)
+                    code = (data or {}).get("data")
+                    if isinstance(code, str) and code.strip():
+                        return code.strip()
+                except RuntimeError:
+                    self.serve_port = None
             return self.run("get", "totp", item["id"]).strip()
         value = read_field(item, field)
         if not value:
             raise Refused(f"{item['name']!r} has no {field}")
         return value
+
+    def lock_and_cleanup(self):
+        _stop_daemon_state(self.state_dir)
+        try:
+            self.run("lock", explain=False)
+        except Exception:
+            pass
+        for entry in self.state_dir.iterdir():
+            if entry.name == ".botvault.lock":
+                continue
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry, ignore_errors=True)
+                else:
+                    entry.unlink()
+            except OSError:
+                pass
 
 
 def new_item(name, site=None, username=None):
@@ -227,6 +540,13 @@ def read_field(item, field):
         if entry["name"] == field:
             return entry["value"]
     return None
+
+
+def is_hidden_custom_field(item, field) -> bool:
+    for entry in item.get("fields") or []:
+        if entry.get("name") == field and entry.get("type") == HIDDEN_FIELD:
+            return True
+    return False
 
 
 def write_field(item, field, value):
@@ -290,6 +610,10 @@ def new_password(length=24):
             return password
 
 
+def allow_print_secrets() -> bool:
+    return (os.environ.get("BOTVAULT_ALLOW_PRINT_SECRETS") or "").strip() == "1"
+
+
 def command_find(vault, args):
     for item in vault.search(args.text):
         login = item.get("login") or {}
@@ -347,7 +671,7 @@ def command_save(vault, args):
 def command_delete(vault, args):
     # Without --permanent, bw puts the entry in the vault's trash, where it can be restored.
     item = vault.item(args.name)
-    vault.run("delete", "item", item["id"])
+    vault.delete_item(item["id"])
     print(item["name"])
 
 
@@ -356,7 +680,23 @@ def command_code(vault, args):
 
 
 def command_get(vault, args):
-    sys.stdout.write(vault.value(args.name, args.field))
+    lowered = args.field.strip().lower()
+    if lowered in SECRET_PRINT_FIELDS and not allow_print_secrets():
+        hint = "code" if lowered == "totp" else lowered
+        raise Refused(
+            f"printing {lowered!r} to stdout is disabled by default to avoid secret leaks; "
+            f"use `botvault type {args.name} {hint}` instead (or set BOTVAULT_ALLOW_PRINT_SECRETS=1)"
+        )
+    item = vault.item(args.name)
+    if is_hidden_custom_field(item, args.field) and not allow_print_secrets():
+        raise Refused(
+            f"printing hidden field {args.field!r} is disabled by default; "
+            "set BOTVAULT_ALLOW_PRINT_SECRETS=1 only when required"
+        )
+    val = read_field(item, args.field)
+    if not val:
+        raise Refused(f"{item['name']!r} has no {args.field}")
+    sys.stdout.write(val)
 
 
 def command_type(vault, args):
@@ -373,6 +713,11 @@ def command_type(vault, args):
         raise Refused("could not type into the screen (xdotool)") from None
     if done.returncode != 0:
         raise Refused("could not type into the screen; is a desktop open?")
+
+
+def command_lock(vault, _args):
+    vault.lock_and_cleanup()
+    print("locked")
 
 
 def parse(argv):
@@ -397,12 +742,13 @@ def parse(argv):
     save.add_argument("--replace", action="store_true")
     add("delete", command_delete, "move an entry to the trash").add_argument("name")
     add("code", command_code, "print the current 2FA code").add_argument("name")
-    typed = add("type", command_type, "type into the focused field")
+    typed = add("type", command_type, "type into the focused field (preferred over get for secrets)")
     typed.add_argument("name")
     typed.add_argument("field", choices=("user", "password", "code"))
-    get = add("get", command_get, "print one value")
+    get = add("get", command_get, "print one value (passwords/totp require BOTVAULT_ALLOW_PRINT_SECRETS=1)")
     get.add_argument("name")
     get.add_argument("field", help="user, password, totp, note or your own name")
+    add("lock", command_lock, "lock vault, stop bw serve daemon, and wipe ephemeral state")
     return parser.parse_args(argv)
 
 
@@ -429,16 +775,23 @@ def main(argv=None):
         if args.command == "save":
             args.field = validate_save_field(args.field)
             args.value = read_value(args.file)
-        vault = Vault()
-        # One bw at a time: bots on a shared computer share its state file.
+        if args.command == "get" and args.field.strip().lower() in SECRET_PRINT_FIELDS and not allow_print_secrets():
+            hint = "code" if args.field.strip().lower() == "totp" else args.field.strip().lower()
+            raise Refused(
+                f"printing {args.field.strip().lower()!r} to stdout is disabled by default to avoid secret leaks; "
+                f"use `botvault type {args.name} {hint}` instead (or set BOTVAULT_ALLOW_PRINT_SECRETS=1)"
+            )
+        vault = Vault(require_env=args.command != "lock")
+        # One bw at a time: lock file stays inside ephemeral /tmp/rakazo-bw.
         try:
-            lock_path = Path.home() / ".botvault.lock"
+            lock_path = vault.state_dir / ".botvault.lock"
             lock = open(lock_path, "w")
         except OSError as error:
-            raise Refused(f"could not open lock file in HOME: {error.strerror}") from None
+            raise Refused(f"could not open lock file: {error.strerror}") from None
         with lock:
             vault.wait_for_turn(lock)
-            vault.open()
+            if args.command != "lock":
+                vault.open()
             args.run(vault, args)
     except Refused as error:
         print(f"botvault: {error}", file=sys.stderr)

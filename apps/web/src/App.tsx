@@ -24,6 +24,7 @@ import { PageLoading } from "./components/PageLoading";
 import { playServerSwitchFx } from "./components/ServerSwitchFx";
 import { SignedOutRedirect } from "./components/SignedOutRedirect";
 import { authClient } from "./lib/auth/auth";
+import { readRememberMePreference, writeLastLoginEmail } from "./lib/auth/remember-login";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
   holdAnonymousGate,
@@ -185,8 +186,17 @@ function SessionApp() {
   const { pathname, search } = useLocation();
   const screen = analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
+  const sessionUserEmail = session.data?.user.email;
   const sessionCreatedAt = session.data?.session?.createdAt;
   const lastScreen = useRef<string | undefined>(undefined);
+  const rememberedEmail = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!analyticsUserId || !sessionUserEmail || !readRememberMePreference()) return;
+    if (rememberedEmail.current === sessionUserEmail) return;
+    rememberedEmail.current = sessionUserEmail;
+    writeLastLoginEmail(sessionUserEmail);
+    void desktopBridge()?.auth?.rememberEmail?.(sessionUserEmail)?.catch(() => undefined);
+  }, [analyticsUserId, sessionUserEmail]);
   useEffect(() => {
     // A pending session is not a sign-out; startup already tagged the signed-in user.
     if (session.isPending) return;
@@ -244,8 +254,9 @@ function SessionApp() {
     <QueryUserProvider value={user?.id ?? null}>
       <AiDataConsentPrompt key={user?.id ?? "anonymous"} />
       <MarkdownLinkPrompt>
-        <div className="h-full" data-rakazo-app-state="ready">
-          <Suspense fallback={<PageLoading />}>
+        <div className="flex h-full flex-col overflow-hidden" data-rakazo-app-state="ready">
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route
                 path="/"
@@ -527,7 +538,8 @@ function SessionApp() {
               </Route>
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
-          </Suspense>
+            </Suspense>
+          </div>
         </div>
       </MarkdownLinkPrompt>
     </QueryUserProvider>

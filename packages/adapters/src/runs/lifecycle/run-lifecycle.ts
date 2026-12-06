@@ -666,6 +666,22 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
+    // A run that booted the computer claimed controlHolder="bot"; release it once no live
+    // execution lease still holds the machine so the screen never stays stuck as bot-held.
+    const releasedComputerId = computerLease?.computerId ?? computerUse.screenRelease?.computer.id;
+    if (releasedComputerId && deps.prisma.computer?.updateMany) {
+      await bestEffort(
+        "release bot computer control",
+        deps.prisma.computer.updateMany({
+          where: {
+            id: releasedComputerId,
+            controlHolder: "bot",
+            executionLeases: { none: { expiresAt: { gt: new Date() } } },
+          },
+          data: { controlHolder: "none" },
+        }),
+      );
+    }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
     if (!deps.shutdownSignal?.aborted && !lease.handedBack) {

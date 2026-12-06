@@ -444,18 +444,20 @@ export function createRunReconciler(
   workerOnly: Pick<
     JobReconcilerDeps,
     "leadership" | "reconcileRoutineRetryNotices" | "reconcileHomeStorage" | "reconcileDeadJobs"
-  > = {},
+  > & { skipQueuedRunScan?: boolean } = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {
   const { prisma, jobs, cloudAgent, paymentWallet, mediaGeneration } = deps;
   const { messagingDelivery, teamChat } = chat;
+  const { skipQueuedRunScan, ...workerHooks } = workerOnly;
   const chatHistoryDays = chatHistoryRetentionDays();
-  return createJobReconciler({
-    prisma,
-    jobs,
-    events: deps.events,
-    notifications: deps.notifications,
-    ...workerOnly,
+  return createJobReconciler(
+    {
+      prisma,
+      jobs,
+      events: deps.events,
+      notifications: deps.notifications,
+      ...workerHooks,
     reconcileChatDelivery:
       messagingDelivery && teamChat
         ? async () => {
@@ -496,5 +498,7 @@ export function createRunReconciler(
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
     reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
-  });
+  },
+  { skipQueuedRunScan },
+  );
 }

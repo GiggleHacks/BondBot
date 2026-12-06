@@ -1,9 +1,12 @@
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { computerControlEndpoint, controlEnsureGeo } from "./computer-control.js";
 import { containerNameFor } from "./computer-spec.js";
 import { computerDns, computerEgressSetting, docker } from "./context.js";
 import { computerEgressMode, ensureComputerEgress } from "./egress.js";
+import { syncRunningContainersGeoFromStatus } from "./vpn-boot.js";
+import type { VpnGeoInput } from "./vpn-geo.js";
 import { syncContainerGeoProfile } from "./vpn-geo.js";
 import {
   addHostVpnProfile,
@@ -187,30 +190,41 @@ export function registerVpnRoutes(app: Hono): void {
     }
   });
 
-  async function syncGeoForHomeKey(homeKey: string, countryCode: string | null | undefined) {
+  async function syncGeoForHomeKey(homeKey: string, geo: VpnGeoInput | null) {
     const name = containerNameFor(homeKey);
     try {
       const container = docker.getContainer(name);
       const info = await container.inspect();
       if (!info.State?.Running) return;
-      await syncContainerGeoProfile(container, countryCode);
+      await syncContainerGeoProfile(container, geo);
+      const endpoint = computerControlEndpoint(info);
+      if (endpoint) await controlEnsureGeo(endpoint);
     } catch {
       // Container may be stopped or not yet created; next start will sync geo profile.
     }
   }
 
-  async function resolveCountryForProfile(
+  async function resolveGeoForProfile(
     profileId: string | null,
     fallbackCountry?: string | null,
-  ) {
-    if (fallbackCountry && fallbackCountry !== "UN") return fallbackCountry;
+    fallbackExitIp?: string | null,
+  ): Promise<VpnGeoInput | null> {
     if (!profileId) return null;
     try {
       const status = await fetchHostVpnStatus();
       const prof = status.profiles.find((p) => p.id === profileId);
-      return prof?.countryCode ?? null;
+      return {
+        countryCode:
+          (fallbackCountry && fallbackCountry !== "UN" ? fallbackCountry : prof?.countryCode) ??
+          null,
+        serverLabel: prof?.serverLabel ?? null,
+        profileName: prof?.name ?? prof?.id ?? null,
+        exitIp: fallbackExitIp ?? prof?.exitIp ?? null,
+      };
     } catch {
-      return null;
+      return fallbackCountry && fallbackCountry !== "UN"
+        ? { countryCode: fallbackCountry, exitIp: fallbackExitIp ?? null }
+        : null;
     }
   }
 
@@ -238,18 +252,21 @@ export function registerVpnRoutes(app: Hono): void {
           400,
         );
       }
-      if (body.data.locked && !computerDns) {
-        return c.json({ error: "Kill Switch needs SANDBOX_COMPUTER_DNS to be set" }, 400);
+      if (!computerDns) {
+        return c.json(
+          { error: "VPN profiles require SANDBOX_COMPUTER_DNS to be set to prevent DNS leaks" },
+          400,
+        );
       }
     }
     try {
       const result = await setHomeVpnPolicy(homeKey, body.data);
-      const country = body.data.profile
-        ? await resolveCountryForProfile(body.data.profile, result.exitCountry)
+      const geo = body.data.profile
+        ? await resolveGeoForProfile(body.data.profile, result.exitCountry, result.exitIp)
         : null;
       await bestEffort(
         "sync container geo profile after VPN change",
-        syncGeoForHomeKey(homeKey, country),
+        syncGeoForHomeKey(homeKey, geo),
       );
       return c.json(result);
     } catch (error) {
@@ -284,11 +301,22 @@ export function registerVpnRoutes(app: Hono): void {
         400,
       );
     }
+    if (!computerDns) {
+      return c.json(
+        { error: "VPN rotation requires SANDBOX_COMPUTER_DNS to be set to prevent DNS leaks" },
+        400,
+      );
+    }
     try {
       const rotated = await rotateHomeVpnPolicy(homeKey, body.data);
+      const geo = await resolveGeoForProfile(
+        rotated.profile,
+        rotated.bridge.exitCountry || rotated.countryCode,
+        rotated.bridge.exitIp,
+      );
       await bestEffort(
         "sync container geo profile after VPN rotation",
-        syncGeoForHomeKey(homeKey, rotated.bridge.exitCountry || rotated.countryCode),
+        syncGeoForHomeKey(homeKey, geo),
       );
       return c.json(rotated);
     } catch (error) {
@@ -312,7 +340,17 @@ export function registerVpnRoutes(app: Hono): void {
       return c.json({ error: "invalid reconcile payload" }, 400);
     }
     try {
-      return c.json(await reconcileHomeVpnPolicies(body.data.homes));
+      const status = await reconcileHomeVpnPolicies(body.data.homes);
+      if (status.supported && body.data.homes.length > 0) {
+        await bestEffort(
+          "sync container geo profiles after VPN reconcile",
+          syncRunningContainersGeoFromStatus(
+            body.data.homes.map((h) => h.homeKey),
+            status,
+          ),
+        );
+      }
+      return c.json(status);
     } catch (error) {
       const message = error instanceof Error ? error.message : "vpn reconcile failed";
       return c.json({ error: message }, 502);

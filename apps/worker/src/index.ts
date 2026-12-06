@@ -71,6 +71,7 @@ import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/
 import {
   createBoardEvents,
   createDb,
+  createPool,
   databaseCapacityBackoffMs,
   databaseOutage,
   parsePositiveInteger,
@@ -91,20 +92,26 @@ async function main() {
     logger.warn("SANDBOX_COMMAND_TIMEOUT_MS is above the maximum; using the maximum", {
       maximumMs: MAX_SANDBOX_COMMAND_TIMEOUT_MS,
     });
-  const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 8);
-  // Three queue listeners and reconciliation leadership hold connections. Leave
-  // room for job queries and transactions instead of starting a stalled worker.
+  const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 24);
   if (process.env.WAKEUP_DRIVER !== "memory" && poolMax < 6)
     throw new Error("DB_POOL_MAX must be at least 6 for the Graphile worker");
-  // Prisma, queue publishing, the three queue listeners and reconciliation
-  // leadership share one bounded pool rather than opening a pool per component.
-  // A larger max competes for Postgres max_connections (53300).
+  // Query pool for Prisma, run execution, and job publishing.
   const created = createDb(databaseUrl, {
     poolMax,
     applicationName: "rakazo-worker",
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
+  // Separate control pool for long-lived LISTEN clients (Graphile lanes) and session
+  // advisory locks (reconciliation leadership) so they never starve the query pool.
+  const controlPoolMax = parsePositiveInteger(process.env.WORKER_CONTROL_POOL_MAX, 10);
+  const controlPool =
+    process.env.WAKEUP_DRIVER === "memory"
+      ? undefined
+      : createPool(databaseUrl, {
+          poolMax: controlPoolMax,
+          applicationName: "rakazo-worker-control",
+        });
   const foundation = await startServerFoundation({
     prisma: created.prisma,
     realtime: new PostgresRealtimeFanout({
@@ -271,7 +278,7 @@ async function main() {
     inMemoryJobs ??
     withRunWorker(
       new RunWorkerHost(prisma, realtime, runs, { pool }),
-      createReservedGraphileJobWorkerHost(pool, {
+      createReservedGraphileJobWorkerHost(controlPool ?? pool, {
         concurrency: parsePositiveInteger(process.env.GRAPHILE_WORKER_CONCURRENCY, 4),
       }),
     );
@@ -289,7 +296,8 @@ async function main() {
       mediaGeneration,
     },
     {
-      leadership: createPostgresReconciliationLeadership(pool),
+      leadership: createPostgresReconciliationLeadership(controlPool ?? pool),
+      skipQueuedRunScan: !inMemoryJobs,
       reconcileRoutineRetryNotices: inMemoryJobs
         ? undefined
         : createRoutineRetryNoticeReconciler(pool, (runId) =>
@@ -318,7 +326,13 @@ async function main() {
         // Once the job hosts have stopped, only work they gave up on can still hold a
         // connection, such as Graphile's listener whose UNLISTEN never answered, so the
         // wait is bounded; the process exits right after.
-        await Promise.race([bestEffort("close database pool", pool.end()), abortableDelay(10_000)]);
+        await Promise.race([
+          Promise.allSettled([
+            bestEffort("close database pool", pool.end()),
+            ...(controlPool ? [bestEffort("close control database pool", controlPool.end())] : []),
+          ]),
+          abortableDelay(10_000),
+        ]);
       } finally {
         await analytics?.flush();
         await shutdownPiTelemetry();

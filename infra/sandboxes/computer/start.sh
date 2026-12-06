@@ -60,8 +60,21 @@ fi
 
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 
-Xvfb :1 -screen 0 1280x800x24 -ac +extension RANDR +render -noreset >/tmp/rakazo/xvfb.log 2>&1 &
-XVFB_PID=$!
+SCREEN_GEOM="${RAKAZO_SCREEN_GEOMETRY:-1280x800}"
+if [[ ! "$SCREEN_GEOM" =~ ^[0-9]+x[0-9]+$ ]]; then
+  SCREEN_GEOM="1280x800"
+fi
+USE_XVNC=0
+if [[ "${RAKAZO_USE_XVNC:-1}" != "0" && "${RAKAZO_USE_XVNC:-1}" != "false" ]] && command -v Xvnc >/dev/null 2>&1; then
+  USE_XVNC=1
+  Xvnc :1 -geometry "$SCREEN_GEOM" -depth 24 -rfbport 5900 -localhost -SecurityTypes None \
+    -AcceptPointerEvents=0 -AcceptKeyEvents=0 -AcceptCutText=0 -SendCutText=1 -AlwaysShared \
+    -ac -noreset >/tmp/rakazo/xvnc.log 2>&1 &
+  XVFB_PID=$!
+else
+  Xvfb :1 -screen 0 "${SCREEN_GEOM}x24" -ac +extension RANDR +render -noreset >/tmp/rakazo/xvfb.log 2>&1 &
+  XVFB_PID=$!
+fi
 
 ready=0
 for _ in $(seq 1 100); do
@@ -72,8 +85,8 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 if [[ "$ready" -ne 1 ]]; then
-  echo "Xvfb failed to start" >&2
-  cat /tmp/rakazo/xvfb.log >&2 || true
+  echo "Display server failed to start" >&2
+  cat /tmp/rakazo/xvnc.log /tmp/rakazo/xvfb.log >&2 2>/dev/null || true
   exit 1
 fi
 
@@ -158,7 +171,9 @@ if ! browser_handlers_set; then
   fi
 fi
 
-x11vnc -display :1 -forever -shared -viewonly -repeat -nopw -listen 127.0.0.1 -rfbport 5900 -xkb -ncache 0 >/tmp/rakazo/x11vnc.log 2>&1 &
+if [[ "$USE_XVNC" -ne 1 ]]; then
+  x11vnc -display :1 -forever -shared -viewonly -repeat -nopw -listen 127.0.0.1 -rfbport 5900 -xkb -ncache 0 >/tmp/rakazo/x11vnc.log 2>&1 &
+fi
 
 NOVNC_ROOT=/usr/share/novnc
 if [[ ! -d "$NOVNC_ROOT" ]]; then

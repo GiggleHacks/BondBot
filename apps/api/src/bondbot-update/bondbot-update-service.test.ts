@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import {
   applyBondbotUpdate,
+  BondbotUpdateUnavailableError,
   getBondbotUpdateAvailability,
   getBondbotUpdateProgress,
   resetBondbotUpdateStateForTests,
@@ -181,5 +182,29 @@ describe("bondbot-update-service", () => {
       expect(progress.error).toBe("Workspace build failed.");
       expect(BondbotUpdateJobSchema.safeParse(progress).success).toBe(true);
     });
+  });
+
+  it("reports a clear ClientError when the updater sidecar is unreachable or returns an error", async () => {
+    const deps = makeDeps({
+      bondbotUpdaterUrl: "http://updater:7092",
+      bondbotUpdaterToken: "secret-token",
+    });
+
+    const unreachableFetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    await expect(
+      applyBondbotUpdate(
+        deps,
+        actor,
+        { expectedVersion: "0.24.4" },
+        { fetch: unreachableFetch as typeof fetch },
+      ),
+    ).rejects.toThrowError(BondbotUpdateUnavailableError);
+
+    const errorStatusFetch = vi
+      .fn()
+      .mockResolvedValue(new Response("sidecar overloaded", { status: 503 }));
+    await expect(
+      getBondbotUpdateProgress(deps, actor, { fetch: errorStatusFetch as typeof fetch }),
+    ).rejects.toThrowError(new BondbotUpdateUnavailableError("sidecar overloaded"));
   });
 });

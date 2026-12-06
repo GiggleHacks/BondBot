@@ -1,5 +1,5 @@
 import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
-import { runReadsThreadHistory, toolRequiresExplicitApproval } from "@rakazo/core";
+import { parseEnvFlag, runReadsThreadHistory, toolRequiresExplicitApproval } from "@rakazo/core";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
@@ -139,12 +139,15 @@ export function dockerComputerToolInstruction(
   computerKind: string,
   disabled?: ReadonlySet<string>,
   offeredToolNames?: ReadonlySet<string>,
+  computerSudo = parseEnvFlag("RAKAZO_COMPUTER_SUDO", process.env.RAKAZO_COMPUTER_SUDO, false),
 ): string | undefined {
   if (computerKind !== "docker") return undefined;
   const navigate = builtinOffered(disabled, "browser_navigate");
   const act = builtinOffered(disabled, "browser_act");
   const parts = [
-    "For Python CLI tools, use `uv tool install <package>`; it installs without sudo and keeps tools under this computer's persistent home. GitHub's `gh` CLI is installed. `pdftotext`, `pandoc`, and `openpyxl` are available to extract text from PDFs, documents, and spreadsheets.",
+    computerSudo
+      ? "For Python CLI tools, use `uv tool install <package>`; it keeps tools under this computer's persistent home. GitHub's `gh` CLI is installed. `pdftotext`, `pandoc`, and `openpyxl` are available to extract text from PDFs, documents, and spreadsheets."
+      : "For Python CLI tools, use `uv tool install <package>`; it installs without sudo and keeps tools under this computer's persistent home. GitHub's `gh` CLI is installed. `pdftotext`, `pandoc`, and `openpyxl` are available to extract text from PDFs, documents, and spreadsheets.",
   ];
   // Tool selection can drop shell (creation intro, background helpers) while bot
   // settings leave it enabled, so the shell guidance follows the tools the run offers.
@@ -153,7 +156,9 @@ export function dockerComputerToolInstruction(
     : builtinOffered(disabled, "shell");
   if (shellOffered) {
     parts.push(
-      "This computer is a Debian trixie container running unprivileged with persistent home `/home/rakazo`. There is no sudo, cron, Docker daemon, or running systemd; system packages cannot be installed with `apt` at runtime, and `pip` is not installed, so `uv` is the way to add Python packages (`uv run --with <package>` runs a script with a library). Also installed: `git`, `ssh`, `curl`, `jq`, `unzip`, `rg`, `fd`, `file`, `sqlite3`, ImageMagick, and a graphical browser (Chromium by default).",
+      computerSudo
+        ? "This computer is a Debian trixie container with persistent home `/home/rakazo` and passwordless `sudo` (`sudo apt-get update && sudo apt-get install -y <package>` can install system packages at runtime, though changes outside `/home/rakazo` do not persist if the container is recreated). There is no cron, Docker daemon, or running systemd; `pip` is not installed, so `uv` is the way to add Python packages (`uv run --with <package>` runs a script with a library). Also installed: `git`, `ssh`, `curl`, `jq`, `unzip`, `rg`, `fd`, `file`, `sqlite3`, `ffmpeg`, `yt-dlp`, ImageMagick, and a graphical browser (Chromium by default)."
+        : "This computer is a Debian trixie container running unprivileged with persistent home `/home/rakazo`. There is no sudo, cron, Docker daemon, or running systemd; system packages cannot be installed with `apt` at runtime, and `pip` is not installed, so `uv` is the way to add Python packages (`uv run --with <package>` runs a script with a library). Also installed: `git`, `ssh`, `curl`, `jq`, `unzip`, `rg`, `fd`, `file`, `sqlite3`, `ffmpeg`, `yt-dlp`, ImageMagick, and a graphical browser (Chromium by default).",
     );
   }
   if (shellOffered) {

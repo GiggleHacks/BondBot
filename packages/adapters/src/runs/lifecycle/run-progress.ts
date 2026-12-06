@@ -283,6 +283,7 @@ export async function flushProgress(ctx: RunContext) {
     botId: bot.id,
     type: "thread.progress",
     runId,
+    ephemeral: true,
     // The first flush replaces the "working…" placeholder outright — a delta here
     // would otherwise get appended straight onto it with no separator.
     payload: reply.hasStreamedText
@@ -382,6 +383,7 @@ export async function showNarrationStatus(ctx: RunContext, note: string | undefi
     botId: bot.id,
     type: "thread.progress",
     runId,
+    ephemeral: true,
     payload: { reset: true, text: narrationStatusLine(note), activity: true },
   });
 }

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, ComputerStatus, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
@@ -29,6 +29,7 @@ export function ShellSidePanel({
   refreshBots,
   refreshGroupThread,
   computerOpen,
+  computerStatus,
   computerPanel,
   computerUsage,
   vpn,
@@ -54,6 +55,7 @@ export function ShellSidePanel({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   computerOpen: boolean;
+  computerStatus?: ComputerStatus | null;
   computerPanel: ReactNode;
   computerUsage?: ReactNode;
   vpn?: ComputerVpnController;
@@ -161,6 +163,7 @@ export function ShellSidePanel({
               onViewChange={setPanel}
               onClose={() => setPanel(null)}
               computer={computerPanel}
+              computerStatus={computerStatus}
               usage={computerUsage}
               vpn={vpn}
               routines={routineList}

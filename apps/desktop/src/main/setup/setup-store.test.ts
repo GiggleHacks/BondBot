@@ -6,10 +6,12 @@ import {
   clearSetup,
   readSavedSetup,
   readSetup,
+  readUiLocale,
   removeSavedServer,
   savedStartupTarget,
   setupFilePath,
   writeSetup,
+  writeUiLocale,
 } from "./setup-store.js";
 
 let userData: string;
@@ -144,5 +146,34 @@ describe("setup store", () => {
   it("does not buffer an oversized saved setup", async () => {
     await writeFile(setupFilePath(userData), " ".repeat(64 * 1024 + 1), "utf8");
     await expect(readSetup(userData)).resolves.toBeNull();
+  });
+
+  it("restores setup and locale from the persistent profile when userData is wiped", async () => {
+    const persistent = await mkdtemp(path.join(tmpdir(), "rakazo-persist-"));
+    try {
+      const current = { mode: "existing", serverUrl: "https://bondbot.example.com" } as const;
+      const prior = { mode: "existing", serverUrl: "https://old.example.com" } as const;
+      await writeSetup(userData, current, [prior], persistent);
+      await writeUiLocale(userData, "en-US", persistent);
+
+      // Simulate an app update / reinstall / wiped userData folder.
+      const freshUserData = await mkdtemp(path.join(tmpdir(), "rakazo-fresh-"));
+      try {
+        await expect(readSavedSetup(freshUserData, persistent)).resolves.toEqual({
+          setup: current,
+          servers: [prior],
+        });
+        await expect(readUiLocale(freshUserData, persistent)).resolves.toBe("en-US");
+        // Restored back into the fresh userData folder so subsequent lookups hit it directly.
+        await expect(readSavedSetup(freshUserData)).resolves.toEqual({
+          setup: current,
+          servers: [prior],
+        });
+      } finally {
+        await rm(freshUserData, { recursive: true, force: true });
+      }
+    } finally {
+      await rm(persistent, { recursive: true, force: true });
+    }
   });
 });

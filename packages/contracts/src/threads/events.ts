@@ -78,6 +78,8 @@ export const ProductEventSchema = z
     runId: Id.optional(),
     createdAt: z.string(),
     payload: z.record(z.string(), z.unknown()),
+    /** Broadcast directly via realtime without persisting to `events` or advancing `threads.nextEventSeq`. */
+    ephemeral: z.boolean().optional(),
   })
   .superRefine((event, ctx) => {
     if (event.type !== "thread.meta" || !hasThinkingActivityMarker(event.payload)) return;

@@ -12,11 +12,12 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     libxfixes-dev \
     libxtst-dev \
     libpng-dev \
+    libjpeg-dev \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY xcapture.c .
 RUN cc -O3 -fPIC -shared -Wall -Wextra -Werror -o librakazo-xcapture.so xcapture.c \
-    -lX11 -lXext -lXdamage -lXfixes -lXtst -lpng
+    -lX11 -lXext -lXdamage -lXfixes -lXtst -lpng -ljpeg
 
 # Google's Linux package signing key, checked by fingerprint, for BROWSER=chrome.
 # Only that key goes into the keyring apt trusts for the Google Chrome
@@ -46,7 +47,7 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh
 # Dev tools let bots clone repos and fetch artifacts; containers run uid 1000
-# with no privilege escalation, so nothing can be installed at runtime.
+# with passwordless sudo enabled by default via the supervisor.
 # Compilers stay in the builder stage; heavier toolchains are a separate call.
 # mesa-vulkan-drivers lets the browser render on a GPU render node when the
 # deployment passes one in (SANDBOX_COMPUTER_GPU); vulkaninfo tells whether that
@@ -56,6 +57,8 @@ ARG BROWSER
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     xvfb \
     x11vnc \
+    tigervnc-standalone-server \
+    libjpeg62-turbo \
     fluxbox \
     xterm \
     xdotool \
@@ -75,6 +78,9 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     vulkan-tools \
     fonts-liberation \
     fonts-dejavu-core \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
+    fonts-noto-core \
     fonts-noto-cjk \
     fonts-noto-color-emoji \
     fonts-thai-tlwg \
@@ -216,10 +222,8 @@ RUN /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browse
   && mkdir -p /usr/local/lib/rakazo
 ENV DISPLAY=:1
 ENV HOME=/home/rakazo
-# Keep UTF-8 explicit (an empty LANG broke non-ASCII file handling in the
-# file chooser for CJK-market users) and generate zh_CN.UTF-8 so deployments
-# that override the computer environment can opt in to a Chinese locale.
-RUN sed -i 's/^# zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen && locale-gen
+# Keep UTF-8 explicit and generate common UTF-8 locales for city/region geo personas.
+RUN sed -i -E 's/^# ((en_US|en_GB|de_DE|fr_FR|es_ES|ja_JP|ko_KR|pt_BR|zh_CN)\.UTF-8 UTF-8)/\1/' /etc/locale.gen && locale-gen
 ENV LANG=C.UTF-8
 ENV UV_TOOL_DIR=/home/rakazo/.local/share/uv/tools \
     UV_TOOL_BIN_DIR=/home/rakazo/.local/bin \
@@ -233,13 +237,17 @@ COPY --chmod=644 user-env.sh /usr/local/lib/rakazo-user-env.sh
 COPY --chmod=755 control.py /usr/local/bin/rakazo-computer-control
 # Tells the supervisor this control service accepts scrolls aimed at a point and sideways
 # scrolls; it sends those to older images through its fallback instead.
-LABEL rakazo.control.aimedScroll="1"
+LABEL rakazo.control.aimedScroll="1" \
+      rakazo.control.preview="1" \
+      rakazo.control.browserDaemon="1"
 COPY --from=capture-builder /build/librakazo-xcapture.so /usr/local/lib/librakazo-xcapture.so
 COPY --chmod=755 rakazo-browser /usr/local/bin/rakazo-browser
 COPY --chmod=755 rakazo-focus-or-launch /usr/local/bin/rakazo-focus-or-launch
 COPY --chmod=755 rakazo-page-browser /usr/local/bin/rakazo-page-browser
+COPY --chmod=755 rakazo-fetch-stealth /usr/local/bin/rakazo-fetch-stealth
 COPY --chmod=755 botvault /usr/local/bin/botvault
 COPY --chmod=644 page_secrets.py /usr/local/lib/rakazo/page_secrets.py
+COPY --chmod=644 cdp_daemon.py /usr/local/lib/rakazo/cdp_daemon.py
 COPY --chmod=644 rakazo-browser.desktop /usr/share/applications/rakazo-browser.desktop
 # Every type start.sh would register for rakazo-browser, so a boot whose home does not
 # override them skips the slow xdg-mime and xdg-settings calls.
@@ -260,8 +268,8 @@ COPY --chmod=644 mobile-keyboard.js /usr/share/novnc/mobile-keyboard.js
 COPY --chmod=644 rakazo-local-bin.sh /etc/profile.d/rakazo-local-bin.sh
 # Strip CR so shebangs work even if the build context came from a CRLF checkout.
 RUN ldconfig \
-  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/bin/rakazo-display-ctl /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser /usr/local/bin/botvault \
-    /usr/local/lib/rakazo/page_secrets.py \
+  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/bin/rakazo-display-ctl /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser /usr/local/bin/rakazo-fetch-stealth /usr/local/bin/botvault \
+    /usr/local/lib/rakazo/page_secrets.py /usr/local/lib/rakazo/cdp_daemon.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh /etc/xdg/mimeapps.list
 # Agent-authored scripts often use the unversioned name. Keep it on the installed Python 3.

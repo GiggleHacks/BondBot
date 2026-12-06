@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { RakazoDesktopSavedLogin } from "@rakazo/contracts";
 import { signInProviders } from "@rakazo/contracts";
 import {
   credentialIssue,
@@ -7,7 +8,7 @@ import {
   signupRequiresEmailVerification,
   suggestEmailCorrection,
 } from "@rakazo/core";
-import { Button, Field, FieldGroup, FieldLabel, Input, Label } from "@rakazo/ui-web";
+import { Button, Checkbox, Field, FieldGroup, FieldLabel, Input, Label } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -25,6 +26,16 @@ import {
   readFirstAccountSetupToken,
   storeFirstAccountSetupToken,
 } from "../../lib/auth/first-account-token";
+import {
+  clearLastLoginEmail,
+  clearManualSignOut,
+  hasManualSignOut,
+  readLastLoginEmail,
+  readRememberMePreference,
+  writeLastLoginEmail,
+  writeRememberMePreference,
+} from "../../lib/auth/remember-login";
+import { rememberSignedIn } from "../../lib/auth/returning-user";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
@@ -61,9 +72,13 @@ export function AuthPage({
   kept.delete("error");
   if (next) kept.set("next", next);
   const nextQuery = kept.toString() ? `?${kept}` : "";
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => (mode === "up" ? "" : readLastLoginEmail()));
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [rememberMe, setRememberMe] = useState(() => readRememberMePreference());
+  const [savedLogin, setSavedLogin] = useState<RakazoDesktopSavedLogin | null>(null);
+  const emailEditedRef = useRef(false);
+  const autoSignInStartedRef = useRef(false);
   // A 6-digit PIN in place of the password. It is sent and stored as the password.
   const [usePin, setUsePin] = useState(false);
   const setupPage = mode !== "forgot" && !at;
@@ -189,9 +204,107 @@ export function AuthPage({
   }, [onlyProvider]);
 
   function updateEmail(value: string) {
+    emailEditedRef.current = true;
     setEmail(value);
     setEmailBlurred(false);
   }
+
+  function updateRememberMe(checked: boolean) {
+    setRememberMe(checked);
+    writeRememberMePreference(checked);
+  }
+
+  async function persistRememberedLogin(signedEmail: string, signedPassword?: string) {
+    clearManualSignOut();
+    writeRememberMePreference(rememberMe);
+    const cleanEmail = signedEmail.trim();
+    const desktopAuth = desktopBridge()?.auth;
+    if (rememberMe) {
+      rememberSignedIn();
+      writeLastLoginEmail(cleanEmail);
+      if (signedPassword !== undefined) {
+        await desktopAuth
+          ?.saveLogin?.({ email: cleanEmail, password: signedPassword, rememberMe: true })
+          .catch(() => undefined);
+      } else {
+        await desktopAuth?.rememberEmail?.(cleanEmail).catch(() => undefined);
+      }
+    } else {
+      clearLastLoginEmail();
+      await desktopAuth?.clearLogin?.().catch(() => undefined);
+    }
+  }
+
+  async function signInWithSavedCredentials() {
+    const desktopAuth = desktopBridge()?.auth;
+    if (!desktopAuth || entering.current) return;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await desktopAuth.signInWithSaved();
+      if (result.ok) {
+        clearManualSignOut();
+        enterApp();
+        window.location.assign(next ?? "/app");
+        return;
+      }
+      if (result.invalidCredentials) {
+        setSavedLogin((current) =>
+          current ? { ...current, hasPassword: false, autoSignIn: false } : null,
+        );
+        setError(
+          result.error ?? t`Saved email or password was rejected. Please sign in again.`,
+        );
+      } else if (result.error) {
+        setError(result.error);
+      }
+    } catch {
+      setError(t`Could not reach the server`);
+    } finally {
+      if (!entering.current) setPending(false);
+    }
+  }
+
+  useEffect(() => {
+    const desktopAuth = desktopBridge()?.auth;
+    if (!desktopAuth || (mode !== "in" && mode !== "forgot")) return;
+    let active = true;
+    void desktopAuth
+      .getSavedLogin()
+      .then((saved) => {
+        if (!active || !saved) return;
+        setSavedLogin(saved);
+        rememberSignedIn();
+        if (!emailEditedRef.current && saved.email) {
+          setEmail(saved.email);
+          writeLastLoginEmail(saved.email);
+        }
+        setRememberMe(saved.rememberMe);
+        writeRememberMePreference(saved.rememberMe);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    const desktopAuth = desktopBridge()?.auth;
+    if (
+      !desktopAuth ||
+      mode !== "in" ||
+      firstAccountSetup ||
+      !reset?.passwordAuth ||
+      !savedLogin?.hasPassword ||
+      !savedLogin.autoSignIn ||
+      hasManualSignOut() ||
+      autoSignInStartedRef.current
+    ) {
+      return;
+    }
+    autoSignInStartedRef.current = true;
+    void signInWithSavedCredentials();
+  }, [firstAccountSetup, mode, reset?.passwordAuth, savedLogin]);
 
   function clearSetupToken() {
     storeFirstAccountSetupToken(null);
@@ -269,12 +382,17 @@ export function AuthPage({
         }
         setupAccountCreated = true;
         storeFirstAccountSetupToken(null);
-        const result = await authClient.signIn.email({ email: email.trim(), password });
+        const result = await authClient.signIn.email({
+          email: email.trim(),
+          password,
+          rememberMe,
+        });
         setCapturedSetupToken(null);
         if (result.error) {
           goToSetupSignIn(true);
           return;
         }
+        await persistRememberedLogin(email, password);
         enterApp();
         return;
       }
@@ -315,11 +433,12 @@ export function AuthPage({
               password,
               name: name || trimmedEmail.split("@")[0] || "User",
             })
-          : await authClient.signIn.email({ email: trimmedEmail, password });
+          : await authClient.signIn.email({ email: trimmedEmail, password, rememberMe });
       if (result.error) {
         setError(authErrorText(result.error, t`Could not continue`));
         return;
       }
+      await persistRememberedLogin(trimmedEmail, password);
       if (mode === "up" && signupRequiresEmailVerification(result.data)) {
         setSearchParams({ verify: "email", ...(next ? { next } : {}) });
         return;
@@ -354,6 +473,7 @@ export function AuthPage({
         setCode("");
         return;
       }
+      await persistRememberedLogin(trimmedEmail);
       enterApp();
     } catch {
       setError(t`Could not reach the server`);
@@ -477,6 +597,20 @@ export function AuthPage({
                 />
               </Field>
             </FieldGroup>
+            <div className="mt-3 flex w-full items-center gap-2">
+              <Checkbox
+                id="setup-remember-me"
+                checked={rememberMe}
+                disabled={pending}
+                onCheckedChange={(checked) => updateRememberMe(checked === true)}
+              />
+              <Label
+                htmlFor="setup-remember-me"
+                className="cursor-pointer text-body text-muted-foreground"
+              >
+                <Trans>Remember me</Trans>
+              </Label>
+            </div>
             {setupError}
             <Button className={submitClass} type="submit" disabled={pending}>
               <Trans>Create account</Trans>
@@ -711,6 +845,22 @@ export function AuthPage({
                   </div>
                 </div>
               ) : null}
+              {mode === "in" && !codeStep ? (
+                <div className="mt-3 flex w-full items-center gap-2">
+                  <Checkbox
+                    id="remember-me"
+                    checked={rememberMe}
+                    disabled={pending}
+                    onCheckedChange={(checked) => updateRememberMe(checked === true)}
+                  />
+                  <Label
+                    htmlFor="remember-me"
+                    className="cursor-pointer text-body text-muted-foreground"
+                  >
+                    <Trans>Remember me</Trans>
+                  </Label>
+                </div>
+              ) : null}
               {error ? (
                 <p role="alert" className="mt-3 w-full text-body text-destructive">
                   {error}
@@ -734,6 +884,22 @@ export function AuthPage({
                   <Trans>Create account</Trans>
                 )}
               </Button>
+              {mode === "in" &&
+              !codeStep &&
+              savedLogin?.hasPassword &&
+              !savedLogin.autoSignIn &&
+              email.trim().toLowerCase() === savedLogin.email.toLowerCase() ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xl"
+                  disabled={pending}
+                  className={submitClass}
+                  onClick={() => void signInWithSavedCredentials()}
+                >
+                  <Trans>Continue as {savedLogin.email}</Trans>
+                </Button>
+              ) : null}
               {mode === "in" && !codeStep ? (
                 <PasskeySignIn
                   autoFillOnly={presented}

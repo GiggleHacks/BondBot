@@ -9,7 +9,7 @@ import type {
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   composerDraftKey,
   readComposerDraft,
@@ -63,7 +63,7 @@ function levelChatHeights(divider: Element, height: number): LevelHeight[] {
  * takes arrow keys; with `fill` it is the tile's whole chat column.
  * Reuses `Transcript` so live streaming, tool steps, and inline cards stay identical.
  */
-export function MultiviewMiniChat({
+export const MultiviewMiniChat = memo(function MultiviewMiniChat({
   bot,
   rpc,
   meId,
@@ -489,4 +489,4 @@ export function MultiviewMiniChat({
       </div>
     </div>
   );
-}
+});

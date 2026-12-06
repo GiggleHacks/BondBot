@@ -1,10 +1,59 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { getHeapStatistics } from "node:v8";
 import type { BackgroundJobExecution } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 
-function admissionMemory(activeRuns: number) {
+const DEFAULT_MAX_CONCURRENT_RUNS = 24;
+const CGROUP_CACHE_TTL_MS = 2_000;
+
+let cachedCgroupPath: string | null | undefined;
+let cachedInactiveFileBytes = 0;
+let lastCgroupRefreshAt = 0;
+let cgroupRefreshInFlight: Promise<void> | undefined;
+
+function configuredMaxConcurrentRuns(override?: number): number {
+  if (override !== undefined && Number.isFinite(override) && override >= 1) {
+    return Math.floor(override);
+  }
+  const raw = Number(process.env.MAX_CONCURRENT_RUNS?.trim() || DEFAULT_MAX_CONCURRENT_RUNS);
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : DEFAULT_MAX_CONCURRENT_RUNS;
+}
+
+/**
+ * Asynchronously refreshes the container's cgroup v2 `inactive_file` counter at most once every
+ * 2 seconds so admission checks never stall the event loop with synchronous `readFileSync` calls.
+ */
+function scheduleCgroupCacheRefresh(): void {
+  if (!process.constrainedMemory()) return;
+  const now = Date.now();
+  if (cgroupRefreshInFlight || now - lastCgroupRefreshAt < CGROUP_CACHE_TTL_MS) return;
+  cgroupRefreshInFlight = (async () => {
+    try {
+      if (cachedCgroupPath === undefined) {
+        const cgroup = await readFile("/proc/self/cgroup", "utf8");
+        const group = /^0::(\/.*)$/m.exec(cgroup)?.[1];
+        cachedCgroupPath = group ? `/sys/fs/cgroup${group === "/" ? "" : group}/memory.stat` : null;
+      }
+      if (!cachedCgroupPath) return;
+      const stat = await readFile(cachedCgroupPath, "utf8");
+      cachedInactiveFileBytes = Number(/^inactive_file (\d+)$/m.exec(stat)?.[1] ?? 0);
+    } catch {
+      cachedInactiveFileBytes = 0;
+    } finally {
+      lastCgroupRefreshAt = Date.now();
+      cgroupRefreshInFlight = undefined;
+    }
+  })();
+}
+
+function reclaimableFileCache(): number {
+  if (!process.constrainedMemory()) return 0;
+  scheduleCgroupCacheRefresh();
+  return cachedInactiveFileBytes;
+}
+
+function admissionMemory(activeRuns: number, maxConcurrentRuns: number) {
   // One incoming run needs room for an attachment and its decoding/copying.
   // Resident allocations are already reflected in available physical memory.
   const reserve = ATTACHMENT_MAX_BYTES * 4;
@@ -13,18 +62,23 @@ function admissionMemory(activeRuns: number) {
   // V8 may hit its own heap ceiling while physical RAM remains available.
   // External buffers are already reflected in physical memory, not heap usage.
   const heapAvailable = heap.heap_size_limit - heap.used_heap_size;
+  const concurrencyPressure = activeRuns >= maxConcurrentRuns;
   const physicalPressure = available <= reserve;
   const heapPressure = heapAvailable <= reserve;
-  return {
-    reason: heapPressure
+  const reason = concurrencyPressure
+    ? "concurrency"
+    : heapPressure
       ? physicalPressure
         ? "heap_and_physical"
         : "heap"
       : physicalPressure
         ? "physical"
-        : undefined,
+        : undefined;
+  return {
+    reason,
     fields: {
       "worker.active_runs": activeRuns,
+      "worker.max_concurrent_runs": maxConcurrentRuns,
       "memory.available_bytes": available,
       "memory.reserve_bytes": reserve,
       "memory.heap_available_bytes": heapAvailable,
@@ -34,29 +88,17 @@ function admissionMemory(activeRuns: number) {
   };
 }
 
-/**
- * In a memory-limited container, available memory is the limit minus usage, and usage includes
- * the page cache left by file reads and writes. The kernel drops its inactive part under
- * pressure, so counting it as used stalls runs while the worker has room. Only cgroup v2 is read.
- */
-function reclaimableFileCache(): number {
-  if (!process.constrainedMemory()) return 0;
-  try {
-    const group = /^0::(\/.*)$/m.exec(readFileSync("/proc/self/cgroup", "utf8"))?.[1];
-    if (!group) return 0;
-    const stat = readFileSync(`/sys/fs/cgroup${group === "/" ? "" : group}/memory.stat`, "utf8");
-    return Number(/^inactive_file (\d+)$/m.exec(stat)?.[1] ?? 0);
-  } catch {
-    return 0;
-  }
-}
-
 /** Tracks agent lifetimes separately from short wakeup deliveries. */
 export class RunExecutionHost {
   private stopping = false;
   private pressure: { since: number; reason: string } | undefined;
   private readonly activeRuns = new Set<Promise<void>>();
   private readonly capacityWaiters = new Set<() => void>();
+  private readonly maxConcurrentRunsOverride?: number;
+
+  constructor(options: { maxConcurrentRuns?: number } = {}) {
+    this.maxConcurrentRunsOverride = options.maxConcurrentRuns;
+  }
 
   get activeCount(): number {
     return this.activeRuns.size;
@@ -65,6 +107,7 @@ export class RunExecutionHost {
   start(): void {
     this.stopping = false;
     this.pressure = undefined;
+    scheduleCgroupCacheRefresh();
   }
 
   async stop(): Promise<void> {
@@ -79,14 +122,14 @@ export class RunExecutionHost {
     execute: (execution: BackgroundJobExecution) => Promise<void>,
     options: { waitForCapacity?: boolean } = {},
   ): Promise<boolean> {
-    // A waiting network request consumes no dispatch capacity. Admit independent
-    // runs while the process has memory headroom, rather than limiting their count.
-    // Under real pressure, wait for a resident run to finish before loading more
+    const maxConcurrentRuns = configuredMaxConcurrentRuns(this.maxConcurrentRunsOverride);
+    // Admit independent runs up to MAX_CONCURRENT_RUNS while the process has memory headroom.
+    // Under concurrency or memory pressure, wait for a resident run to finish before loading more
     // histories. With no resident runs, allow work to resume instead of deadlocking
     // behind memory that has not been reclaimed yet.
     while (this.activeRuns.size > 0) {
       if (this.stopping) throw new Error("Worker is stopping");
-      const memory = admissionMemory(this.activeRuns.size);
+      const memory = admissionMemory(this.activeRuns.size, maxConcurrentRuns);
       if (!memory.reason) break;
       if (!this.pressure) {
         this.pressure = { since: Date.now(), reason: memory.reason };
@@ -112,7 +155,7 @@ export class RunExecutionHost {
       getLogger().info("run.admission_resumed", {
         "admission.reason": this.pressure.reason,
         "run.admission_wait_ms": Math.max(0, Date.now() - this.pressure.since),
-        ...admissionMemory(this.activeRuns.size).fields,
+        ...admissionMemory(this.activeRuns.size, maxConcurrentRuns).fields,
       });
       this.pressure = undefined;
     }

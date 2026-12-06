@@ -15,6 +15,14 @@ function subscribe(channel) {
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform !== "darwin",
+  auth: {
+    getSavedLogin: () => ipcRenderer.invoke("desktop.auth.getSavedLogin"),
+    saveLogin: (input) => ipcRenderer.invoke("desktop.auth.saveLogin", input),
+    rememberEmail: (email) => ipcRenderer.invoke("desktop.auth.rememberEmail", email),
+    markSignedOut: () => ipcRenderer.invoke("desktop.auth.markSignedOut"),
+    clearLogin: () => ipcRenderer.invoke("desktop.auth.clearLogin"),
+    signInWithSaved: () => ipcRenderer.invoke("desktop.auth.signInWithSaved"),
+  },
   clipboard: {
     writeText: (text) => ipcRenderer.invoke("desktop.clipboard.write", text),
   },
@@ -43,7 +51,23 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       return () => ipcRenderer.off("desktop.server.transition", handler);
     },
     onListChanged: subscribe("desktop.server.listChanged"),
+    onVisibility: (listener) => {
+      // Notifies warm background server windows to pause/resume live streams when hidden/shown.
+      const handler = (_event, state) => listener(state);
+      ipcRenderer.on("desktop.server.visibility", handler);
+      return () => ipcRenderer.off("desktop.server.visibility", handler);
+    },
     setFace: (face) => ipcRenderer.invoke("desktop.server.setFace", face),
+  },
+  hostBridge: {
+    status: () => ipcRenderer.invoke("desktop.hostBridge.status"),
+    enable: () => ipcRenderer.invoke("desktop.hostBridge.enable"),
+    revoke: () => ipcRenderer.invoke("desktop.hostBridge.revoke"),
+    authorizePath: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.authorizePath", targetPath),
+    listDirectory: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.listDirectory", targetPath),
+    readFile: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.readFile", targetPath),
+    runCommand: (request) => ipcRenderer.invoke("desktop.hostBridge.runCommand", request),
+    auditLog: () => ipcRenderer.invoke("desktop.hostBridge.auditLog"),
   },
   settings: {
     onOpen: subscribe("desktop.settings.open"),

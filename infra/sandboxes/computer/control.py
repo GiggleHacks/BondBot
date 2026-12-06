@@ -4,13 +4,16 @@
 import base64
 import ctypes
 import hmac
+import importlib.util
 import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 TOKEN = os.environ.get("RAKAZO_COMPUTER_CONTROL_TOKEN", "")
 DISPLAY_MODE = (os.environ.get("RAKAZO_COMPUTER_DISPLAY_MODE") or "always").strip().lower()
@@ -61,8 +64,37 @@ def display_lock(display):
         return lock
 
 
+_CDP_DAEMON = None
+_CDP_DAEMON_LOCK = threading.Lock()
+
+
+def get_cdp_daemon():
+    """Load the persistent CDP daemon helper lazily from /usr/local/lib/rakazo or sibling dir."""
+    global _CDP_DAEMON
+    with _CDP_DAEMON_LOCK:
+        if _CDP_DAEMON is not None:
+            return _CDP_DAEMON
+        candidates = [
+            "/usr/local/lib/rakazo/cdp_daemon.py",
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp_daemon.py"),
+        ]
+        for path in candidates:
+            if not os.path.isfile(path):
+                continue
+            try:
+                spec = importlib.util.spec_from_file_location("rakazo_cdp_daemon", path)
+                if spec and spec.loader:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    _CDP_DAEMON = mod.DAEMON
+                    return _CDP_DAEMON
+            except Exception:
+                continue
+        return None
+
+
 class NativeCapture:
-    """Persistent MIT-SHM frame source with native lossless PNG encoding."""
+    """Persistent MIT-SHM frame source with native PNG/JPEG encoding, previews, and X11 queries."""
 
     def __init__(self, display):
         library = ctypes.CDLL("/usr/local/lib/librakazo-xcapture.so")
@@ -76,6 +108,43 @@ class NativeCapture:
             ctypes.POINTER(ctypes.c_int),
         ]
         library.rakazo_xcapture_png.restype = ctypes.c_int
+        self._has_jpeg = hasattr(library, "rakazo_xcapture_jpeg")
+        if self._has_jpeg:
+            library.rakazo_xcapture_jpeg.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
+                ctypes.POINTER(ctypes.c_size_t),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            library.rakazo_xcapture_jpeg.restype = ctypes.c_int
+        self._has_preview = hasattr(library, "rakazo_xcapture_preview_jpeg")
+        if self._has_preview:
+            library.rakazo_xcapture_preview_jpeg.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
+                ctypes.POINTER(ctypes.c_size_t),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            library.rakazo_xcapture_preview_jpeg.restype = ctypes.c_int
+        self._has_xquery = hasattr(library, "rakazo_xquery_state")
+        if self._has_xquery:
+            library.rakazo_xquery_state.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_ulong),
+                ctypes.c_char_p,
+                ctypes.c_size_t,
+            ]
+            library.rakazo_xquery_state.restype = ctypes.c_int
         library.rakazo_xcapture_damage.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_int),
@@ -94,25 +163,91 @@ class NativeCapture:
         self.library = library
         self.context = context
 
-    def copy(self):
-        png = ctypes.POINTER(ctypes.c_ubyte)()
-        png_size = ctypes.c_size_t()
-        width, height = ctypes.c_int(), ctypes.c_int()
-        if self.library.rakazo_xcapture_png(
-            self.context, ctypes.byref(png), ctypes.byref(png_size), ctypes.byref(width), ctypes.byref(height)
+    def query_state(self):
+        """Query root dimensions, cursor position, and active window/title natively via X11."""
+        if not self._has_xquery or not self.context:
+            return None
+        width, height = ctypes.c_int(0), ctypes.c_int(0)
+        cursor_x, cursor_y = ctypes.c_int(0), ctypes.c_int(0)
+        has_cursor = ctypes.c_int(0)
+        active_window = ctypes.c_ulong(0)
+        title_buf = ctypes.create_string_buffer(512)
+        if self.library.rakazo_xquery_state(
+            self.context,
+            ctypes.byref(width),
+            ctypes.byref(height),
+            ctypes.byref(cursor_x),
+            ctypes.byref(cursor_y),
+            ctypes.byref(has_cursor),
+            ctypes.byref(active_window),
+            title_buf,
+            len(title_buf),
         ):
+            raise RuntimeError("native X11 query failed")
+        return {
+            "width": width.value,
+            "height": height.value,
+            "cursor": {"x": cursor_x.value, "y": cursor_y.value} if has_cursor.value else None,
+            "window": str(active_window.value) if active_window.value else "",
+            "title": title_buf.value.decode("utf-8", "replace"),
+        }
+
+    def copy(self, fmt="png", quality=80):
+        buf = ctypes.POINTER(ctypes.c_ubyte)()
+        buf_size = ctypes.c_size_t()
+        width, height = ctypes.c_int(), ctypes.c_int()
+        use_jpeg = fmt == "jpeg" and self._has_jpeg
+        if use_jpeg:
+            rc = self.library.rakazo_xcapture_jpeg(
+                self.context,
+                int(quality),
+                ctypes.byref(buf),
+                ctypes.byref(buf_size),
+                ctypes.byref(width),
+                ctypes.byref(height),
+            )
+            mime = "image/jpeg"
+        else:
+            rc = self.library.rakazo_xcapture_png(
+                self.context,
+                ctypes.byref(buf),
+                ctypes.byref(buf_size),
+                ctypes.byref(width),
+                ctypes.byref(height),
+            )
+            mime = "image/png"
+        if rc:
             raise RuntimeError("MIT-SHM screen capture failed")
         damage = (ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int())
         changed = self.library.rakazo_xcapture_damage(
             self.context, *(ctypes.byref(value) for value in damage)
         )
         return (
-            ctypes.string_at(png, png_size.value),
+            ctypes.string_at(buf, buf_size.value),
+            mime,
             width.value,
             height.value,
             ({"x": damage[0].value, "y": damage[1].value, "width": damage[2].value, "height": damage[3].value}
              if changed else None),
         )
+
+    def preview_jpeg(self, max_width=480, quality=65):
+        if not self._has_preview or not self.context:
+            raise RuntimeError("native preview capture unavailable")
+        buf = ctypes.POINTER(ctypes.c_ubyte)()
+        buf_size = ctypes.c_size_t()
+        width, height = ctypes.c_int(), ctypes.c_int()
+        if self.library.rakazo_xcapture_preview_jpeg(
+            self.context,
+            int(max_width),
+            int(quality),
+            ctypes.byref(buf),
+            ctypes.byref(buf_size),
+            ctypes.byref(width),
+            ctypes.byref(height),
+        ):
+            raise RuntimeError("MIT-SHM preview capture failed")
+        return ctypes.string_at(buf, buf_size.value), width.value, height.value
 
     def act(self, argv):
         if not self.context:
@@ -316,51 +451,105 @@ def run_computer_step(display, argv):
         run_control_argv(argv, display)
 
 
-def capture(display):
+def capture(display, fmt="png", quality=80):
     env = child_env(display)
-
-    def output(argv, fallback=""):
-        return subprocess.run(argv, env=env, capture_output=True, text=True).stdout.strip() or fallback
-
-    geometry = output(["xdotool", "getdisplaygeometry"], "1280 800").split()
-    cursor = output(["xdotool", "getmouselocation", "--shell"])
-    window = output(["xdotool", "getactivewindow"])
-    title = output(["xdotool", "getwindowname", window]) if window else ""
     image = None
+    mime = "image/png"
     width = height = damage = None
+    xstate = None
     with NATIVE_LOCK:
         source = native_capture(display)
         if source:
             try:
-                encoded, width, height, damage = source.copy()
+                encoded, mime, width, height, damage = source.copy(fmt=fmt, quality=quality)
+                xstate = source.query_state()
                 image = subprocess.CompletedProcess([], 0, encoded, b"")
             except RuntimeError:
                 source = native_capture(display, reset=True)
                 if source:
                     try:
-                        encoded, width, height, damage = source.copy()
+                        encoded, mime, width, height, damage = source.copy(fmt=fmt, quality=quality)
+                        xstate = source.query_state()
                         image = subprocess.CompletedProcess([], 0, encoded, b"")
                     except RuntimeError:
                         drop_native_capture(display)
-    if image is None:
-        image = subprocess.run(
-            ["import", "-define", "png:compression-level=3", "-window", "root", "png:-"],
-            env=env,
-            capture_output=True,
+
+    if xstate is not None:
+        cursor_obj = xstate["cursor"]
+        window = xstate["window"]
+        title = xstate["title"]
+    else:
+        def output(argv, fallback=""):
+            return subprocess.run(argv, env=env, capture_output=True, text=True).stdout.strip() or fallback
+
+        geometry = output(["xdotool", "getdisplaygeometry"], "1280 800").split()
+        cursor_raw = output(["xdotool", "getmouselocation", "--shell"])
+        window = output(["xdotool", "getactivewindow"])
+        title = output(["xdotool", "getwindowname", window]) if window else ""
+        fields = dict(line.split("=", 1) for line in cursor_raw.splitlines() if "=" in line)
+        cursor_obj = (
+            {"x": int(fields["X"]), "y": int(fields["Y"])}
+            if "X" in fields and "Y" in fields
+            else None
         )
-        width, height, damage = (int(geometry[0]), int(geometry[1]), None)
+        if width is None or height is None:
+            width, height = int(geometry[0]), int(geometry[1])
+
+    if image is None:
+        if fmt == "jpeg":
+            image = subprocess.run(
+                ["import", "-quality", str(int(quality)), "-window", "root", "jpeg:-"],
+                env=env,
+                capture_output=True,
+            )
+            mime = "image/jpeg"
+        else:
+            image = subprocess.run(
+                ["import", "-define", "png:compression-level=3", "-window", "root", "png:-"],
+                env=env,
+                capture_output=True,
+            )
+            mime = "image/png"
+        damage = None
     if image.returncode:
         raise RuntimeError(image.stderr.decode("utf-8", "replace") or "screen capture failed")
-    fields = dict(line.split("=", 1) for line in cursor.splitlines() if "=" in line)
     return {
         "image": base64.b64encode(image.stdout).decode("ascii"),
-        "mimeType": "image/png",
+        "mimeType": mime,
         "width": width,
         "height": height,
-        **({"cursor": {"x": int(fields["X"]), "y": int(fields["Y"])}} if "X" in fields and "Y" in fields else {}),
+        **({"cursor": cursor_obj} if cursor_obj else {}),
         **({"activeWindow": {"id": window, **({"title": title} if title else {})}} if window else {}),
         **({"damage": damage} if damage else {}),
     }
+
+
+def capture_preview(display, max_width=480, quality=65):
+    """Capture a lightweight scaled JPEG thumbnail for the Fleet Wall."""
+    max_width = max(64, min(int(max_width), 1920))
+    quality = max(10, min(int(quality), 95))
+    with NATIVE_LOCK:
+        source = native_capture(display)
+        if source:
+            try:
+                return source.preview_jpeg(max_width=max_width, quality=quality)
+            except RuntimeError:
+                source = native_capture(display, reset=True)
+                if source:
+                    try:
+                        return source.preview_jpeg(max_width=max_width, quality=quality)
+                    except RuntimeError:
+                        drop_native_capture(display)
+    env = child_env(display)
+    result = subprocess.run(
+        ["import", "-window", "root", "-resize", f"{max_width}x>", "-quality", str(quality), "jpeg:-"],
+        env=env,
+        capture_output=True,
+        timeout=CONTROL_TIMEOUT_SEC,
+    )
+    if result.returncode != 0 or not result.stdout:
+        raise RuntimeError(result.stderr.decode("utf-8", "replace") or "preview capture failed")
+    return result.stdout, max_width, 0
 
 
 def mark_display_activity():
@@ -439,9 +628,37 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             self.send_error(401)
             return
-        if self.path == "/v1/display/status":
+        parsed = urlsplit(self.path)
+        if parsed.path == "/v1/display/status":
             try:
                 self._send_json(200, run_display_ctl("status", timeout=10))
+            except Exception as error:
+                self._send_json(500, {"error": str(error)})
+            return
+        if parsed.path == "/v1/preview":
+            try:
+                qs = parse_qs(parsed.query)
+                display = (qs.get("display") or [":1"])[0]
+                if not re.fullmatch(r":[0-9]+", display):
+                    raise RuntimeError("invalid display")
+                width_req = int((qs.get("w") or ["480"])[0])
+                quality_req = int((qs.get("q") or ["65"])[0])
+                with display_lock(display):
+                    # Preview is passive: do not wake a sleeping on-demand display just for a wall poll.
+                    if DISPLAY_MODE == "on-demand" and display == ":1" and os.path.exists(DISPLAY_CTL):
+                        status = run_display_ctl("status", timeout=5)
+                        if not status.get("running"):
+                            self.send_error(204)
+                            return
+                    jpeg_bytes, out_w, out_h = capture_preview(display, max_width=width_req, quality=quality_req)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Preview-Width", str(out_w))
+                self.send_header("X-Preview-Height", str(out_h))
+                self.send_header("Content-Length", str(len(jpeg_bytes)))
+                self.end_headers()
+                self.wfile.write(jpeg_bytes)
             except Exception as error:
                 self._send_json(500, {"error": str(error)})
             return
@@ -450,6 +667,56 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             self.send_error(401)
+            return
+        if self.path == "/v1/cdp/ensure-geo":
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                if length < 0 or length > MAX_BODY_BYTES:
+                    raise RuntimeError("request body too large")
+                body = json.loads(self.rfile.read(length)) if length > 0 else {}
+                cdp_port = int(body.get("cdpPort", 9222)) if isinstance(body, dict) else 9222
+                daemon = get_cdp_daemon()
+                applied = daemon.ensure_geo(cdp_port) if daemon else False
+                self._send_json(200, {"ok": True, "applied": applied})
+            except Exception as error:
+                self._send_json(500, {"error": str(error)})
+            return
+        if self.path == "/v1/browser":
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                if length < 0 or length > MAX_BODY_BYTES:
+                    raise RuntimeError("request body too large")
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise RuntimeError("invalid browser payload")
+                command = body.get("command")
+                payload = body.get("payload")
+                display = body.get("display", ":1")
+                cdp_port = int(body.get("cdpPort", 9222))
+                upload_max = body.get("uploadMaxBytes")
+                if not isinstance(command, str) or command not in ("navigate", "snapshot", "act", "purchase_check"):
+                    raise RuntimeError("invalid browser command")
+                if not isinstance(payload, dict):
+                    raise RuntimeError("invalid browser arguments")
+                if not isinstance(display, str) or not re.fullmatch(r":[0-9]+", display):
+                    raise RuntimeError("invalid display")
+                if not (1024 <= cdp_port <= 65535):
+                    raise RuntimeError("invalid cdpPort")
+                daemon = get_cdp_daemon()
+                if daemon is None:
+                    self.send_error(404)
+                    return
+                mark_display_activity()
+                code, result = daemon.run_browser_command(
+                    command,
+                    payload,
+                    display=display,
+                    cdp_port=cdp_port,
+                    upload_max_bytes=str(upload_max) if upload_max is not None else None,
+                )
+                self._send_json(200, {"code": code, "result": result})
+            except Exception as error:
+                self._send_json(500, {"error": str(error)})
             return
         if self.path == "/v1/display/wake":
             try:
@@ -488,6 +755,10 @@ class Handler(BaseHTTPRequestHandler):
             display = body.get("display", ":1")
             if not isinstance(display, str) or not re.fullmatch(r":[0-9]+", display):
                 raise RuntimeError("invalid display")
+            img_format = body.get("format", "png")
+            if img_format not in ("png", "jpeg"):
+                img_format = "png"
+            img_quality = max(10, min(int(body.get("quality", 80)), 95))
             with display_lock(display):
                 ensure_primary_display_awake(display)
                 for step in body.get("steps", []):
@@ -503,7 +774,7 @@ class Handler(BaseHTTPRequestHandler):
                     time.sleep(settle_ms / 1000)
                 response = {"completed": len(body.get("steps", []))}
                 if body.get("observe", True):
-                    response["observation"] = capture(display)
+                    response["observation"] = capture(display, fmt=img_format, quality=img_quality)
             self._send_json(200, response)
         except Exception as error:
             self._send_json(500, {"error": str(error)})
@@ -512,4 +783,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if DISPLAY_MODE == "on-demand" and DISPLAY_IDLE_SEC > 0 and os.path.exists(DISPLAY_CTL):
         threading.Thread(target=display_idle_watchdog, daemon=True).start()
+    daemon = get_cdp_daemon()
+    if daemon is not None:
+        daemon.start_watcher(default_port=9222)
     ThreadingHTTPServer(("0.0.0.0", 7070), Handler).serve_forever()

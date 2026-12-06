@@ -162,18 +162,6 @@ def remove_orphan_tunnels() -> None:
         manager.log(f"removed leftover tunnel {iface}")
 
 
-def flush_bridge_conntrack(bridge: str) -> None:
-    """Drop stale NAT/conntrack flows for a bridge's subnet after a VPN switch so sockets re-route."""
-    rc, out, _ = manager.sh(["ip", "-4", "-o", "addr", "show", "dev", bridge])
-    if rc != 0 or not out:
-        return
-    m = re.search(r"\binet\s+([0-9.]+/\d+)\b", out)
-    if not m:
-        return
-    # Best-effort: hosts without conntrack-tools simply keep existing kernel behavior.
-    manager.sh(["conntrack", "-D", "-s", m.group(1)], timeout=4)
-
-
 def ensure_jump(base: list[str], chain: str, jump: str) -> None:
     """Keep exactly one `-i rakazo-c+ -j <jump>` rule at the top of `chain`.
 

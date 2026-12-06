@@ -10,13 +10,19 @@ import type {
   VpnProfileCooldown,
   VpnProfileInfo,
   VpnSetupStatus,
+  VpnSwitchPrompt,
   VpnTestOutcome,
   VpnTestResult,
 } from "@rakazo/contracts";
 import { VPN_PROFILES_PER_SPACE } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import {
+  readVpnFallbackProfiles,
+  resolvePendingPromptsForComputer,
+  runAsSystem,
+  stripProfileFromFallbacks,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 export interface SupervisorVpnEnv {
@@ -36,7 +42,7 @@ interface SupervisorVpnBridgeState {
 }
 
 /** A profile as the host reports it: `owner` is the Space that uploaded it, none for the operator's. */
-interface HostVpnProfile {
+export interface HostVpnProfile {
   id: string;
   name?: string;
   owner?: string | null;
@@ -46,10 +52,14 @@ interface HostVpnProfile {
   up: boolean;
   handshakeAgeSec: number | null;
   endpoint?: string | null;
+  exitIp?: string | null;
+  exitCountry?: string | null;
+  latencyMs?: number | null;
+  failReason?: string | null;
   cooldown?: VpnProfileCooldown | null;
 }
 
-interface SupervisorVpnStatusResponse {
+export interface SupervisorVpnStatusResponse {
   supported: boolean;
   killSwitchAvailable?: boolean;
   hostIp: string | null;
@@ -78,8 +88,12 @@ export function endpointHost(endpoint: string | null | undefined): string | null
 }
 
 function toProfileInfo(profile: HostVpnProfile): VpnProfileInfo {
+  const exitIp = profile.exitIp ?? lastProfileExit.get(profile.id) ?? null;
   return {
-    exitIp: lastProfileExit.get(profile.id) ?? null,
+    exitIp,
+    exitCountry: profile.exitCountry ?? null,
+    latencyMs: profile.latencyMs ?? null,
+    failReason: profile.failReason ?? null,
     serverIp: endpointHost(profile.endpoint),
     id: profile.id,
     name: profile.name || profile.serverLabel || profile.id,
@@ -105,7 +119,7 @@ export function bridgeNameForHomeKey(homeKey: string): string {
   return `rakazo-c${hash}`;
 }
 
-function supervisorCredentials(
+export function supervisorVpnCredentials(
   env: SupervisorVpnEnv | undefined,
 ): { url: string; token: string } | undefined {
   if (
@@ -120,6 +134,8 @@ function supervisorCredentials(
     token: env.sandboxSupervisorToken,
   };
 }
+
+const supervisorCredentials = supervisorVpnCredentials;
 
 function fallbackVpnSetup(
   env: SupervisorVpnEnv | undefined,
@@ -345,7 +361,12 @@ export async function rotateBotComputerVpn(
       state: true,
       vpnProfile: true,
       vpnLocked: true,
+      vpnFallbackProfiles: true,
+      vpnAutoFallback: true,
     },
+  });
+  await resolvePendingPromptsForComputer(prisma, bot.computer.id, "switched", {
+    resolvedProfile: rotated.profile,
   });
   return {
     previousProfile: rotated.previousProfile,
@@ -370,6 +391,8 @@ export async function listSpaceBotsForVpn(prisma: PrismaClient, spaceId: string)
           state: true,
           vpnProfile: true,
           vpnLocked: true,
+          vpnFallbackProfiles: true,
+          vpnAutoFallback: true,
         },
       },
     },
@@ -434,6 +457,8 @@ export function buildBotVpnStatus(
     state: string;
     vpnProfile: string | null;
     vpnLocked: boolean;
+    vpnFallbackProfiles?: unknown;
+    vpnAutoFallback?: boolean;
   },
   bridgeState: SupervisorVpnBridgeState | undefined,
   hostIp: string | null,
@@ -461,7 +486,7 @@ export function buildBotVpnStatus(
   } else if (
     !computer.vpnProfile &&
     !computer.vpnLocked &&
-    (state === "blocked" || state === "fallback")
+    (state === "blocked" || state === "fallback" || state === "starting")
   ) {
     // A computer with no VPN or Kill Switch cannot be blocked or in VPN fallback.
     state = "direct";
@@ -475,10 +500,22 @@ export function buildBotVpnStatus(
     computerMode,
     vpnProfile: computer.vpnProfile,
     vpnLocked: computer.vpnLocked,
+    fallbackProfiles: readVpnFallbackProfiles(computer.id, computer.vpnFallbackProfiles),
+    autoFallback: Boolean(computer.vpnAutoFallback),
     state,
     exitIp,
     exitCountry,
   };
+}
+
+export interface PendingVpnPromptRow {
+  id: string;
+  computerId: string;
+  botId: string | null;
+  failedProfile: string;
+  suggestedProfile: string | null;
+  failureReason: string | null;
+  createdAt: Date;
 }
 
 export function assembleVpnOverview(
@@ -491,11 +528,14 @@ export function assembleVpnOverview(
       state: string;
       vpnProfile: string | null;
       vpnLocked: boolean;
+      vpnFallbackProfiles?: unknown;
+      vpnAutoFallback?: boolean;
     } | null;
   }>,
   supervisorStatus: SupervisorVpnStatusResponse,
   spaceId: string,
   canManageSetup?: boolean,
+  pendingPromptRows: readonly PendingVpnPromptRow[] = [],
 ): ComputerVpnOverview {
   for (const bridge of Object.values(supervisorStatus.bridges)) {
     if (bridge.profile && bridge.state === "vpn" && bridge.exitIp) {
@@ -503,24 +543,47 @@ export function assembleVpnOverview(
     }
   }
   const byBot: Record<string, BotVpnStatus> = {};
+  const fallbacksByComputer = new Map<string, string[]>();
+  const botByComputer = new Map<string, string>();
   for (const bot of bots) {
     if (!bot.computer) continue;
     const bridge = bridgeNameForHomeKey(bot.computer.homeKey);
-    byBot[bot.id] = buildBotVpnStatus(
+    const status = buildBotVpnStatus(
       bot.id,
       bot.computer,
       supervisorStatus.bridges[bridge],
       supervisorStatus.hostIp,
       supervisorStatus.hostCountry,
     );
+    byBot[bot.id] = status;
+    fallbacksByComputer.set(bot.computer.id, status.fallbackProfiles ?? []);
+    if (!botByComputer.has(bot.computer.id)) botByComputer.set(bot.computer.id, bot.id);
   }
+  const visible = visibleVpnProfiles(supervisorStatus.profiles, spaceId);
+  const visibleIds = new Set(visible.map((p) => p.id));
+  const pendingPrompts: VpnSwitchPrompt[] = pendingPromptRows.map((row) => {
+    const suggested =
+      row.suggestedProfile && visibleIds.has(row.suggestedProfile) ? row.suggestedProfile : null;
+    const configured = fallbacksByComputer.get(row.computerId) ?? [];
+    return {
+      id: row.id,
+      computerId: row.computerId,
+      botId: row.botId ?? botByComputer.get(row.computerId) ?? null,
+      failedProfile: row.failedProfile,
+      suggestedProfile: suggested,
+      isConfiguredFallback: Boolean(suggested && configured.includes(suggested)),
+      failureReason: row.failureReason,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
   return {
     supported: supervisorStatus.supported,
     killSwitchAvailable: supervisorStatus.killSwitchAvailable ?? false,
     hostIp: supervisorStatus.hostIp,
     hostCountry: supervisorStatus.hostCountry,
-    profiles: visibleVpnProfiles(supervisorStatus.profiles, spaceId),
+    profiles: visible,
     bots: byBot,
+    pendingPrompts,
     ...(supervisorStatus.setup
       ? {
           setup: {
@@ -581,6 +644,22 @@ export async function assertVpnProfileVisible(
   await visibleProfile(env, spaceId, id);
 }
 
+export async function assertVpnProfilesVisible(
+  env: SupervisorVpnEnv | undefined,
+  spaceId: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const status = await fetchSupervisorVpnStatus(env);
+  const allowed = new Set(visibleVpnProfiles(status.profiles, spaceId).map((p) => p.id));
+  for (const id of unique) {
+    if (!allowed.has(id)) {
+      throw new VpnProfileError("NOT_FOUND", "That VPN is no longer available.");
+    }
+  }
+  return allowed;
+}
+
 export async function addVpnProfiles(
   env: SupervisorVpnEnv | undefined,
   spaceId: string,
@@ -639,18 +718,24 @@ export async function removeVpnProfile(
     );
   }
   const users = await prisma.bot.findMany({
-    where: { spaceId, archivedAt: null, computer: { vpnProfile: id } },
-    select: { name: true },
+    where: { spaceId, computer: { vpnProfile: id } },
+    select: { name: true, archivedAt: true },
     orderBy: { name: "asc" },
   });
   if (users.length > 0) {
+    const labels = users.map((bot) => (bot.archivedAt ? `${bot.name} (archived)` : bot.name));
     throw new VpnProfileError(
       "CONFLICT",
-      `${users.map((bot) => bot.name).join(", ")} still ${users.length === 1 ? "uses" : "use"} this VPN. Pick another VPN for ${users.length === 1 ? "it" : "them"} first.`,
+      `${labels.join(", ")} still ${users.length === 1 ? "uses" : "use"} this VPN. Pick another VPN for ${users.length === 1 ? "it" : "them"} first.`,
     );
   }
   await supervisorVpnCall(env, "DELETE", `/vpn/profiles/${encodeURIComponent(id)}`, {
     owner: spaceId,
+  });
+  await stripProfileFromFallbacks(prisma, spaceId, id);
+  await prisma.vpnSwitchPrompt.updateMany({
+    where: { spaceId, status: "pending", suggestedProfile: id },
+    data: { suggestedProfile: null },
   });
 }
 
@@ -675,4 +760,77 @@ export async function testVpnProfile(
     exitCountry: tested.exitCountry,
     latencyMs: tested.latencyMs ?? null,
   };
+}
+
+/** Clears a dedicated computer's VPN policy on the host and DB when a bot leaves it for Team computer. */
+export async function clearOrphanDedicatedVpn(
+  prisma: PrismaClient,
+  env: SupervisorVpnEnv | undefined,
+  computer:
+    | { id: string; scope: string; homeKey: string; vpnProfile: string | null; vpnLocked: boolean }
+    | null
+    | undefined,
+  botId: string,
+): Promise<void> {
+  if (computer?.scope !== "dedicated" || (!computer.vpnProfile && !computer.vpnLocked)) {
+    return;
+  }
+  await setSupervisorHomeVpn(env, computer.homeKey, { profile: null, locked: false }).catch(
+    (error) => {
+      getLogger().warn("dedicated computer VPN cleanup failed", {
+        botId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    },
+  );
+  await prisma.computer.updateMany({
+    where: { id: computer.id },
+    data: { vpnProfile: null, vpnLocked: false },
+  });
+  await resolvePendingPromptsForComputer(prisma, computer.id, "recovered");
+}
+
+/**
+ * Clears VPN bridge rules for all computers belonging to a deleted Space and removes any
+ * Space-owned WireGuard profiles from the VPN manager via the supervisor.
+ */
+export async function cleanupSpaceVpns(
+  env: SupervisorVpnEnv | undefined,
+  spaceId: string,
+  homeKeys: readonly string[],
+): Promise<void> {
+  if (!supervisorCredentials(env)) return;
+  const uniqueHomeKeys = [...new Set(homeKeys.filter(Boolean))];
+  await Promise.allSettled(
+    uniqueHomeKeys.map((homeKey) =>
+      setSupervisorHomeVpn(env, homeKey, { profile: null, locked: false }).catch((error) => {
+        getLogger().warn("space deletion VPN bridge cleanup failed", {
+          spaceId,
+          homeKey,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }),
+    ),
+  );
+  try {
+    const status = await fetchSupervisorVpnStatus(env);
+    if (!status.supported) return;
+    const ownedProfiles = status.profiles.filter((profile) => profile.owner === spaceId);
+    for (const profile of ownedProfiles) {
+      await supervisorVpnCall(env, "DELETE", `/vpn/profiles/${encodeURIComponent(profile.id)}`, {
+        owner: spaceId,
+      }).catch((error) => {
+        getLogger().warn("space deletion VPN profile cleanup failed", {
+          spaceId,
+          profileId: profile.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
+  } catch (error) {
+    getLogger().warn("space deletion VPN status lookup failed", {
+      spaceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

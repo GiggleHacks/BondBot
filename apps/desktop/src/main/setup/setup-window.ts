@@ -165,6 +165,7 @@ export function destroySetupWindow() {
 }
 type SetupIpcDeps = {
   userDataDir: string;
+  persistentDir?: string | null;
   appOpener: ReturnType<typeof createAppOpener>;
   probeServer: (
     rawUrl: string,
@@ -194,6 +195,7 @@ type SetupIpcDeps = {
 /** The setup window's IPC. The channel map keeps a connected Rakazo server from calling any of it. */
 export function registerSetupIpc({
   userDataDir,
+  persistentDir,
   appOpener,
   probeServer,
   configureHeaderSession,
@@ -256,7 +258,13 @@ export function registerSetupIpc({
       }
       setupSaveInProgress = true;
       try {
-        const remaining = await removeSavedServer(userDataDir, current, desktop.savedServers, url);
+        const remaining = await removeSavedServer(
+          userDataDir,
+          current,
+          desktop.savedServers,
+          url,
+          persistentDir,
+        );
         if (remaining === null) return { ok: false };
         desktop.savedServers = remaining;
         const warm = desktop.warmServerWindows.get(url);
@@ -354,6 +362,7 @@ export function registerSetupIpc({
           userDataDir,
           openSetup,
           serversAfterSwitch(previousSetup, previousServers, openSetup),
+          persistentDir,
         );
         if (rendererWatch?.crashed()) return await rollBack();
         // Commit while the crash listener is still armed.

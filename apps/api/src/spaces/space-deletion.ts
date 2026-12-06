@@ -34,6 +34,8 @@ import {
   withLease,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { SupervisorVpnEnv } from "../computer-vpn.js";
+import { cleanupSpaceVpns, setSupervisorHomeVpn } from "../computer-vpn.js";
 import { rehomeItemsLeaving } from "./name-claims.js";
 import type { afterSpaceDeparture } from "./space-departure.js";
 
@@ -63,6 +65,8 @@ export type SpaceDeletionDeps = {
   >;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;
+  /** Supervisor VPN settings so Space deletion clears bridge rules and Space-owned profiles. */
+  env?: SupervisorVpnEnv;
 };
 
 /** Keep provider handles available until the disconnect has been confirmed. */
@@ -184,6 +188,16 @@ export async function deleteSpaceWithContent(
       }
     }
     for (const computer of await listClaimedSpaceComputers(deps.prisma, claimedInput)) {
+      await setSupervisorHomeVpn(deps.env, computer.homeKey, {
+        profile: null,
+        locked: false,
+      }).catch((error) => {
+        getLogger().warn("space computer VPN unlock failed", {
+          spaceId,
+          homeKey: computer.homeKey,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
       await teardown(
         () => deps.sandbox.destroy(toComputerRef(computer), context(computer.homeKey)),
         "Space sandbox teardown timed out",
@@ -210,6 +224,7 @@ export async function deleteSpaceWithContent(
     // is cut off still removes what it left behind. The rows are gone and leftover stored files are
     // unreachable, so cleanup failures only log.
     const cleanup = await Promise.allSettled([
+      cleanupSpaceVpns(deps.env, spaceId, deleted.homeKeys),
       ...deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context())),
       ...deleted.homeKeys.map((homeKey) => removeAgentHome(deps.home, homeKey, deps.dataDir)),
     ]);

@@ -14,8 +14,10 @@ import {
   assembleVpnOverview,
   assertVpnProfilesVisible,
   buildBotVpnStatus,
+  clearSupervisorVpnCooldown,
   fetchSupervisorVpnStatus,
   removeVpnProfile,
+  rotateBotComputerVpn,
   setSupervisorHomeVpn,
   setupSupervisorVpn,
   testVpnProfile,
@@ -258,6 +260,20 @@ export function computerVpnRoutes(ctx: RouterContext) {
 
         return loadOverview(context.actor);
       },
+    ),
+    rotateVpn: authed.computer.rotateVpn.handler(async ({ context, input }) => {
+      const bot = await repos.getBot(context.actor, input.botId);
+      if (!bot.computer) throw new IsolationError();
+      return rotateBotComputerVpn(
+        deps.prisma,
+        deps.env,
+        context.actor.spaceId,
+        { id: bot.id, computer: bot.computer },
+        input,
+      );
+    }),
+    clearVpnCooldown: authed.computer.clearVpnCooldown.handler(({ context, input }) =>
+      clearSupervisorVpnCooldown(deps.env, context.actor.spaceId, input.id, input.domain),
     ),
   };
 }

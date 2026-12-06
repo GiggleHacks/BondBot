@@ -176,6 +176,7 @@ describe("graphical computer spec", () => {
     expect(options.User).toBe("1000:1000");
     expect(options.HostConfig.CapDrop).toEqual(["ALL"]);
     expect(options.HostConfig.SecurityOpt).toEqual(["no-new-privileges:true"]);
+    expect((options.HostConfig as { CapAdd?: string[] }).CapAdd).toBeUndefined();
     expect(options.HostConfig.PidsLimit).toBe(2048);
     expect(options.HostConfig.ReadonlyPaths).toContain("/usr/share/novnc");
     expect(options.HostConfig.NetworkMode).toBe("rakazo_default");
@@ -318,7 +319,7 @@ describe("graphical computer spec", () => {
     expect(all).toMatchObject({ CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"] });
   });
 
-  it("grants bounded sudo capabilities only when RAKAZO_COMPUTER_SUDO is enabled", () => {
+  it("disables sudo capabilities by default and grants bounded sudo when RAKAZO_COMPUTER_SUDO is true", () => {
     expect(resolveComputerSudo(undefined)).toBe(false);
     expect(resolveComputerSudo("false")).toBe(false);
     expect(resolveComputerSudo("true")).toBe(true);
@@ -326,6 +327,19 @@ describe("graphical computer spec", () => {
 
     const prev = process.env.RAKAZO_COMPUTER_SUDO;
     try {
+      delete process.env.RAKAZO_COMPUTER_SUDO;
+      const restricted = containerCreateOptions({
+        name: "rakazo-bot-nosudo",
+        image: "img",
+        botId: "nosudo",
+        spaceId: "s",
+        homePath: "/data/nosudo",
+      });
+      expect(restricted.HostConfig.SecurityOpt).toEqual(["no-new-privileges:true"]);
+      expect((restricted.HostConfig as { CapAdd?: string[] }).CapAdd).toBeUndefined();
+      expect(computerSudoMatches(restricted.HostConfig, false)).toBe(true);
+      expect(computerSudoMatches(restricted.HostConfig, true)).toBe(false);
+
       process.env.RAKAZO_COMPUTER_SUDO = "true";
       const options = containerCreateOptions({
         name: "rakazo-bot-sudo",
@@ -334,7 +348,7 @@ describe("graphical computer spec", () => {
         spaceId: "s",
         homePath: "/data/sudo",
       });
-      expect(options.HostConfig.SecurityOpt).toEqual([]);
+      expect(options.HostConfig.SecurityOpt).toEqual(["no-new-privileges:false"]);
       expect((options.HostConfig as { CapAdd?: string[] }).CapAdd).toContain("SETUID");
       expect(computerSudoMatches(options.HostConfig, true)).toBe(true);
       expect(computerSudoMatches(options.HostConfig, false)).toBe(false);
@@ -2906,8 +2920,9 @@ describe("computer home storage", () => {
     );
   });
 
-  it("resolves and matches on-demand display mode and optional BOTVAULT_URL", () => {
-    expect(resolveComputerDisplayMode(undefined)).toBe("always");
+  it("resolves and matches on-demand display mode (default) and hardened BOTVAULT_URL", () => {
+    expect(resolveComputerDisplayMode(undefined)).toBe("on-demand");
+    expect(resolveComputerDisplayMode("always")).toBe("always");
     expect(resolveComputerDisplayMode("on-demand")).toBe("on-demand");
     expect(() => resolveComputerDisplayMode("invalid")).toThrow(/SANDBOX_COMPUTER_DISPLAY_MODE/);
 
@@ -2919,6 +2934,9 @@ describe("computer home storage", () => {
     expect(resolveComputerBotvaultUrl("https://vault.example.test/")).toBe(
       "https://vault.example.test",
     );
+    expect(resolveComputerBotvaultUrl("http://127.0.0.1:8080/")).toBe("http://127.0.0.1:8080");
+    expect(resolveComputerBotvaultUrl("http://localhost:8080")).toBe("http://localhost:8080");
+    expect(() => resolveComputerBotvaultUrl("http://vault.example.test")).toThrow(/https:\/\//);
     expect(() => resolveComputerBotvaultUrl("ftp://vault.example.test")).toThrow(
       /SANDBOX_COMPUTER_BOTVAULT_URL/,
     );
@@ -2932,10 +2950,15 @@ describe("computer home storage", () => {
       displayMode: "on-demand",
       displayIdleSec: 180,
       botvaultUrl: "https://vault.example.test",
+      disableIpv6: true,
     });
     expect(onDemand.Env).toContain("RAKAZO_COMPUTER_DISPLAY_MODE=on-demand");
     expect(onDemand.Env).toContain("RAKAZO_COMPUTER_DISPLAY_IDLE_SEC=180");
     expect(onDemand.Env).toContain("BOTVAULT_URL=https://vault.example.test");
+    expect(onDemand.HostConfig.Sysctls).toEqual({
+      "net.ipv6.conf.all.disable_ipv6": "1",
+      "net.ipv6.conf.default.disable_ipv6": "1",
+    });
     expect(computerDisplayModeMatches(onDemand.Env, "on-demand", 180)).toBe(true);
     expect(computerDisplayModeMatches(onDemand.Env, "always", 300)).toBe(false);
     expect(computerBotvaultUrlMatches(onDemand.Env, "https://vault.example.test")).toBe(true);

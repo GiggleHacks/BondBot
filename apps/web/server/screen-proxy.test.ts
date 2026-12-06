@@ -166,6 +166,18 @@ describe("screen proxy", () => {
     expect(onFailure).toHaveBeenCalledWith("authority_unavailable");
   });
 
+  it("defaults to a 15-second recheck interval to avoid polling storms", async () => {
+    fakeClock();
+    const check = vi.fn<() => Promise<ScreenCheck>>().mockResolvedValue("allowed");
+    const revoke = vi.fn();
+    const stop = watchScreenAuthorization(check, revoke);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(check).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(check).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("closes an active stream on revocation and stops checking closed streams", async () => {
     vi.useFakeTimers();
     const check = vi
@@ -173,7 +185,7 @@ describe("screen proxy", () => {
       .mockResolvedValueOnce("allowed")
       .mockResolvedValueOnce("denied");
     const revoke = vi.fn();
-    watchScreenAuthorization(check, revoke);
+    watchScreenAuthorization(check, revoke, { recheckMs: 1000, unconfirmedMaxMs: 6000 });
     await vi.advanceTimersByTimeAsync(1000);
     expect(revoke).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
@@ -181,7 +193,10 @@ describe("screen proxy", () => {
     expect(revoke).toHaveBeenCalledWith("denied");
     await vi.advanceTimersByTimeAsync(5000);
     expect(check).toHaveBeenCalledTimes(2);
-    const stop = watchScreenAuthorization(check, revoke);
+    const stop = watchScreenAuthorization(check, revoke, {
+      recheckMs: 1000,
+      unconfirmedMaxMs: 6000,
+    });
     stop();
     await vi.advanceTimersByTimeAsync(1000);
     expect(check).toHaveBeenCalledTimes(2);
@@ -189,9 +204,13 @@ describe("screen proxy", () => {
   it("closes a stream when authorization fails unexpectedly", async () => {
     vi.useFakeTimers();
     const revoke = vi.fn();
-    watchScreenAuthorization(async () => {
-      throw new Error("unavailable");
-    }, revoke);
+    watchScreenAuthorization(
+      async () => {
+        throw new Error("unavailable");
+      },
+      revoke,
+      { recheckMs: 1000, unconfirmedMaxMs: 6000 },
+    );
     await vi.advanceTimersByTimeAsync(1000);
     expect(revoke).toHaveBeenCalledTimes(1);
     expect(revoke).toHaveBeenCalledWith("denied");
@@ -254,6 +273,7 @@ const slow = (ms: number, result: ScreenCheck) => () =>
   new Promise<ScreenCheck>((resolve) => setTimeout(() => resolve(result), ms));
 
 describe("screen rechecks while the authority is slow or down", () => {
+  const fastWindow = { recheckMs: 1000, unconfirmedMaxMs: SCREEN_UNCONFIRMED_MAX_MS };
   it("keeps a stream open through a timed-out check that a yes follows", async () => {
     fakeClock();
     const results: (() => Promise<ScreenCheck>)[] = [
@@ -264,7 +284,10 @@ describe("screen rechecks while the authority is slow or down", () => {
     ];
     const revoke = vi.fn();
     const onUnavailable = vi.fn();
-    const stop = watchScreenAuthorization(() => results.shift()!(), revoke, { onUnavailable });
+    const stop = watchScreenAuthorization(() => results.shift()!(), revoke, {
+      ...fastWindow,
+      onUnavailable,
+    });
     await vi.advanceTimersByTimeAsync(8000);
     expect(revoke).not.toHaveBeenCalled();
     expect(onUnavailable).toHaveBeenCalledTimes(2);
@@ -276,7 +299,7 @@ describe("screen rechecks while the authority is slow or down", () => {
     fakeClock();
     const revoke = vi.fn();
     const onUnavailable = vi.fn();
-    watchScreenAuthorization(slow(2000, "unavailable"), revoke, { onUnavailable });
+    watchScreenAuthorization(slow(2000, "unavailable"), revoke, { ...fastWindow, onUnavailable });
     // Sent at 1 s (answered 3 s), 4 s (answered 6 s: 6 s since the stream's own yes).
     await vi.advanceTimersByTimeAsync(5999);
     expect(revoke).not.toHaveBeenCalled();
@@ -289,7 +312,7 @@ describe("screen rechecks while the authority is slow or down", () => {
     fakeClock();
     const revoke = vi.fn();
     const onUnavailable = vi.fn();
-    watchScreenAuthorization(async () => "unavailable", revoke, { onUnavailable });
+    watchScreenAuthorization(async () => "unavailable", revoke, { ...fastWindow, onUnavailable });
     await vi.advanceTimersByTimeAsync(SCREEN_UNCONFIRMED_MAX_MS - 1);
     expect(revoke).not.toHaveBeenCalled();
     expect(onUnavailable).toHaveBeenCalledTimes(5);
@@ -310,7 +333,7 @@ describe("screen rechecks while the authority is slow or down", () => {
       async () => "unavailable",
     ];
     const revoke = vi.fn();
-    watchScreenAuthorization(() => results.shift()!(), revoke);
+    watchScreenAuthorization(() => results.shift()!(), revoke, fastWindow);
     // Six seconds after the yes was asked for (1 s), not after it came back (2.9 s).
     await vi.advanceTimersByTimeAsync(6999);
     expect(revoke).not.toHaveBeenCalled();
@@ -333,7 +356,7 @@ describe("screen rechecks while the authority is slow or down", () => {
       "unavailable",
     ];
     const revoke = vi.fn();
-    const stop = watchScreenAuthorization(async () => results.shift()!, revoke);
+    const stop = watchScreenAuthorization(async () => results.shift()!, revoke, fastWindow);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(revoke).not.toHaveBeenCalled();
     stop();
@@ -343,7 +366,7 @@ describe("screen rechecks while the authority is slow or down", () => {
     fakeClock();
     const results: ScreenCheck[] = ["unavailable", "denied"];
     const revoke = vi.fn();
-    watchScreenAuthorization(async () => results.shift()!, revoke);
+    watchScreenAuthorization(async () => results.shift()!, revoke, fastWindow);
     await vi.advanceTimersByTimeAsync(2000);
     expect(revoke).toHaveBeenCalledWith("denied");
   });
@@ -352,6 +375,7 @@ describe("screen rechecks while the authority is slow or down", () => {
     fakeClock();
     const revoke = vi.fn();
     watchScreenAuthorization(async () => "unavailable", revoke, {
+      ...fastWindow,
       expiresAt: Date.now() + 2500,
     });
     await vi.advanceTimersByTimeAsync(2499);
@@ -368,6 +392,7 @@ describe("screen rechecks while the authority is slow or down", () => {
     watchScreenAuthorization(
       () => slow(latencies[Math.min(sent++, latencies.length - 1)]!, "unavailable")(),
       revoke,
+      fastWindow,
     );
     await vi.advanceTimersByTimeAsync(5999);
     expect(revoke).not.toHaveBeenCalled();
@@ -378,7 +403,7 @@ describe("screen rechecks while the authority is slow or down", () => {
   it("ends a stream whose check never comes back", async () => {
     fakeClock();
     const revoke = vi.fn();
-    watchScreenAuthorization(() => new Promise<ScreenCheck>(() => undefined), revoke);
+    watchScreenAuthorization(() => new Promise<ScreenCheck>(() => undefined), revoke, fastWindow);
     await vi.advanceTimersByTimeAsync(6000);
     expect(revoke).toHaveBeenCalledWith("unconfirmed_window");
   });
@@ -386,7 +411,10 @@ describe("screen rechecks while the authority is slow or down", () => {
   it("ends a stream that is still allowed once its capability expires", async () => {
     fakeClock();
     const revoke = vi.fn();
-    watchScreenAuthorization(async () => "allowed", revoke, { expiresAt: Date.now() + 2500 });
+    watchScreenAuthorization(async () => "allowed", revoke, {
+      ...fastWindow,
+      expiresAt: Date.now() + 2500,
+    });
     await vi.advanceTimersByTimeAsync(2500);
     expect(revoke).toHaveBeenCalledWith("expired");
   });
@@ -395,11 +423,15 @@ describe("screen rechecks while the authority is slow or down", () => {
     fakeClock();
     let checks = 0;
     const revoke = vi.fn();
-    watchScreenAuthorization(async () => {
-      checks += 1;
-      if (checks === 2) vi.setSystemTime(Date.now() - 30_000);
-      return "unavailable";
-    }, revoke);
+    watchScreenAuthorization(
+      async () => {
+        checks += 1;
+        if (checks === 2) vi.setSystemTime(Date.now() - 30_000);
+        return "unavailable";
+      },
+      revoke,
+      fastWindow,
+    );
     await vi.advanceTimersByTimeAsync(6000);
     expect(revoke).toHaveBeenCalledWith("unconfirmed_window");
     expect(checks).toBe(5);
@@ -410,13 +442,17 @@ describe("screen rechecks while the authority is slow or down", () => {
     let running = 0;
     let most = 0;
     const revoke = vi.fn();
-    const stop = watchScreenAuthorization(async () => {
-      running += 1;
-      most = Math.max(most, running);
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      running -= 1;
-      return "allowed";
-    }, revoke);
+    const stop = watchScreenAuthorization(
+      async () => {
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        running -= 1;
+        return "allowed";
+      },
+      revoke,
+      fastWindow,
+    );
     await vi.advanceTimersByTimeAsync(20_000);
     expect(most).toBe(1);
     stop();

@@ -27,6 +27,16 @@ export class BondbotUpdateBusyError extends ClientError {
   }
 }
 
+export class BondbotUpdateUnavailableError extends ClientError {
+  constructor(
+    message = "Updater sidecar is unreachable. Make sure the updater service is running.",
+    options?: ErrorOptions,
+  ) {
+    super("SERVICE_UNAVAILABLE", message, "BONDBOT_UPDATE_UNAVAILABLE", options);
+    this.name = "BondbotUpdateUnavailableError";
+  }
+}
+
 /** A failed step: a short message to show, and the end of its output for the log. */
 class SourceUpdateFailure extends Error {
   readonly logTail: string | null;
@@ -488,19 +498,27 @@ async function proxyUpdaterSidecar(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SIDECAR_FETCH_TIMEOUT_MS);
   try {
-    const res = await options.fetchImpl(`${baseUrl}${routePath}`, {
-      method: options.method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(options.body ? { "content-type": "application/json" } : {}),
-      },
-      body: options.body,
-      signal: controller.signal,
-    });
+    let res: Response;
+    try {
+      res = await options.fetchImpl(`${baseUrl}${routePath}`, {
+        method: options.method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(options.body ? { "content-type": "application/json" } : {}),
+        },
+        body: options.body,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      throw new BondbotUpdateUnavailableError(
+        "Updater sidecar is unreachable. Make sure the updater service is running.",
+        { cause: error },
+      );
+    }
     if (!res.ok) {
       const text = (await bestEffort("read updater error body", res.text())) ?? "";
       if (res.status === 409) throw new BondbotUpdateBusyError();
-      throw new Error(text || `Updater sidecar returned ${res.status}.`);
+      throw new BondbotUpdateUnavailableError(text || `Updater sidecar returned ${res.status}.`);
     }
     return (await res.json()) as BondbotUpdateJob;
   } finally {

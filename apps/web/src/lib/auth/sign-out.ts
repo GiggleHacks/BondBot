@@ -6,8 +6,10 @@ import {
   sessionChangedUnderPage,
 } from "../calls/call-session";
 import { clearComposerDrafts } from "../composer/composer-draft";
+import { desktopBridge } from "../platform/desktop";
 import { clearSpaceSelection } from "../query/rpc";
 import { authClient } from "./auth";
+import { markManualSignOut } from "./remember-login";
 import { holdSsoAutoStart } from "./sso-auto-start";
 
 /** Kept across the reload after a failed sign-out, so the fresh page can say it failed. */
@@ -32,6 +34,8 @@ export async function signOut(destination: string): Promise<void> {
   holdSsoAutoStart();
   const result = await authClient.signOut().catch(() => null);
   if (result && !result.error) {
+    markManualSignOut();
+    await desktopBridge()?.auth?.markSignedOut?.().catch(() => undefined);
     forgetSignedInUser();
     clearSpaceSelection();
     clearComposerDrafts();

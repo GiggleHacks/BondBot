@@ -227,14 +227,7 @@ export async function startTurnModel(
     resolved,
   } = started.start;
   runSecrets.push(...resolved.redact);
-  // A pin stays as it was created. Unpinned runs still record the model they
-  // used; modelPinned is what keeps that record from becoming the next choice.
-  if (!run.modelPinned) {
-    await deps.prisma.run.updateMany({
-      where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: { modelProvider: runModelProvider, modelId: runModelId },
-    });
-  }
+  // Persisted together with promptVersion in run-model-turn.ts before streaming opens.
   return { scripted, backups, runModelProvider, runModelId, credential, thinkingLevel, resolved };
 }
 
@@ -370,13 +363,10 @@ export async function prepareRunComputer(
   let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
   try {
     if (artifacts && computerAvailable) {
-      currentTurnFiles = await listCurrentTurnFiles(deps, turnBlocks, context);
-      recentThreadFiles = await listRecentThreadFiles(
-        deps,
-        history,
-        historyMessages,
-        recentFilesInput,
-      );
+      [currentTurnFiles, recentThreadFiles] = await Promise.all([
+        listCurrentTurnFiles(deps, turnBlocks, context),
+        listRecentThreadFiles(deps, history, historyMessages, recentFilesInput),
+      ]);
     }
   } catch (error) {
     await workspaceCheckpoint.flush().catch(() => undefined);
@@ -445,27 +435,91 @@ export async function resolveRunCapabilities(
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
   const { computerAvailable, graphical, modelSeesImages } = parts.computer;
-  const groupContext = conversationThread.groupId
-    ? await loadGroupContext(
-        deps.prisma,
-        conversationThread.groupId,
-        { id: bot.id, name: bot.name },
-        Boolean(people),
-      )
-    : undefined;
-  const hasMessagingIdentity = deps.messaging ? await deps.messaging.hasIdentity(bot.id) : false;
   const paymentWallet = deps.paymentWallet;
-  const paymentWalletEnabled = paymentWallet
-    ? await paymentWalletConnected(
-        {
-          prisma: deps.prisma,
-          secretStore: deps.secretStore,
-          jobs: deps.jobs,
-          paymentWallet,
-        },
-        run.userId,
-      )
-    : false;
+  const mainRunModel: AgentRunRequest["model"] = pinnedComputerModels?.main ?? {
+    provider: runModelProvider,
+    id: runModelId,
+    ...(credential ? { connectionId: credential.id } : {}),
+    ...resolvedModelRunFields(resolved, thinkingLevel),
+  };
+  const [
+    groupContext,
+    hasMessagingIdentity,
+    paymentWalletEnabled,
+    held,
+    computerModel,
+    sourceMessage,
+    emailName,
+    cloudAgent,
+  ] = await Promise.all([
+    conversationThread.groupId
+      ? loadGroupContext(
+          deps.prisma,
+          conversationThread.groupId,
+          { id: bot.id, name: bot.name },
+          Boolean(people),
+        )
+      : Promise.resolve(undefined),
+    deps.messaging ? deps.messaging.hasIdentity(bot.id) : Promise.resolve(false),
+    paymentWallet
+      ? paymentWalletConnected(
+          {
+            prisma: deps.prisma,
+            secretStore: deps.secretStore,
+            jobs: deps.jobs,
+            paymentWallet,
+          },
+          run.userId,
+        )
+      : Promise.resolve(false),
+    hold.takeover.heldForTakeover
+      ? deps.prisma.run.findUnique({
+          where: { id: runId },
+          select: { status: true, checkpoint: true },
+        })
+      : Promise.resolve(null),
+    pinnedComputerModels?.computer !== undefined
+      ? Promise.resolve(pinnedComputerModels.computer)
+      : scripted || storedTurnCheckpoint || !graphical
+        ? Promise.resolve(undefined)
+        : resolveComputerRunModel(
+            {
+              prisma: deps.prisma,
+              resolve: resolveCheckpointModel,
+              connectionFor: async (provider, modelId) =>
+                (
+                  await findConnectedModelCredential(
+                    deps.prisma,
+                    deps.secretStore,
+                    run,
+                    provider,
+                    modelId,
+                  )
+                )?.id,
+            },
+            { userId: run.userId, spaceId: run.spaceId },
+            mainRunModel,
+          ),
+    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
+      ? deps.prisma.message.findUnique({
+          where: { id: run.sourceMessageId },
+          select: {
+            id: true,
+            clientNonce: true,
+            role: true,
+            blocks: true,
+            threadId: true,
+          },
+        })
+      : Promise.resolve(null),
+    deps.inboundEmailDomain
+      ? deps.prisma.botEmailAddress.findUnique({
+          where: { botId: bot.id },
+          select: { name: true },
+        })
+      : Promise.resolve(null),
+    cloudAgentPromise,
+  ]);
   // Only a turn in the app can carry a request to connect one.
   const chatApps =
     ["user", "follow_up"].includes(conversationRun.trigger) &&
@@ -487,59 +541,10 @@ export async function resolveRunCapabilities(
     ]
       .filter(Boolean)
       .join("\n\n") || undefined;
-  if (hold.takeover.heldForTakeover) {
-    const held = await deps.prisma.run.findUnique({
-      where: { id: runId },
-      select: { status: true, checkpoint: true },
-    });
-    if (held) {
-      hold.takeover = refreshTakeoverContinuePlan(hold.takeover, held);
-    }
+  if (hold.takeover.heldForTakeover && held) {
+    hold.takeover = refreshTakeoverContinuePlan(hold.takeover, held);
   }
   const { heldForTakeover } = hold.takeover;
-  const mainRunModel: AgentRunRequest["model"] = pinnedComputerModels?.main ?? {
-    provider: runModelProvider,
-    id: runModelId,
-    ...(credential ? { connectionId: credential.id } : {}),
-    ...resolvedModelRunFields(resolved, thinkingLevel),
-  };
-  // Saved identities win on resume, including when the setting was cleared meanwhile.
-  const computerModel =
-    pinnedComputerModels?.computer ??
-    // A paused turn resumes with the models it started with, even one saved before this setting.
-    (scripted || storedTurnCheckpoint || !graphical
-      ? undefined
-      : await resolveComputerRunModel(
-          {
-            prisma: deps.prisma,
-            resolve: resolveCheckpointModel,
-            connectionFor: async (provider, modelId) =>
-              (
-                await findConnectedModelCredential(
-                  deps.prisma,
-                  deps.secretStore,
-                  run,
-                  provider,
-                  modelId,
-                )
-              )?.id,
-          },
-          { userId: run.userId, spaceId: run.spaceId },
-          mainRunModel,
-        ));
-  const sourceMessage =
-    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
-      ? await deps.prisma.message.findUnique({
-          where: { id: run.sourceMessageId },
-          select: {
-            id: true,
-            clientNonce: true,
-            role: true,
-            blocks: true,
-            threadId: true,
-          },
-        })
-      : null;
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
   const sourceClientNonce = isAppConnectionFollowUp(run)
     ? null
@@ -562,12 +567,6 @@ export async function resolveRunCapabilities(
   const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
-  const emailName = deps.inboundEmailDomain
-    ? await deps.prisma.botEmailAddress.findUnique({
-        where: { botId: bot.id },
-        select: { name: true },
-      })
-    : null;
   const botEmail = emailName ? `${emailName.name}@${deps.inboundEmailDomain}` : null;
   // The inbox is the owner's mail: read only in their own runs, never in a group or channel, and
   // never for another bot, which may be answering someone else.
@@ -589,57 +588,47 @@ export async function resolveRunCapabilities(
   let userComputerShell = false;
   let userComputerScreen = false;
   let userComputerConnected: boolean | undefined;
-  if (
-    userComputerOwnerId &&
-    deps.userDevices &&
-    !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
-  ) {
-    // Offered by what is paired, never by what is connected now: a desktop connecting or
-    // disconnecting would otherwise change the tools and system prompt, the provider's whole
-    // cached prefix. Each call checks the connection again, and the turn says whether it is up.
-    const computers = await bestEffort(
-      "list the user's paired computers",
-      deps.userDevices.list(userComputerOwnerId),
-    );
-    if (computers?.length) {
-      userComputerShell = computers.some((computer) => !computer.screenOnly);
-      userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
-      if (userComputerShell || userComputerScreen) {
-        userComputer = "paired";
-        userComputerConnected = computers.some((computer) => computer.connected);
-      }
-    } else if (computers) userComputer = "unpaired";
-  }
-  // Offered by the grant, like a paired computer: each call checks the phone again.
-  const phoneAppUsage = Boolean(
-    userComputerOwnerId &&
-      !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL) &&
-      (
-        await bestEffort(
+  const [computers, grantedPhoneRows, cloudAgentCleanupRow] = await Promise.all([
+    userComputerOwnerId && deps.userDevices && !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
+      ? bestEffort(
+          "list the user's paired computers",
+          deps.userDevices.list(userComputerOwnerId),
+        )
+      : Promise.resolve(undefined),
+    userComputerOwnerId && !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL)
+      ? bestEffort(
           "list the user's granted phones",
           grantedPhones(deps.prisma, userComputerOwnerId, APP_USAGE_TODAY),
         )
-      )?.length,
-  );
-  const cloudAgent = await cloudAgentPromise;
+      : Promise.resolve(undefined),
+    !cloudAgent && deps.userCloudAgents
+      ? deps.prisma.cloudAgent
+          .findFirst({
+            where: {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              providerKey: { startsWith: USER_CLOUD_AGENT_KEY_PREFIX },
+            },
+            select: { id: true },
+          })
+          .catch((error: unknown) => {
+            getLogger().warn("cloud_agent.cleanup_lookup_failed", { error });
+            return null;
+          })
+      : Promise.resolve(null),
+  ]);
+  if (computers?.length) {
+    userComputerShell = computers.some((computer) => !computer.screenOnly);
+    userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
+    if (userComputerShell || userComputerScreen) {
+      userComputer = "paired";
+      userComputerConnected = computers.some((computer) => computer.connected);
+    }
+  } else if (computers) userComputer = "unpaired";
+  // Offered by the grant, like a paired computer: each call checks the phone again.
+  const phoneAppUsage = Boolean(grantedPhoneRows?.length);
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
-  const cloudAgentCleanupEnabled = Boolean(
-    !cloudAgent &&
-      deps.userCloudAgents &&
-      (await deps.prisma.cloudAgent
-        .findFirst({
-          where: {
-            spaceId: run.spaceId,
-            userId: run.userId,
-            providerKey: { startsWith: USER_CLOUD_AGENT_KEY_PREFIX },
-          },
-          select: { id: true },
-        })
-        .catch((error: unknown) => {
-          getLogger().warn("cloud_agent.cleanup_lookup_failed", { error });
-          return null;
-        })),
-  );
+  const cloudAgentCleanupEnabled = Boolean(cloudAgentCleanupRow);
   return {
     groupContext,
     hasMessagingIdentity,
@@ -734,12 +723,11 @@ export async function selectRunTools(
           (sourceMessage && mayBeChannelMessage(sourceMessage)),
       ),
   );
-  // In a group the members are the room's; a bot elsewhere messages the Space's other bots. A
-  // routine with its owner's computer messages none, nor reads their names and descriptions.
-  const teammates =
+  // Parallelize teammate directory, other-group membership, and voice credential check.
+  const [teammates, otherGroups, voiceCredential] = await Promise.all([
     conversationThread.groupId || ownerComputerRoutine
-      ? []
-      : await deps.prisma.bot.findMany({
+      ? Promise.resolve([])
+      : deps.prisma.bot.findMany({
           where: {
             spaceId: run.spaceId,
             archivedAt: null,
@@ -749,34 +737,33 @@ export async function selectRunTools(
           select: { id: true, name: true, description: true },
           orderBy: { createdAt: "asc" },
           take: BOT_DIRECTORY_LIMIT,
-        });
-  // Another group the bot belongs to, which post_to_group can post into.
-  const otherGroups = await deps.prisma.chatGroup.findMany({
-    where: {
-      spaceId: run.spaceId,
-      archivedAt: null,
-      thread: { isNot: null },
-      members: { some: { botId: bot.id } },
-      ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-    },
-    select: { id: true },
-    take: 1,
-  });
+        }),
+    deps.prisma.chatGroup.findMany({
+      where: {
+        spaceId: run.spaceId,
+        archivedAt: null,
+        thread: { isNot: null },
+        members: { some: { botId: bot.id } },
+        ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
+      },
+      select: { id: true },
+      take: 1,
+    }),
+    deps.phoneCallsEnabled &&
+    run.userId === bot.userId &&
+    !conversationThread.externalConversationId
+      ? deps.prisma.userVoiceCredential.findFirst({
+          where: { userId: run.userId },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
       // A call rings the bot's own person in its own app chat, and only once they set up a voice
       // provider; other members of a shared Space reach it by message for now.
-      phoneCallsEnabled:
-        deps.phoneCallsEnabled &&
-        run.userId === bot.userId &&
-        !conversationThread.externalConversationId &&
-        Boolean(
-          await deps.prisma.userVoiceCredential.findFirst({
-            where: { userId: run.userId },
-            select: { id: true },
-          }),
-        ),
+      phoneCallsEnabled: Boolean(voiceCredential),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,

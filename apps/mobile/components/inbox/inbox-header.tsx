@@ -98,6 +98,13 @@ export function InboxHeader({
             />
           </HeaderButton>
           <HeaderButton
+            testID="home-fleet-button"
+            accessibilityLabel="Fleet"
+            onPress={() => router.push("/fleet")}
+          >
+            <NativeSymbol ios="square.grid.2x2" android="grid-outline" size={17} />
+          </HeaderButton>
+          <HeaderButton
             testID="home-search-button"
             accessibilityLabel={t`Search`}
             onPress={() => router.push("/search")}

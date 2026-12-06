@@ -3,6 +3,7 @@
 import type { ComputerStatus } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { defaultBotAvatarValue } from "@rakazo/ui-web";
+import type { RefObject } from "react";
 import { useEffect, useRef } from "react";
 import { screenFrameFps, screenFrameMessage } from "../../lib/computers/computer-screen";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -35,26 +36,47 @@ export function ScreenBackdrop({
   botColor,
   computer,
   working,
+  frameRef,
 }: {
   botColor: string;
   computer: ComputerStatus | null;
   /** The bot is running a task. */
   working: boolean;
+  /** Direct ref to the tile/overlay iframe, avoiding DOM queries on every message event. */
+  frameRef?: RefObject<HTMLIFrameElement | null>;
 }) {
   const on = screenBackdropPreference.use();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cachedFramesRef = useRef<HTMLIFrameElement[]>([]);
   const fpsRef = useRef(0);
   const workingRef = useRef(working);
   useEffect(() => {
     workingRef.current = working;
   }, [working]);
 
+  useEffect(() => {
+    if (frameRef) return;
+    const host = canvasRef.current?.parentElement;
+    if (!host) return;
+    const syncFrames = () => {
+      cachedFramesRef.current = framesIn(canvasRef.current);
+    };
+    syncFrames();
+    if (typeof MutationObserver !== "function") return;
+    const observer = new MutationObserver(syncFrames);
+    observer.observe(host, { childList: true });
+    return () => {
+      observer.disconnect();
+      cachedFramesRef.current = [];
+    };
+  }, [frameRef]);
+
   useEventListener(window, "message", (event) => {
-    if (
-      !event.source ||
-      !framesIn(canvasRef.current).some((frame) => frame.contentWindow === event.source)
-    )
-      return;
+    if (!event.source) return;
+    const matchesFrame = frameRef
+      ? frameRef.current?.contentWindow === event.source
+      : cachedFramesRef.current.some((frame) => frame.contentWindow === event.source);
+    if (!matchesFrame) return;
     const fps = screenFrameFps(event.data);
     if (fps !== null) {
       fpsRef.current = fps;
@@ -66,9 +88,15 @@ export function ScreenBackdrop({
   });
 
   useEffect(() => {
-    for (const frame of framesIn(canvasRef.current))
-      frame.contentWindow?.postMessage({ rakazoScreenBackdrop: on }, "*");
-  }, [on]);
+    const targets = frameRef
+      ? frameRef.current
+        ? [frameRef.current]
+        : []
+      : cachedFramesRef.current.length
+        ? cachedFramesRef.current
+        : framesIn(canvasRef.current);
+    for (const frame of targets) frame.contentWindow?.postMessage({ rakazoScreenBackdrop: on }, "*");
+  }, [on, frameRef]);
 
   const tint = defaultBotAvatarValue(botColor);
   const screenWidth = computer?.screenWidth;

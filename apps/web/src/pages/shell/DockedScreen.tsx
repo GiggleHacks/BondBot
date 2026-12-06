@@ -440,9 +440,14 @@ export function DockedScreen({
             style={full ? { bottom: 88 } : undefined}
           >
             {/* off-scale: overlay caption on the computer screen. */}
-            <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] text-white ring-1 ring-white/20">
+            <button
+              type="button"
+              data-testid="docked-screen-take-control"
+              onClick={() => requestControlRef.current()}
+              className="pointer-events-auto rounded-full bg-black/60 px-3 py-1 text-[11px] text-white ring-1 ring-white/20 hover:bg-black/75 active:bg-black/85"
+            >
               {phone ? "Tap" : "Click"} the screen to control
-            </span>
+            </button>
           </div>
         ) : null}
         {taking ? (

@@ -87,6 +87,7 @@ export function useThreadSync({
   markBotReadIfVisible,
   markGroupReadOnReply,
   meId,
+  enabled = true,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -107,6 +108,8 @@ export function useThreadSync({
   markGroupReadOnReply: (groupId: string) => void;
   /** The signed-in person: another member's message is new to them, their own is not. */
   meId: string | undefined;
+  /** Pauses live SSE subscriptions while Multiview owns the threads. */
+  enabled?: boolean;
 }) {
   const {
     snapshot,
@@ -385,7 +388,7 @@ export function useThreadSync({
   }
 
   useEffect(() => {
-    if (!active) return;
+    if (!enabled || !active) return;
     const pendingJump = searchParamsRef.current.get("m");
     if (!pendingJump) {
       pinnedAroundRef.current = null;
@@ -503,10 +506,10 @@ export function useThreadSync({
       const left = snapshotRef.current;
       if (left?.botId === active.id && !left.groupId) queryClient.setQueryData(threadKey, left);
     };
-  }, [active?.id, markBotReadIfVisible, notifyBrowserForEvent, meId]);
+  }, [enabled, active?.id, markBotReadIfVisible, notifyBrowserForEvent, meId]);
 
   useEffect(() => {
-    if (!groupId || !activeGroup) return;
+    if (!enabled || !groupId || !activeGroup) return;
     const pendingJump = searchParamsRef.current.get("m");
     if (!pendingJump) {
       pinnedAroundRef.current = null;
@@ -595,7 +598,7 @@ export function useThreadSync({
       const left = snapshotRef.current;
       if (left?.groupId === groupId) queryClient.setQueryData(threadKey, left);
     };
-  }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);
+  }, [enabled, activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);
 
   // Memoized children take these, so they stay referentially stable across renders.
   const refreshThreadRef = useRef(refreshThread);

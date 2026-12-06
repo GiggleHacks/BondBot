@@ -2005,11 +2005,19 @@ describe("userTurnInstructions", () => {
 });
 
 describe("dockerComputerToolInstruction", () => {
-  it("documents rootless Python tool installation only for Docker images", () => {
+  it("documents rootless Python tool installation by default and passwordless sudo only when enabled", () => {
     expect(dockerComputerToolInstruction("docker")).toContain("uv tool install <package>");
     expect(dockerComputerToolInstruction("docker")).toContain("without sudo");
+    expect(dockerComputerToolInstruction("docker")).toContain("no sudo");
+    expect(dockerComputerToolInstruction("docker")).not.toContain("passwordless `sudo`");
     expect(dockerComputerToolInstruction("docker")).toContain("`python3`");
     expect(dockerComputerToolInstruction("docker", new Set(["shell"]))).not.toContain("`python3`");
+    expect(dockerComputerToolInstruction("docker", undefined, undefined, true)).toContain(
+      "passwordless `sudo`",
+    );
+    expect(dockerComputerToolInstruction("docker", undefined, undefined, true)).not.toContain(
+      "no sudo",
+    );
     expect(dockerComputerToolInstruction("desktop")).toBeUndefined();
     expect(dockerComputerToolInstruction("e2b")).toBeUndefined();
   });
@@ -2030,9 +2038,18 @@ describe("dockerComputerToolInstruction", () => {
       new Set(["shell", "browser_navigate", "browser_snapshot"]),
     );
     expect(shellOffered).toContain("Debian trixie");
+    expect(shellOffered).toContain("running unprivileged");
+    expect(
+      dockerComputerToolInstruction(
+        "docker",
+        undefined,
+        new Set(["shell", "browser_navigate", "browser_snapshot"]),
+        true,
+      ),
+    ).toContain("passwordless `sudo`");
   });
 
-  it("keeps runs without shell byte-identical to the pre-map instruction", () => {
+  it("keeps runs without shell concise without the container environment map", () => {
     expect(
       dockerComputerToolInstruction(
         "docker",

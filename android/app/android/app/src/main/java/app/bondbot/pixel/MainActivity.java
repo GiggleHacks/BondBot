@@ -38,6 +38,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -71,6 +72,8 @@ public class MainActivity extends BridgeActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private AlertDialog progress;
     private DownloadBridge downloadBridge;
+    private String rawBridgeName;
+    private volatile String bridgeToken;
 
     // Opening screen
     private FrameLayout overlay;
@@ -150,6 +153,7 @@ public class MainActivity extends BridgeActivity {
 
     private void connectToServer(String origin) {
         saveActiveServer(origin);
+        rotateBridgeToken();
         WebView w = getBridge() != null ? getBridge().getWebView() : null;
         String url = activeAppUrl();
         if (w != null && !url.isEmpty()) {
@@ -158,14 +162,49 @@ public class MainActivity extends BridgeActivity {
         startOpening();
     }
 
+    private void rotateBridgeToken() {
+        bridgeToken = BondBotBridgeSecurity.generateSessionToken();
+    }
+
+    /**
+     * Injects the frozen {@code window.BondBotNative} wrapper strictly into the top-level main
+     * frame when its URL origin matches the active BondBot server. {@code evaluateJavascript}
+     * never runs in subframes/iframes, so embedded previews never receive the per-session token.
+     */
+    private void injectTopFrameBridge(WebView webView) {
+        if (webView == null || rawBridgeName == null || bridgeToken == null) return;
+        String expectedOrigin = activeServerOrigin();
+        if (expectedOrigin.isEmpty()) return;
+        String currentOrigin = normalizeOrigin(webView.getUrl());
+        if (!expectedOrigin.equals(currentOrigin)) return;
+        String script = BondBotBridgeSecurity.buildTopFrameWrapperScript(
+                rawBridgeName, bridgeToken, expectedOrigin);
+        webView.evaluateJavascript(script, null);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         downloadBridge = new DownloadBridge();
+        rawBridgeName = BondBotBridgeSecurity.generateRawInterfaceName();
+        rotateBridgeToken();
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView w = getBridge().getWebView();
             w.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            w.addJavascriptInterface(downloadBridge, "BondBotNative");
+            // Register under an unguessable internal name; only the top-level main frame receives
+            // the window.BondBotNative wrapper closed over the per-session secret token.
+            w.addJavascriptInterface(downloadBridge, rawBridgeName);
+            getBridge().addWebViewListener(new WebViewListener() {
+                @Override
+                public void onPageStarted(WebView webView) {
+                    injectTopFrameBridge(webView);
+                }
+
+                @Override
+                public void onPageLoaded(WebView webView) {
+                    injectTopFrameBridge(webView);
+                }
+            });
         }
         try {
             buildOverlay();
@@ -506,6 +545,7 @@ public class MainActivity extends BridgeActivity {
         bar.setProgress(100);
         render("Opening your chats...", "", 2, 0);
         if (w != null) {
+            injectTopFrameBridge(w);
             w.evaluateJavascript(READY_JS, value -> {
                 if (value != null && (value.contains("ready") || value.contains("failed"))) ready = true;
             });
@@ -674,6 +714,11 @@ public class MainActivity extends BridgeActivity {
         startActivity(i);
     }
 
+    /** Verifies both the per-session top-frame token and the main-frame server origin. */
+    private boolean isAuthorizedBridgeCall(String token) {
+        return BondBotBridgeSecurity.constantTimeEquals(bridgeToken, token) && isAllowedOrigin();
+    }
+
     /** Ensures only the configured BondBot server origin can invoke native bridge methods. */
     private boolean isAllowedOrigin() {
         final String expected = activeServerOrigin();
@@ -728,8 +773,8 @@ public class MainActivity extends BridgeActivity {
          * and not through a call route or the earpiece.
          */
         @JavascriptInterface
-        public void resetAudio() {
-            if (!isAllowedOrigin()) return;
+        public void resetAudio(String token) {
+            if (!isAuthorizedBridgeCall(token)) return;
             try {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 if (am == null) return;
@@ -745,8 +790,8 @@ public class MainActivity extends BridgeActivity {
 
         /** Before a recording: leave call mode and drop any Bluetooth call route, so the phone's own microphone is used. */
         @JavascriptInterface
-        public void prepareRecording() {
-            if (!isAllowedOrigin()) return;
+        public void prepareRecording(String token) {
+            if (!isAuthorizedBridgeCall(token)) return;
             try {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 if (am == null) return;
@@ -761,47 +806,49 @@ public class MainActivity extends BridgeActivity {
 
         /** Opens the native server picker so users can switch between saved BondBot servers. */
         @JavascriptInterface
-        public void switchServer() {
-            if (!isAllowedOrigin()) return;
+        public void switchServer(String token) {
+            if (!isAuthorizedBridgeCall(token)) return;
             runOnUiThread(MainActivity.this::showServerPickerDialog);
         }
 
         /** Returns the active server origin currently loaded by the Android wrapper. */
         @JavascriptInterface
-        public String currentServerUrl() {
-            if (!isAllowedOrigin()) return "";
+        public String currentServerUrl(String token) {
+            if (!isAuthorizedBridgeCall(token)) return "";
             return activeServerOrigin();
         }
 
         /** A short message on screen, so the page can show which microphone it got. */
         @JavascriptInterface
-        public void toast(final String message) {
-            if (!isAllowedOrigin()) return;
+        public void toast(String token, final String message) {
+            if (!isAuthorizedBridgeCall(token)) return;
             runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
         }
 
         /** The app's version, shown in Settings. */
         @JavascriptInterface
-        public String appVersion() {
+        public String appVersion(String token) {
+            if (!isAuthorizedBridgeCall(token)) return "";
             return currentVersionName();
         }
 
         /** Settings hides "Check for updates" when the build has no update server. */
         @JavascriptInterface
-        public boolean updatesEnabled() {
+        public boolean updatesEnabled(String token) {
+            if (!isAuthorizedBridgeCall(token)) return false;
             return !UPDATE_BASE.isEmpty();
         }
 
         /** Settings: "Check for updates". Shows the update box, or says the app is up to date. */
         @JavascriptInterface
-        public void checkUpdate() {
-            if (!isAllowedOrigin()) return;
+        public void checkUpdate(String token) {
+            if (!isAuthorizedBridgeCall(token)) return;
             new Thread(() -> checkForUpdate(true)).start();
         }
 
         @JavascriptInterface
-        public String begin(String name, String mime) {
-            if (!isAllowedOrigin()) return "";
+        public String begin(String token, String name, String mime) {
+            if (!isAuthorizedBridgeCall(token)) return "";
             try {
                 if (Build.VERSION.SDK_INT < 29) return "";
                 String safe = name == null || name.isEmpty() ? "file" : name.replaceAll("[\\\\/:*?\"<>|]", "_");
@@ -825,8 +872,8 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
-        public boolean chunk(String id, String base64) {
-            if (!isAllowedOrigin()) return false;
+        public boolean chunk(String token, String id, String base64) {
+            if (!isAuthorizedBridgeCall(token)) return false;
             try {
                 OutputStream os;
                 synchronized (this) {
@@ -856,8 +903,8 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
-        public boolean end(String id) {
-            if (!isAllowedOrigin()) return false;
+        public boolean end(String token, String id) {
+            if (!isAuthorizedBridgeCall(token)) return false;
             try {
                 OutputStream os;
                 String name;

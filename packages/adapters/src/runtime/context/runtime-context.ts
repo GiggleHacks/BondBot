@@ -41,6 +41,7 @@ interface ProjectionEntry {
   hash: string;
   catalogIds?: string[];
 }
+const MAX_PROJECTIONS = 512;
 const projections = new Map<string, ProjectionEntry[]>();
 /** Keep editable source and fleet instruction versions intact; these tools bound their own output. */
 export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set(["skill_read", "list_fleet"]);
@@ -137,13 +138,22 @@ interface Prepared {
 /** What the run last sent: the source messages it came from and the exact messages sent. */
 interface SentTranscript {
   head: string;
+  systemPrompt: string;
+  tools: Context["tools"];
+  modelId: string;
   source: string[];
+  sourceMessages: Message[];
   messages: Message[];
   projection: ProjectionEntry[];
   truncatedToolResults: number;
   /** Size of the transcript at the last rebuild, and calls appended to it since. */
   rebuiltTokens: number;
+  rebuiltImages: number;
+  rebuiltToolTokens: number;
+  keptTokens: number;
+  keptImages: number;
   appends: number;
+  lastBuilt: Prepared;
 }
 interface OriginalMetadata {
   rakazoHistory?: boolean;
@@ -287,8 +297,12 @@ export function createRuntimeContextPolicy(
     ctx: Context,
     model: Model<Api>,
   ): { messages: Message[]; catalogIds: string[]; navigation?: Message } | undefined {
-    const prior = projections.get(projectionScope(model));
+    const scope = projectionScope(model);
+    const prior = projections.get(scope);
     if (!prior) return;
+    // Refresh LRU recency on hit.
+    projections.delete(scope);
+    projections.set(scope, prior);
     const result: Message[] = [];
     let latestMatchedIndex = -1;
     let catalogIds: string[] = [];
@@ -745,19 +759,92 @@ export function createRuntimeContextPolicy(
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
     prepareContext(ctx: Context, model: Model<Api>): Context {
-      let built = rebuild(ctx, model);
-      const head = createHash("sha256")
-        .update(JSON.stringify([ctx.systemPrompt ?? "", ctx.tools ?? []]))
-        .digest("hex");
-      const source = ctx.messages.map(hash);
       const previous = sent;
+      const systemPrompt = ctx.systemPrompt ?? "";
+      const tools = ctx.tools;
+      const sameHeadIdentity =
+        previous !== undefined &&
+        previous.systemPrompt === systemPrompt &&
+        previous.tools === tools;
+      const head = sameHeadIdentity
+        ? previous.head
+        : createHash("sha256")
+            .update(JSON.stringify([systemPrompt, tools ?? []]))
+            .digest("hex");
+      const headMatches = previous !== undefined && previous.head === head;
+      let prefixMatches = false;
+      if (headMatches && previous.source.length <= ctx.messages.length) {
+        prefixMatches = true;
+        for (let i = 0; i < previous.source.length; i += 1) {
+          if (
+            ctx.messages[i] !== previous.sourceMessages[i] &&
+            hash(ctx.messages[i]!) !== previous.source[i]
+          ) {
+            prefixMatches = false;
+            break;
+          }
+        }
+      }
+      // Incremental append-only fast path: skip full rebuild() and SHA-256 hashing of old messages
+      // whenever tracked token/image/staleness bounds guarantee neither limits nor rebuildPaysOff trigger.
+      if (previous && prefixMatches && previous.modelId === model.id) {
+        const deltaMessages = ctx.messages.slice(previous.source.length);
+        const deltaTokens =
+          deltaMessages.length === 0
+            ? 0
+            : estimateContextTokens(providerContextPrefix("", [], deltaMessages), options.imageTokens);
+        const deltaImages = deltaMessages.reduce((count, message) => count + imagePartCount(message), 0);
+        const keptTokens = previous.keptTokens + deltaTokens;
+        const keptImages = previous.keptImages + deltaImages;
+        const available =
+          (request.model.contextWindow ?? model.contextWindow) - outputReserve(model);
+        const imageLimit = normalizedImageLimit(request.model.maxImagesPerPrompt);
+        const staleThreshold = promptCacheDeclaredOff(model.provider)
+          ? UNCACHED_REBUILD_MIN_SAVED_TOKENS
+          : REBUILD_MIN_SAVED_TOKENS;
+        const maxPossibleStaleTokens =
+          previous.rebuiltToolTokens + Math.max(0, keptTokens - previous.rebuiltTokens);
+        const withinTokenBudget = keptTokens <= available;
+        const withinImageBudget = imageLimit === undefined || keptImages <= imageLimit;
+        const belowStaleThresholds =
+          maxPossibleStaleTokens < staleThreshold && keptImages < REBUILD_MAX_STALE_IMAGES;
+        if (withinTokenBudget && withinImageBudget && belowStaleThresholds) {
+          const appended = [...previous.messages, ...deltaMessages];
+          const deltaHashes = deltaMessages.map(hash);
+          const source = [...previous.source, ...deltaHashes];
+          const projection = [
+            ...previous.projection,
+            ...deltaHashes.map((value) => ({ hash: value })),
+          ];
+          sent = {
+            ...previous,
+            systemPrompt,
+            tools,
+            source,
+            sourceMessages: [...ctx.messages],
+            messages: appended,
+            projection,
+            keptTokens,
+            keptImages,
+            appends: previous.appends + 1,
+          };
+          const fastBuilt: Prepared = { ...previous.lastBuilt, cacheRequest: cache.stamp({ ...previous.lastBuilt.cacheRequest }) };
+          return commit({ ...ctx, messages: appended }, fastBuilt, projection, model, {
+            droppedMessages: Math.max(0, ctx.messages.length - appended.length),
+            truncatedToolResults: previous.truncatedToolResults,
+          });
+        }
+      }
+      let built = rebuild(ctx, model);
+      const source = prefixMatches
+        ? [...previous!.source, ...ctx.messages.slice(previous!.source.length).map(hash)]
+        : ctx.messages.map(hash);
       const appended =
-        previous?.head === head &&
-        previous.source.length <= source.length &&
-        previous.source.every((value, index) => source[index] === value)
+        previous && prefixMatches
           ? [...previous.messages, ...ctx.messages.slice(previous.source.length)]
           : undefined;
       let append = false;
+      let keptMeasured: Size | undefined;
       if (previous && appended) {
         const available =
           (request.model.contextWindow ?? model.contextWindow) - outputReserve(model);
@@ -765,6 +852,7 @@ export function createRuntimeContextPolicy(
         const overTokens = (size: Size) => size.tokens > available;
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
         const kept = measure(ctx, appended);
+        keptMeasured = kept;
         const fresh = measure(ctx, built.context.messages);
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
@@ -787,12 +875,20 @@ export function createRuntimeContextPolicy(
           ...previous.projection,
           ...ctx.messages.slice(previous.source.length).map((message) => ({ hash: hash(message) })),
         ];
+        const measured = keptMeasured ?? measure(ctx, appended);
         sent = {
           ...previous,
+          systemPrompt,
+          tools,
+          modelId: model.id,
           source,
+          sourceMessages: [...ctx.messages],
           messages: appended,
           projection,
+          keptTokens: measured.tokens,
+          keptImages: measured.images,
           appends: previous.appends + 1,
+          lastBuilt: built,
         };
         return commit({ ...ctx, messages: appended }, built, projection, model, {
           droppedMessages: Math.max(0, ctx.messages.length - appended.length),
@@ -825,15 +921,36 @@ export function createRuntimeContextPolicy(
           shortenedResults.set(hash(original), message);
         }
       }
+      const rebuiltSize = measure(ctx, messages);
+      const rebuiltToolTokens = messages.reduce(
+        (sum, message) =>
+          message.role === "toolResult"
+            ? sum +
+              estimateContextTokens(
+                providerContextPrefix("", [], [message]).messages[0],
+                options.imageTokens,
+              )
+            : sum,
+        0,
+      );
       sent = {
         head,
+        systemPrompt,
+        tools,
+        modelId: model.id,
         source,
+        sourceMessages: [...ctx.messages],
         // A copy, so a caller that later grows the array it passed in cannot change the record.
         messages: [...messages],
         projection,
         truncatedToolResults: built.decision.truncatedToolResults,
-        rebuiltTokens: measure(ctx, messages).tokens,
+        rebuiltTokens: rebuiltSize.tokens,
+        rebuiltImages: rebuiltSize.images,
+        rebuiltToolTokens,
+        keptTokens: rebuiltSize.tokens,
+        keptImages: rebuiltSize.images,
         appends: 0,
+        lastBuilt: built,
       };
       return commit(
         messages === built.context.messages ? built.context : { ...built.context, messages },
@@ -864,7 +981,8 @@ export function createRuntimeContextPolicy(
       if (pendingProjection) {
         projections.delete(pendingProjection.scope);
         projections.set(pendingProjection.scope, pendingProjection.entries);
-        while (projections.size > 256) projections.delete(projections.keys().next().value!);
+        while (projections.size > MAX_PROJECTIONS)
+          projections.delete(projections.keys().next().value!);
         pendingProjection = undefined;
       }
     },

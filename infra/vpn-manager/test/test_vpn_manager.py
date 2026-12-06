@@ -140,6 +140,7 @@ def reset():
     clear_state_files()
     mgr.PROFILES = {}
     mgr.STATE = {"bridges": {}}
+    mgr.STATE_CORRUPT = False
     mgr.PROBE_CACHE.clear()
     mgr.LAST_GOOD.clear()
     mgr.PROBE_FAILS.clear()
@@ -1257,6 +1258,97 @@ class VpnRotationTests(HandlerBase):
             with open(mgr.STATE_PATH, "r", encoding="utf-8") as fh:
                 saved = json.load(fh)
             self.assertNotIn("cooldowns", saved)
+
+
+class SecurityHardeningTests(Base):
+    def test_probe_uses_sanitized_path_and_absolute_curl(self):
+        seen_cmds = []
+
+        def fake_sh(args, timeout=12, input_text=None):
+            seen_cmds.append(list(args))
+            if len(seen_cmds) == 1:
+                return 1, "", "primary failed"
+            return 0, "198.51.100.42\n", ""
+
+        with mock.patch.object(mgr, "sh", fake_sh):
+            _, result = mgr.probe_one_container(BR_A, "rakazo-bot-a")
+        self.assertTrue(result["reachable"])
+        self.assertEqual(result["exitIp"], "198.51.100.42")
+        self.assertEqual(len(seen_cmds), 2)
+        for cmd in seen_cmds:
+            self.assertEqual(cmd[:5], ["docker", "exec", "-e", "PATH=/usr/bin:/bin", "rakazo-bot-a"])
+            self.assertEqual(cmd[5], "/usr/bin/curl")
+
+    def test_flush_bridge_conntrack_uses_network_cidr_not_host_ip(self):
+        seen = []
+
+        def fake_sh(args, timeout=12, input_text=None):
+            seen.append(list(args))
+            if args[:4] == ["ip", "-4", "-o", "addr"]:
+                return 0, f"12: {BR_A}    inet 172.22.0.1/16 brd 172.22.255.255 scope global {BR_A}\n", ""
+            return 0, "", ""
+
+        with mock.patch.object(mgr, "sh", fake_sh):
+            self.assertTrue(mgr.flush_bridge_conntrack(BR_A))
+        self.assertIn(["conntrack", "-D", "-s", "172.22.0.0/16"], seen)
+
+    def test_reconcile_and_retry_flush_conntrack_for_affected_bridges(self):
+        mgr.PROFILES = {"p1": profile("p1", 0x7101), "p2": profile("p2", 0x7102)}
+        mgr.STATE = {"bridges": {BR_A: {"profile": "p1", "locked": True}}}
+        flushed = []
+        with (
+            mock.patch.object(mgr, "flush_bridge_conntrack", side_effect=flushed.append),
+            mock.patch.object(mgr, "probe_bridges"),
+            mock.patch.object(mgr, "build_snapshot", return_value={}),
+            mock.patch.object(mgr, "tunnel_status", lambda p: {"id": p["id"], "up": True}),
+        ):
+            mgr.reconcile_bridges({BR_A: {"profile": "p2", "locked": True}})
+        self.assertEqual(flushed, [BR_A])
+
+        flushed.clear()
+        mgr.STATE = {"bridges": {BR_A: {"profile": "p2", "locked": True}}}
+        link_missing = lambda args, timeout=12, input_text=None: (1, "", "") if args[:3] == ["ip", "link", "show"] else (0, "", "")
+        with (
+            mock.patch.object(mgr, "sh", link_missing),
+            mock.patch.object(mgr, "ensure_tunnel_up"),
+            mock.patch.object(mgr, "flush_bridge_conntrack", side_effect=flushed.append),
+        ):
+            mgr.retry_missing_tunnels(2000.0)
+        self.assertEqual(flushed, [BR_A])
+
+    def test_corrupt_state_fails_closed_preserving_existing_ks_or_dropping_all(self):
+        for p in (mgr.STATE_PATH, mgr.STATE_PATH + ".bak"):
+            with open(p, "w") as f:
+                f.write("not-json")
+        # Case 1: existing kernel KS rules are preserved (not flushed to empty).
+        ks = self.host.rules(("iptables", "filter", "RAKAZO-VPN-KS"))
+        ks.extend([
+            "-A RAKAZO-VPN-KS -o rakazo-c+ -j RETURN",
+            f"-A RAKAZO-VPN-KS -i {BR_A} -j DROP",
+        ])
+        mgr.STATE = mgr.load_state()
+        self.assertTrue(mgr.STATE_CORRUPT)
+        with mock.patch.object(mgr, "tunnel_status", lambda p: {"id": p["id"], "up": True}):
+            mgr.apply_iptables_policies()
+        self.assertIn(f"-A RAKAZO-VPN-KS -i {BR_A} -j DROP", ks)
+
+        # Case 2: if no KS rules exist yet (e.g. fresh host boot + corrupt state), drop all rakazo-c+.
+        self.host.rules(("iptables", "filter", "RAKAZO-VPN-KS")).clear()
+        with mock.patch.object(mgr, "tunnel_status", lambda p: {"id": p["id"], "up": True}):
+            mgr.apply_iptables_policies()
+        self.assertIn(
+            "-A RAKAZO-VPN-KS -i rakazo-c+ -j DROP",
+            self.host.rules(("iptables", "filter", "RAKAZO-VPN-KS")),
+        )
+
+        # Reconcile clears STATE_CORRUPT and restores normal policy.
+        with mock.patch.object(mgr, "probe_bridges"), mock.patch.object(mgr, "build_snapshot", return_value={}):
+            mgr.reconcile_bridges({})
+        self.assertFalse(mgr.STATE_CORRUPT)
+        self.assertNotIn(
+            "-A RAKAZO-VPN-KS -i rakazo-c+ -j DROP",
+            self.host.rules(("iptables", "filter", "RAKAZO-VPN-KS")),
+        )
 
 
 def tearDownModule():

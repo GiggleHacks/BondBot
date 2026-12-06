@@ -518,6 +518,15 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="fleet"
+                        options={{
+                          title: "Fleet",
+                          presentation: Platform.OS === "ios" ? "formSheet" : "card",
+                          sheetAllowedDetents: [0.9, 1],
+                          sheetGrabberVisible: true,
+                        }}
+                      />
+                      <Stack.Screen
                         name="invite"
                         options={{
                           headerShown: false,

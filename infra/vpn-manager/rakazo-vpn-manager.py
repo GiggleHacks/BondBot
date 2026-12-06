@@ -46,6 +46,7 @@ from rakazo_vpn_rotation import (  # noqa: E402,F401
     NoAlternateVpnProfile,
     active_cooldown_for,
     clear_profile_cooldown,
+    flush_bridge_conntrack,
     normalize_cooldown_domain,
     parse_cooldowns_dict,
     profile_cooldown_summary,
@@ -94,7 +95,6 @@ from rakazo_vpn_tunnels import (  # noqa: E402,F401
     ensure_forward_hook_position,
     ensure_jump,
     ensure_tunnel_up,
-    flush_bridge_conntrack,
     remove_orphan_tunnels,
     restore_table,
     teardown_tunnel,
@@ -131,6 +131,7 @@ BOT_CONTAINER_RE = re.compile(r"^rakazo-bot-([a-z0-9-]+)$")
 
 LOCK = threading.RLock()
 STATE: dict[str, dict] = {"bridges": {}}
+STATE_CORRUPT = False
 PROFILES: dict[str, dict] = {}
 PROBE_CACHE: dict[str, dict] = {}
 # Local change 2026-11-21: one failed internet check no longer flips a computer to "blocked".
@@ -209,6 +210,7 @@ def read_state_file(path: str) -> dict[str, dict]:
 
 
 def load_state() -> dict[str, dict]:
+    global STATE_CORRUPT
     # A damaged state file must never turn into "no locks": fall back to the previous copy.
     failed = False
     for path in (STATE_PATH, f"{STATE_PATH}.bak"):
@@ -222,13 +224,17 @@ def load_state() -> dict[str, dict]:
             continue
         if path != STATE_PATH:
             log(f"using backup state {path}")
+        STATE_CORRUPT = False
         return state
     if failed:
-        log("ERROR: no usable state file, starting with NO locked bridges; reconcile from the API to restore them")
+        STATE_CORRUPT = True
+        log("ERROR: no usable state file, preserving existing fail-closed protections until reconciled from the API")
         try:
             os.replace(STATE_PATH, f"{STATE_PATH}.corrupt")
         except OSError:
             pass
+    else:
+        STATE_CORRUPT = False
     return {"bridges": {}}
 
 
@@ -532,6 +538,28 @@ def apply_iptables_policies() -> dict[str, dict]:
     tunnel_list = collect_tunnel_statuses(profile_list)
     tunnels = {t["id"]: t for t in tunnel_list}
     with LOCK:
+        if STATE_CORRUPT and not STATE["bridges"]:
+            # Fail closed on corrupt state: keep any existing kill-switch rules in the kernel,
+            # or install a blanket drop on rakazo-c+ if no chain rules exist yet, until reconcile.
+            rc_ks, existing_ks, _ = sh([*IPT, "-S", KS_CHAIN])
+            has_existing_rules = rc_ks == 0 and any(
+                line.strip().startswith(f"-A {KS_CHAIN} ") for line in existing_ks.splitlines()
+            )
+            if not has_existing_rules:
+                lockdown_filter = "\n".join([
+                    "*filter",
+                    f":{KS_CHAIN} - [0:0]",
+                    f"-F {KS_CHAIN}",
+                    f"-A {KS_CHAIN} -o rakazo-c+ -j RETURN",
+                    f"-A {KS_CHAIN} -i rakazo-c+ -j DROP",
+                    "COMMIT",
+                ]) + "\n"
+                restore_table(lockdown_filter)
+            _, mangle_payload = build_policy_payloads(tunnels)
+            restore_table(mangle_payload)
+            ensure_forward_hook_position()
+            return tunnels
+
         filter_payload, mangle_payload = build_policy_payloads(tunnels)
 
         # Kill switch first: a newly locked bridge is dropped before its traffic is marked.
@@ -592,7 +620,10 @@ def list_bot_containers() -> dict[str, str]:
 def probe_one_container(bridge: str, container_name: str) -> tuple[str, dict]:
     t0 = time.time()
     rc, out, err = sh(
-        ["docker", "exec", container_name, "curl", "-4", "-s", "--max-time", "6", "https://1.1.1.1/cdn-cgi/trace"],
+        [
+            "docker", "exec", "-e", "PATH=/usr/bin:/bin", container_name,
+            "/usr/bin/curl", "-4", "-s", "--max-time", "6", "https://1.1.1.1/cdn-cgi/trace",
+        ],
         timeout=9,
     )
     took = time.time() - t0
@@ -610,7 +641,10 @@ def probe_one_container(bridge: str, container_name: str) -> tuple[str, dict]:
             }
     # Fallback probe over DNS-named endpoint when 1.1.1.1 edge blocks the VPN IP.
     rc2, out2, _ = sh(
-        ["docker", "exec", container_name, "curl", "-4", "-s", "--max-time", "5", FALLBACK_IP_URLS[0]],
+        [
+            "docker", "exec", "-e", "PATH=/usr/bin:/bin", container_name,
+            "/usr/bin/curl", "-4", "-s", "--max-time", "5", FALLBACK_IP_URLS[0],
+        ],
         timeout=8,
     )
     if rc2 == 0 and out2:
@@ -810,6 +844,7 @@ def _probe_bridge_async(bridge: str) -> None:
 
 
 def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict:
+    global STATE_CORRUPT
     if not BRIDGE_RE.fullmatch(bridge):
         raise ValueError(f"Invalid bridge name: {bridge}")
     with LOCK:
@@ -818,16 +853,19 @@ def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict
         if locked and not profile_id:
             raise ValueError("Cannot lock a bridge without a VPN profile")
         previous = dict(STATE["bridges"])
+        prev_corrupt = STATE_CORRUPT
         if profile_id is None and not locked:
             STATE["bridges"].pop(bridge, None)
         else:
             STATE["bridges"][bridge] = {"profile": profile_id, "locked": locked}
+        STATE_CORRUPT = False
         try:
             save_state()
             apply_iptables_policies()
         except Exception:
             # Not applied: keep the old policy (rules and state) and let the caller see the error.
             STATE["bridges"] = previous
+            STATE_CORRUPT = prev_corrupt
             try:
                 save_state()
             except Exception as exc:
@@ -852,8 +890,11 @@ def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict
 
 
 def reconcile_bridges(desired: dict[str, dict]) -> dict:
+    global STATE_CORRUPT
+    changed_bridges: list[str] = []
     with LOCK:
         previous = dict(STATE["bridges"])
+        prev_corrupt = STATE_CORRUPT
         next_bridges: dict[str, dict] = {}
         explicit: set[str] = set()
         for bridge, cfg in desired.items():
@@ -873,12 +914,17 @@ def reconcile_bridges(desired: dict[str, dict]) -> dict:
         for bridge, cfg in previous.items():
             if bridge not in explicit and cfg.get("locked"):
                 next_bridges[bridge] = dict(cfg)
+        changed_bridges = sorted(
+            b for b in (set(previous) | set(next_bridges)) if previous.get(b) != next_bridges.get(b)
+        )
         STATE["bridges"] = next_bridges
+        STATE_CORRUPT = False
         try:
             save_state()
             apply_iptables_policies()
         except Exception:
             STATE["bridges"] = previous
+            STATE_CORRUPT = prev_corrupt
             try:
                 save_state()
             except Exception as exc:
@@ -889,6 +935,8 @@ def reconcile_bridges(desired: dict[str, dict]) -> dict:
             except Exception as exc:
                 log(f"rules rollback apply failed: {exc}")
             raise
+    for bridge in changed_bridges:
+        flush_bridge_conntrack(bridge)
     with LOCK:
         LAST_GOOD.clear()
         PROBE_FAILS.clear()
@@ -929,11 +977,17 @@ def retry_missing_tunnels(now: float) -> None:
         if link_exists and not probe_failed:
             continue
         try:
+            affected_bridges: list[str] = []
             with LOCK:
                 if pid in PROFILES:
                     ensure_tunnel_up(prof)
                     if probe_failed:
                         TUNNEL_PROBE_CACHE.pop(pid, None)
+                    affected_bridges = sorted(
+                        b for b, cfg in STATE["bridges"].items() if cfg.get("profile") == pid
+                    )
+            for bridge in affected_bridges:
+                flush_bridge_conntrack(bridge)
             TUNNEL_RETRY[pid] = (0, now + 30) if probe_failed else (0, 0.0)
             if not probe_failed:
                 TUNNEL_RETRY.pop(pid, None)

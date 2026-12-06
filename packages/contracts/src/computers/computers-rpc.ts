@@ -20,6 +20,7 @@ import {
   ComputerStatusSchema,
   ComputerUpdateSchema,
   ComputerVpnOverviewSchema,
+  ResolveVpnSwitchPromptInputSchema,
   RotateComputerVpnInputSchema,
   RotateComputerVpnResultSchema,
   SetComputerVpnInputSchema,
@@ -69,6 +70,10 @@ export const computersRpc = {
     /** Builds and starts the host VPN manager and firewall prerequisites when missing. */
     setupVpn: oc.output(ComputerVpnOverviewSchema),
     setVpn: oc.input(SetComputerVpnInputSchema).output(BotVpnStatusSchema),
+    /** Approves switching to a fallback VPN or declines and keeps the current state/Kill Switch. */
+    resolveVpnSwitchPrompt: oc
+      .input(ResolveVpnSwitchPromptInputSchema)
+      .output(ComputerVpnOverviewSchema),
     /** Rotates a bot's VPN to an unused healthy profile and cools down the previous one. */
     rotateVpn: oc.input(RotateComputerVpnInputSchema).output(RotateComputerVpnResultSchema),
     /** Clears cooldown state on a VPN profile so it can be selected immediately. */
