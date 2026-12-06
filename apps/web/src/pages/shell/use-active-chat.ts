@@ -1,11 +1,15 @@
 import type { Bot, Group } from "@rakazo/contracts";
 import { chatSnoozed, chatUserBubbleColors } from "@rakazo/core";
+import { webDarkTokens } from "@rakazo/ui-tokens";
 import { useMemo, useRef } from "react";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import type { ChatTarget } from "../../lib/query/query";
 
 /** My messages keep one colour in every chat; the bot's colour tints the bot's own bubbles. */
-export const FIXED_USER_BUBBLE = { background: "#2b2f3a", foreground: "#ffffff" };
+export const FIXED_USER_BUBBLE = {
+  background: webDarkTokens.chatUser,
+  foreground: webDarkTokens.chatUserForeground,
+};
 
 /** My bubble in a bot's chat: the fixed colour, or a dark tint of the bot's colour when chosen. */
 export function useUserBubble(bot: Pick<Bot, "color" | "id"> | undefined) {

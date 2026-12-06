@@ -79,7 +79,7 @@ describe("mobile appearance", () => {
     expect(mobileTokens()).toEqual(tokensForAppearance("dark", "abyss"));
   });
 
-  it("flips user bubble tokens when appearance switches between themes", async () => {
+  it("switches theme surface colours while keeping the user bubble colour constant", async () => {
     const { mobileTokens, setAppearancePreference, subscribeAppearance } = await import(
       "./appearance"
     );
@@ -87,12 +87,14 @@ describe("mobile appearance", () => {
     subscribeAppearance(listener);
 
     await setAppearancePreference("dark");
+    const darkBackground = mobileTokens().background;
     const darkBubble = mobileTokens().chatUser;
 
     listener.mockClear();
     await setAppearancePreference("neon");
     expect(listener).toHaveBeenCalledOnce();
-    expect(mobileTokens().chatUser).not.toBe(darkBubble);
+    expect(mobileTokens().background).not.toBe(darkBackground);
+    expect(mobileTokens().chatUser).toBe(darkBubble);
   });
 
   it("keeps the latest native scheme and stored preference when writes overlap", async () => {

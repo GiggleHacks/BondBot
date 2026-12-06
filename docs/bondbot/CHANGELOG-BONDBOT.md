@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.24.3 / 1.26.3 (2026-12-06)  Consistent user chat bubble colour & ignorable VPN privacy warnings
+
+- **User chat bubble colour**: kept the user's message bubble a single consistent colour (`#444954`) across every theme and chat so dark themes like Monokai, Ebony and Proton Mail never blend user bubbles with bot bubbles.
+- **VPN privacy warnings**: added an **Ignore** button on dismissible VPN privacy warnings (shared IP, missing VPN, mismatched country) in the VPN popover, bot Network card, Settings › VPN, and warning toast, persisted across reloads.
+
 ## v0.24.2 / 1.26.2 (2026-12-06)  Desktop updates install themselves
 
 - The desktop app installs a downloaded update on its own, and reopens, once you step away: its windows are hidden or minimised, or the computer has been idle for three minutes.
