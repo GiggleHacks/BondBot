@@ -264,6 +264,7 @@ export function registerSetupIpc({
         return { ok: true };
       } finally {
         setupSaveInProgress = false;
+        if (desktop.setupWindow === null) onAppReadyCallback?.();
       }
     } finally {
       confirmingRemoval = false;
