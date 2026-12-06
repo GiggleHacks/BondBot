@@ -22,6 +22,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
 import { playServerSwitchFx } from "./components/ServerSwitchFx";
+import { SignedOutRedirect } from "./components/SignedOutRedirect";
 import { authClient } from "./lib/auth/auth";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
@@ -100,6 +101,9 @@ const AdminPage = lazyComponent(() =>
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
+);
+const AdminSignedOutAccessPage = lazyComponent(() =>
+  import("./pages/auth/AdminSignedOutAccessPage").then((module) => module.AdminSignedOutAccessPage),
 );
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
@@ -246,10 +250,11 @@ function SessionApp() {
               <Route
                 path="/"
                 element={
-                  <Navigate
-                    to={user ? "/app" : hasSignedInBefore() ? "/sign-in" : "/sign-up"}
-                    replace
-                  />
+                  user ? (
+                    <Navigate to="/app" replace />
+                  ) : (
+                    <SignedOutRedirect to={hasSignedInBefore() ? "/sign-in" : "/sign-up"} />
+                  )
                 }
               />
               {["/sign-in", "/sign-in/email"].map((path) => (
@@ -273,7 +278,9 @@ function SessionApp() {
                     user ? (
                       <Navigate to={newAccountDestination(next)} replace />
                     ) : (
-                      <AuthPage key={path} mode="up" />
+                      <SignedOutRedirect to={`${pathname}${search}`}>
+                        <AuthPage key={path} mode="up" />
+                      </SignedOutRedirect>
                     )
                   }
                 />
@@ -298,7 +305,7 @@ function SessionApp() {
                     user ? (
                       <AccountDataPage email={user.email} mode={mode} />
                     ) : (
-                      <Navigate to={`/sign-in?next=${encodeURIComponent(path)}`} replace />
+                      <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(path)}`} />
                     )
                   }
                 />
@@ -322,13 +329,13 @@ function SessionApp() {
                       )
                     ) : !signInNext(pageAppNext(pathname, search)) ? (
                       // An address sign-in cannot return to is signed in to the ordinary way.
-                      <Navigate to="/sign-in" replace />
+                      <SignedOutRedirect to="/sign-in" />
                     ) : next === pageAppNext(pathname, search) ? (
                       // Signed out, sign-in happens right here: an installed page app's window
                       // keeps only its own page in scope, and the sign-in page is outside it.
                       <AuthPage key="page-app" mode="in" at={pageAppPath(pathname)} />
                     ) : (
-                      <Navigate to={pageAppSignIn(pathname, search)} replace />
+                      <SignedOutRedirect to={pageAppSignIn(pathname, search)} />
                     )
                   }
                 />
@@ -339,7 +346,7 @@ function SessionApp() {
                   user ? (
                     <PageReviewHost />
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
                   )
                 }
               />
@@ -349,9 +356,8 @@ function SessionApp() {
                   user ? (
                     <McpConsentPage email={user.email} />
                   ) : (
-                    <Navigate
+                    <SignedOutRedirect
                       to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                      replace
                     />
                   )
                 }
@@ -363,9 +369,8 @@ function SessionApp() {
                   user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
                   ) : (
-                    <Navigate
+                    <SignedOutRedirect
                       to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                      replace
                     />
                   )
                 }
@@ -376,9 +381,8 @@ function SessionApp() {
                   user ? (
                     <ComputerSignInCallbackPage />
                   ) : (
-                    <Navigate
+                    <SignedOutRedirect
                       to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                      replace
                     />
                   )
                 }
@@ -389,9 +393,8 @@ function SessionApp() {
                   user ? (
                     <SlackInstallCallbackPage />
                   ) : (
-                    <Navigate
+                    <SignedOutRedirect
                       to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                      replace
                     />
                   )
                 }
@@ -402,13 +405,13 @@ function SessionApp() {
                   user ? (
                     <IntegrationSetupPage />
                   ) : (
-                    <Navigate to="/sign-in?next=/integrations/setup" replace />
+                    <SignedOutRedirect to="/sign-in?next=/integrations/setup" />
                   )
                 }
               />
               <Route
                 path="/admin"
-                element={user ? <AdminPage /> : <Navigate to="/sign-in?next=/admin" replace />}
+                element={user ? <AdminPage /> : <SignedOutRedirect to="/sign-in?next=/admin" />}
               />
               <Route
                 path="/admin/plugins"
@@ -416,7 +419,7 @@ function SessionApp() {
                   user ? (
                     <AdminPluginsPage />
                   ) : (
-                    <Navigate to="/sign-in?next=/admin/plugins" replace />
+                    <SignedOutRedirect to="/sign-in?next=/admin/plugins" />
                   )
                 }
               />
@@ -426,7 +429,7 @@ function SessionApp() {
                   user ? (
                     <JoinOrganizationPage />
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
                   )
                 }
               />
@@ -436,7 +439,7 @@ function SessionApp() {
                   user ? (
                     <InvitePage />
                   ) : (
-                    <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
+                    <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
                   )
                 }
               />
@@ -446,9 +449,8 @@ function SessionApp() {
                   user ? (
                     <RedeemPage key={pathname} />
                   ) : (
-                    <Navigate
+                    <SignedOutRedirect
                       to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                      replace
                     />
                   )
                 }
@@ -459,14 +461,28 @@ function SessionApp() {
                   user ? (
                     <AdminDefaultsPage />
                   ) : (
-                    <Navigate to="/sign-in?next=/admin/defaults" replace />
+                    <SignedOutRedirect to="/sign-in?next=/admin/defaults" />
+                  )
+                }
+              />
+              <Route
+                path="/admin/sign-in"
+                element={
+                  user ? (
+                    <AdminSignedOutAccessPage />
+                  ) : (
+                    <SignedOutRedirect to="/sign-in?next=/admin/sign-in" />
                   )
                 }
               />
               <Route
                 path="/admin/access"
                 element={
-                  user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
+                  user ? (
+                    <AdminAccessPage />
+                  ) : (
+                    <SignedOutRedirect to="/sign-in?next=/admin/access" />
+                  )
                 }
               />
               <Route
@@ -476,7 +492,7 @@ function SessionApp() {
                       <Outlet />
                     </SubscriptionGate>
                   ) : (
-                    <Navigate
+                    <SignedOutRedirect
                       to={
                         pathname === "/app" && searchParams.has("plans")
                           ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
@@ -487,7 +503,6 @@ function SessionApp() {
                                 : pathname,
                             )}`
                       }
-                      replace
                     />
                   )
                 }

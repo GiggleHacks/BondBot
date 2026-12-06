@@ -61,6 +61,10 @@ export const authCapabilitiesSchema = z.object({
   registrationOpen: z.boolean().optional(),
   firstAccountSetup: z.boolean().optional(),
   billing: z.boolean().optional(),
+  /** False when the web app hides its sign-up page; omitted by older servers, which means shown. */
+  signUpPage: z.boolean().optional(),
+  /** Where the web app sends a signed-out visitor instead of sign-in; null or omitted means nowhere. */
+  signedOutRedirectUrl: z.string().url().nullable().optional(),
   /** WebAuthn relying party ID; null or omitted when this server does not offer passkeys. */
   passkeyRpId: z.string().min(1).nullable().optional(),
   /** Native apps this domain vouches for; omitted by older servers, which means none. */
@@ -160,3 +164,10 @@ export async function runWithIdentityConfirmation<T>(
 export function identityConfirmationProviders(security: AccountSecurity): SignInProvider[] {
   return security.sso && security.ssoLinked ? [{ id: "oidc", name: security.sso.name }] : [];
 }
+
+export const SignedOutAccessSchema = z.object({
+  signUpPage: z.boolean(),
+  hideSignIn: z.boolean(),
+  signedOutRedirectUrl: z.string().max(2_048).nullable(),
+});
+export type SignedOutAccess = z.infer<typeof SignedOutAccessSchema>;

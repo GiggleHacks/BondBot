@@ -5,11 +5,7 @@ import { join } from "node:path";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadEnv, parseExtraAuthOrigins, withEnvOverrides } from "./env.js";
-
-const base = {
-  DATABASE_URL: "postgres://rakazo:rakazo@127.0.0.1:5433/rakazo",
-  NODE_ENV: "test",
-};
+import { baseTestEnv as base } from "./test-env.js";
 
 describe("loadEnv", () => {
   it("allows first-account setup when signups are disabled with 0", () => {

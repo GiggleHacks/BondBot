@@ -1131,6 +1131,11 @@ model DeploymentSettings {
   /// Provider id for new computers chosen in Settings; null keeps SANDBOX_PROVIDER.
   computerProvider                String?
   computerProviderCipher          String?
+  /// Web only: false hides the sign-up page. Set in Settings > Labs by an admin.
+  signUpPage                      Boolean  @default(true)
+  /// Web only: true sends signed-out visitors to signedOutRedirectUrl; implies no sign-up page.
+  hideSignIn                      Boolean  @default(false)
+  signedOutRedirectUrl            String?
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 

@@ -1,15 +1,27 @@
 #!/bin/bash
-# Build a signed, notarized BondBot macOS DMG on this Mac.
+# Build BondBot for macOS on this Mac.
+#   scripts/build-macos.sh            signed .app for local use (no notarization, no DMG)
+#   scripts/build-macos.sh --release  signed, notarized and stapled DMG
+#   --replace                         also install the .app over /Applications/BondBot.app
 #
-# Reads the repo's untracked .env for the signing values (APPLE_ID, APPLE_TEAM_ID,
-# APPLE_APP_SPECIFIC_PASSWORD, APP_IDENTITY) and for:
-#   BONDBOT_SERVER_SSH  ssh target of the self-hosted server; its .env API_URL becomes the app's server
-#   BONDBOT_CLOUD_URL   server URL used when RAKAZO_CLOUD_URL is unset and the server can't be read
-# RAKAZO_CLOUD_URL on the command line wins over both.
+# Reads the repo's untracked .env for the signing values (APP_IDENTITY; APPLE_ID, APPLE_TEAM_ID,
+# APPLE_APP_SPECIFIC_PASSWORD for --release) and BONDBOT_CLOUD_URL, the server the app connects to.
+# RAKAZO_CLOUD_URL on the command line wins.
 #
-# Takes several minutes (build + notarization); run it in the background:
+# Takes several minutes (more with --release); run it in the background:
 #   scripts/build-macos.sh > /tmp/build-macos.log 2>&1 &
 set -euo pipefail
+
+RELEASE=0
+REPLACE=0
+for arg in "$@"; do
+  case "$arg" in
+    --release) RELEASE=1 ;;
+    --replace) REPLACE=1 ;;
+    *) echo "usage: $0 [--release] [--replace]" >&2; exit 2 ;;
+  esac
+done
+INSTALLED=/Applications/BondBot.app
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$ROOT/apps/desktop"
@@ -25,17 +37,13 @@ set -a
 source "$ROOT/.env"
 set +a
 
-if [[ -z "${RAKAZO_CLOUD_URL:-}" && -n "${BONDBOT_SERVER_SSH:-}" ]]; then
-  step "Reading API_URL from the server's .env over ssh"
-  RAKAZO_CLOUD_URL="$(ssh -o ConnectTimeout=10 "$BONDBOT_SERVER_SSH" \
-    'grep -E "^API_URL=" ~/stacks/bondbot/.env | tail -1 | cut -d= -f2-' 2>/dev/null || true)"
-  [[ -n "$RAKAZO_CLOUD_URL" ]] || echo "could not read it; falling back to BONDBOT_CLOUD_URL"
-fi
 RAKAZO_CLOUD_URL="${RAKAZO_CLOUD_URL:-${BONDBOT_CLOUD_URL:-}}"
 export RAKAZO_CLOUD_URL
 
 missing=()
-for v in APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD APP_IDENTITY RAKAZO_CLOUD_URL; do
+required=(APP_IDENTITY RAKAZO_CLOUD_URL)
+((RELEASE)) && required+=(APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD)
+for v in "${required[@]}"; do
   [[ -n "${!v:-}" ]] || missing+=("$v")
 done
 ((${#missing[@]} == 0)) || fail "missing: ${missing[*]}"
@@ -50,15 +58,35 @@ pnpm --dir "$ROOT" --filter @rakazo/web build
 step "Building the desktop app"
 pnpm --dir "$DESKTOP" build
 
-step "Packaging, signing and notarizing the DMG"
-(cd "$DESKTOP" && pnpm exec electron-builder --mac dmg --arm64 --publish never -c.forceCodeSigning=true)
+if ((RELEASE)); then
+  step "Packaging, signing and notarizing the DMG"
+  (cd "$DESKTOP" && pnpm exec electron-builder --mac dmg --arm64 --publish never -c.forceCodeSigning=true)
+else
+  step "Packaging and signing the app (not notarized)"
+  (cd "$DESKTOP" && pnpm exec electron-builder --mac dir --arm64 --publish never \
+    -c.forceCodeSigning=true -c.mac.notarize=false)
+fi
 
 step "Verifying $APP"
 codesign --verify --deep --strict "$APP"
-xcrun stapler validate "$APP"
-spctl -a -vv "$APP"
+if ((RELEASE)); then
+  xcrun stapler validate "$APP"
+  spctl -a -vv "$APP"
+fi
 codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q "com.apple.security.device.audio-input" ||
   fail "microphone entitlement missing"
 
+if ((REPLACE)); then
+  step "Replacing $INSTALLED"
+  osascript -e 'tell application id "dev.bondbot.desktop" to quit' 2>/dev/null || true
+  pkill -x BondBot 2>/dev/null || true
+  # /Applications is usually writable by admins; fall back to sudo when it isn't.
+  SUDO=""
+  if [[ ! -w /Applications ]] || { [[ -e "$INSTALLED" ]] && [[ ! -w "$INSTALLED" ]]; }; then SUDO=sudo; fi
+  $SUDO rm -rf "$INSTALLED"
+  $SUDO ditto "$APP" "$INSTALLED"
+  echo "installed $INSTALLED"
+fi
+
 step "Done"
-ls -1 "$DESKTOP"/out/*.dmg
+if ((RELEASE)); then ls -1 "$DESKTOP"/out/*.dmg; else echo "$APP"; fi
