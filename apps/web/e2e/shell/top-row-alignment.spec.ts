@@ -110,7 +110,6 @@ for (const shell of [false, true]) {
       [
         page.getByTestId("minimize-bots-sidebar"),
         page.getByTestId("sidebar-search-trigger"),
-        page.getByRole("button", { name: "Activity" }),
         page.getByTestId("create-menu-trigger"),
         page.getByTestId("call-button"),
         page.getByRole("button", { name: "Meetings" }),
@@ -195,15 +194,14 @@ test("the mobile chat header keeps its buttons 36px on one line", async ({ page 
   });
   await page.reload();
 
+  const closeNav = page.getByRole("button", { name: "Close navigation" });
+  if (await closeNav.isVisible()) await closeNav.click();
+
   const pill = page.getByTestId("bot-settings-trigger");
   await expect(pill).toBeVisible();
   const centreY = (await box(pill)).centreY;
   await expectIconButtons(
-    [
-      page.getByRole("button", { name: "Open navigation" }),
-      page.getByTestId("call-button"),
-      page.getByRole("button", { name: "Meetings" }),
-    ],
+    [page.getByRole("button", { name: "Open navigation" }), page.getByTestId("header-more")],
     centreY,
   );
   const header = await page.getByTestId("chat-header").boundingBox();

@@ -808,7 +808,7 @@ test("imports bots from their Rakazo exports", async ({ page, browser }, testInf
 
   // The .zip of both garden bots lists each of them, ticked.
   const fromZip = await openImport(page);
-  await origin(fromZip, "Rakazo").click();
+  await origin(fromZip, "BondBot").click();
   const zipBatch = fromZip.getByTestId("agent-import-rakazo");
   await zipBatch.getByTestId("agent-import-rakazo-file").setInputFiles(zipped);
   for (const name of ["Juniper", "Otter"]) {

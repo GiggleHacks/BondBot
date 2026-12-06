@@ -321,7 +321,7 @@ test("prefills the stored OAuth client ID when editing an MCP server", async ({
     .context()
     .route("**/rpc/mcp/assignments/all", (route) => route.fulfill({ json: { json: [] } }));
 
-  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrations(page);
   await openIntegrationsAdd(page, "Manage MCP servers");
   const dialog = page.getByRole("dialog", { name: "MCP servers", exact: true });
   await dialog.getByRole("button", { name: "Actions for Notes MCP", exact: true }).click();

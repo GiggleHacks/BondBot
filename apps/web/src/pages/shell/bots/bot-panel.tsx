@@ -740,6 +740,7 @@ export function BotSettings({
                   modelFocusPending.current = true;
                   setSettingsOpen(true);
                 }}
+                aria-label={t`Jump to model settings`}
                 title={t`Jump to model settings`}
                 className="rounded-xl bg-muted/50 px-2.5 py-2 text-left transition-colors hover:bg-muted/80"
               >
@@ -798,7 +799,9 @@ export function BotSettings({
                     ? t`used`
                     : activeVpnProfile?.handshakeAgeSec != null
                       ? t`hs ${activeVpnProfile.handshakeAgeSec}s`
-                      : (computerStatus?.state ?? t`ready`)}
+                      : computerStatus?.state === "error"
+                        ? t`unavailable`
+                        : (computerStatus?.state ?? t`ready`)}
                 </div>
               </div>
             </div>
