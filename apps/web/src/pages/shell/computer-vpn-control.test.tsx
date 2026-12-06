@@ -408,4 +408,47 @@ describe("VPN status accuracy", () => {
     expect(container.textContent).toContain("VPN OFF");
     expect(container.textContent).not.toContain("VPN BLOCKED");
   });
+
+  it("renders an Ignore button for shared-IP privacy warnings in the VPN popover", () => {
+    const overview = makeOverview("vpn");
+    const ignoreOpsecWarning = vi.fn();
+    const vpn: ComputerVpnController = {
+      overview,
+      pendingBotId: null,
+      refreshVpn: vi.fn(async () => undefined),
+      setBotVpn: vi.fn(async () => null),
+      ignoreOpsecWarning,
+      opsec: [
+        {
+          id: "shared-ip:ip:203.0.113.9:bot-br,bot-other",
+          kind: "shared-ip",
+          tone: "warning",
+          botIds: ["bot-br", "bot-other"],
+          message:
+            "Warning: These two bots are sharing the same IP address: BrazilFriend and Other.",
+        },
+      ],
+    };
+
+    act(() => {
+      root.render(
+        <ComputerVpnPopover
+          botId="bot-br"
+          botName="BrazilFriend"
+          vpn={vpn}
+          trigger={<button type="button">Open VPN</button>}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain("sharing the same IP address: BrazilFriend and Other");
+    const ignoreBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="opsec-ignore-button"]',
+    );
+    expect(ignoreBtn?.textContent).toBe("Ignore");
+    act(() => {
+      ignoreBtn?.click();
+    });
+    expect(ignoreOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:bot-br,bot-other");
+  });
 });

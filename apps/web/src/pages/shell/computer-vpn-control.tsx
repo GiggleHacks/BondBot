@@ -28,6 +28,7 @@ import {
 import { useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
 import { Notice } from "../../components/Notice";
+import { OpsecWarningNotice } from "../../components/vpn/OpsecWarningNotice";
 import { VpnFallbackEditor } from "../../components/vpn/VpnFallbackEditor";
 import { VpnSwitchPromptBanner } from "../../components/vpn/VpnSwitchPromptBanner";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
@@ -539,9 +540,11 @@ export function ComputerVpnPopover({
         ) : (
           <>
             {botWarnings.map((warning) => (
-              <Notice key={warning.id} tone={warning.tone}>
-                {warning.message}
-              </Notice>
+              <OpsecWarningNotice
+                key={warning.id}
+                warning={warning}
+                onIgnore={vpn.ignoreOpsecWarning}
+              />
             ))}
             {isBotVpnBroken(botVpn) ? (
               <Notice tone={display.state === "blocked" ? "error" : "warning"}>

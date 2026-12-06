@@ -113,6 +113,20 @@ export function vpnOpsecWarnings(
   return warnings;
 }
 
+export function isOpsecWarningIgnorable(warning: OpsecWarning): boolean {
+  return warning.kind !== "leak";
+}
+
+export function filterIgnoredOpsecWarnings(
+  warnings: OpsecWarning[],
+  ignoredIds: ReadonlySet<string>,
+): OpsecWarning[] {
+  if (ignoredIds.size === 0) return warnings;
+  return warnings.filter(
+    (warning) => !isOpsecWarningIgnorable(warning) || !ignoredIds.has(warning.id),
+  );
+}
+
 /** The VPNs whose last seen exit address is the same, which makes them one identity. */
 export function duplicateProfileIps(overview: ComputerVpnOverview | null): Set<string> {
   const seen = new Map<string, number>();

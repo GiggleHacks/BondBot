@@ -5,7 +5,7 @@ import { Check, Copy } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
 import { CountryFlag } from "../CountryFlag";
-import { Notice } from "../Notice";
+import { OpsecWarningNotice } from "./OpsecWarningNotice";
 import { countryNameFor, vpnProfileLabel } from "./vpn-labels";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -128,9 +128,7 @@ export function BotNetworkCard({
         </Row>
       </div>
       {warnings.map((warning) => (
-        <Notice key={warning.id} tone={warning.tone}>
-          {warning.message}
-        </Notice>
+        <OpsecWarningNotice key={warning.id} warning={warning} onIgnore={vpn.ignoreOpsecWarning} />
       ))}
       {changeVpn
         ? changeVpn(

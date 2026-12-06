@@ -87,3 +87,50 @@ it("shows a retry state when VPN status could not be loaded", async () => {
     await cleanup();
   }
 });
+
+it("lets users ignore non-leak privacy warnings in Settings › VPN while keeping leak warnings non-ignorable", async () => {
+  const ignoreOpsecWarning = vi.fn();
+  const { container, cleanup } = await renderPanel({
+    overview: {
+      supported: true,
+      killSwitchAvailable: true,
+      hostIp: "198.51.100.1",
+      hostCountry: "US",
+      profiles: [],
+      bots: {},
+    },
+    pendingBotId: null,
+    refreshVpn: vi.fn(async () => undefined),
+    setBotVpn: vi.fn(async () => null),
+    ignoreOpsecWarning,
+    opsec: [
+      {
+        id: "shared-ip:ip:203.0.113.9:a,b",
+        kind: "shared-ip",
+        tone: "warning",
+        botIds: ["a", "b"],
+        message: "Warning: These two bots are sharing the same IP address: A and B.",
+      },
+      {
+        id: "leak:c",
+        kind: "leak",
+        tone: "error",
+        botIds: ["c"],
+        message:
+          "C's VPN is down, so it is online from the server's own IP. Lock it to its VPN to stop this.",
+      },
+    ],
+  });
+  try {
+    const warningsBox = container.querySelector('[data-testid="vpn-opsec-warnings"]');
+    expect(warningsBox?.textContent).toContain("sharing the same IP address: A and B");
+    const ignoreButtons = container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="opsec-ignore-button"]',
+    );
+    expect(ignoreButtons).toHaveLength(1);
+    await act(async () => ignoreButtons[0]?.click());
+    expect(ignoreOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:a,b");
+  } finally {
+    await cleanup();
+  }
+});

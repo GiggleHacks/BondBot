@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { CountryFlag } from "../CountryFlag";
 import { Notice } from "../Notice";
 import { SettingsGroup } from "../settings/SettingsRows";
+import { OpsecWarningNotice } from "./OpsecWarningNotice";
 import { useVpnTest } from "./use-vpn-test";
 import { useVpnSetupAction, VpnSetupGuide } from "./VpnSetupGuide";
 import { VpnTestReadout } from "./VpnTestReadout";
@@ -133,9 +134,11 @@ export function VpnSettingsPanel({
       {vpn.opsec?.length ? (
         <div className="space-y-2" data-testid="vpn-opsec-warnings">
           {vpn.opsec.map((warning) => (
-            <Notice key={warning.id} tone={warning.tone}>
-              {warning.message}
-            </Notice>
+            <OpsecWarningNotice
+              key={warning.id}
+              warning={warning}
+              onIgnore={vpn.ignoreOpsecWarning}
+            />
           ))}
         </div>
       ) : null}
