@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.26.0 / 1.28.0 (2026-12-06)  Upstream Rakazo Base Update, Security Hardening & Fleet Fixes
+
+- **Upstream Rakazo sync**: merged 206 upstream Rakazo commits (including outbound bot phone calls, chat Markdown export, MCP event watches, configurable API key & rate limits, Ukrainian locale, Claude Code/Codex plugin manifests, runtime CA certificates, and Escape-to-close overlays), preserving all BondBot features.
+- **Security & isolation hardening**: added CSRF origin enforcement on mutating `/api/fleet/*` endpoints, scoped Local Host Bridge command session grants to exact arguments with revoke-epoch re-validation, bounded file reads and `SIGKILL` timeout escalation, made supervisor VPN boot verification fail closed when the host VPN manager is unreachable, and eliminated path traversal in supervisor home snapshot paths and compiled skill entrypoints.
+- **VPN & supervisor reliability**: serialized VPN profile rotation under `RLock` to prevent Kill-Switch downgrade races, added a temporary guard routing rule during tunnel rebuilds to close IP-leak windows, fixed `_Manager.__getattr__` to raise `AttributeError`, guarded home snapshot restores against running containers and cross-device rename data loss, bounded streaming `exec` memory usage, and cleaned up orphan warm-pool directories.
+- **Fleet Mission Control & UI fixes**: aligned web `fleet-api.ts` and `ApprovalsInboxDrawer` with API contracts for overview summaries, inbox resolution, and compiled skills; fixed Fleet Wall 1s preview abort loops and blob URL leaks; fixed Fleet overview `unreadCount` off-by-one; added abort/bot-switch guards in `CompiledSkillsPanel` and `ApprovalsInboxDrawer`; and synced `WebRtcIpHandlingPolicy` into hosted Linux desktop browser policies.
+- **Performance & CI hygiene**: lazy-loaded Fleet modals, bulk action dialogs, and the bot creation dialog to trim the initial web bundle, split `vaultRoutes` out of `apps/api/src/routes/bots.ts` under the 1,000-line limit, normalized web type-scale tokens across Fleet and bulk components, updated all 17 desktop locale catalogs and iOS screenshot catalog entries, and fixed native capture and stealth GPU tests.
+
 ## v0.25.0 / 1.27.0 (2026-12-06)  VPN Stealth 2.0, Fleet Mission Control, Multi-Bot Creation & Persistent Login
 
 - **VPN Stealth 2.0 & OPSEC hardening**: added pre-warmed VPN boot orchestration (`vpn-boot.ts`), modular host VPN manager (`rakazo_vpn_*.py`) with `corrupt` tunnel state handling, `computer/rotateVpn` and `computer/clearVpnCooldown` endpoints, OPSEC audit trails and auto-rotation guards, plus **Dismiss all** for VPN privacy warnings.
