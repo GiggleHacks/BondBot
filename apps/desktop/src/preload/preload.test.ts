@@ -211,9 +211,9 @@ describe("desktop preload bridge", () => {
   });
 
   it("forwards server switch transition payloads without leaking the IPC event", () => {
-    const listeners: Array<(event: unknown, payload: unknown) => void> = [];
-    const on = vi.fn((_channel: string, handler: (event: unknown, payload: unknown) => void) => {
-      listeners.push(handler);
+    const listeners = new Map<string, (event: unknown, payload: unknown) => void>();
+    const on = vi.fn((channel: string, handler: (event: unknown, payload: unknown) => void) => {
+      listeners.set(channel, handler);
     });
     const off = vi.fn();
     const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
@@ -229,7 +229,7 @@ describe("desktop preload bridge", () => {
       toLabel: "Two",
       accentColor: "#3B82F6",
     };
-    listeners[0]?.({ sender: "ipc-event" }, transition);
+    listeners.get("desktop.server.transition")?.({ sender: "ipc-event" }, transition);
     expect(received).toEqual([transition]);
 
     unsubscribe();
@@ -237,9 +237,9 @@ describe("desktop preload bridge", () => {
   });
 
   it("forwards server visibility payloads without leaking the IPC event", () => {
-    const listeners: Array<(event: unknown, payload: unknown) => void> = [];
-    const on = vi.fn((_channel: string, handler: (event: unknown, payload: unknown) => void) => {
-      listeners.push(handler);
+    const listeners = new Map<string, (event: unknown, payload: unknown) => void>();
+    const on = vi.fn((channel: string, handler: (event: unknown, payload: unknown) => void) => {
+      listeners.set(channel, handler);
     });
     const off = vi.fn();
     const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
@@ -248,8 +248,8 @@ describe("desktop preload bridge", () => {
     const received: unknown[] = [];
     const unsubscribe = bridge.server!.onVisibility!((payload) => received.push(payload));
     expect(on).toHaveBeenCalledWith("desktop.server.visibility", expect.any(Function));
-    listeners[0]?.({ sender: "ipc-event" }, { visible: false });
-    listeners[0]?.({ sender: "ipc-event" }, { visible: true });
+    listeners.get("desktop.server.visibility")?.({ sender: "ipc-event" }, { visible: false });
+    listeners.get("desktop.server.visibility")?.({ sender: "ipc-event" }, { visible: true });
     expect(received).toEqual([{ visible: false }, { visible: true }]);
 
     unsubscribe();
