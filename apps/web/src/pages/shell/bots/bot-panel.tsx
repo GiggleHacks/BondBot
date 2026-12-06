@@ -594,70 +594,68 @@ export function BotSettings({
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
+        <PanelHeader align="end">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
+            >
+              <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {email && !email.address && !claimingEmail ? (
+                <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
+                  <Trans>Get an email address</Trans>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                onClick={() => {
+                  setError(null);
+                  onExport().catch((err: unknown) => setError(errorText(err)));
+                }}
+              >
+                <Trans>Export</Trans>
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={onClear}>
+                <Trans>Clear conversation</Trans>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {headerButtons}
+        </PanelHeader>
         <div data-testid="bot-profile-header" className="pb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="shrink-0">
-                <AvatarStudioPopover
-                  value={color}
-                  identity={bot.id}
-                  status={bot.status}
-                  size={36}
-                  onGenerate={canGenerateAvatar ? askForPictures : undefined}
-                  avatarSet={avatarSet}
-                  onChange={(newColor, nextAvatarSet) => {
-                    setColor(newColor);
-                    if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
-                    void enqueueSave({
-                      color: newColor,
-                      ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
-                    });
-                  }}
-                />
-              </div>
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                <InlineProfileField
-                  label={t`Name`}
-                  editLabel={t`Edit name`}
-                  value={name}
-                  maxLength={BOT_NAME_MAX_LENGTH}
-                  className="text-heading3 font-semibold"
-                  onCommit={(value) => {
-                    if (!value.trim()) return;
-                    setName(value.trim());
-                    void enqueueSave({ name: value });
-                  }}
-                />
-                {usage}
-              </div>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="shrink-0">
+              <AvatarStudioPopover
+                value={color}
+                identity={bot.id}
+                status={bot.status}
+                size={36}
+                onGenerate={canGenerateAvatar ? askForPictures : undefined}
+                avatarSet={avatarSet}
+                onChange={(newColor, nextAvatarSet) => {
+                  setColor(newColor);
+                  if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
+                  void enqueueSave({
+                    color: newColor,
+                    ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
+                  });
+                }}
+              />
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
-                >
-                  <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  {email && !email.address && !claimingEmail ? (
-                    <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
-                      <Trans>Get an email address</Trans>
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem
-                    onClick={() => {
-                      setError(null);
-                      onExport().catch((err: unknown) => setError(errorText(err)));
-                    }}
-                  >
-                    <Trans>Export</Trans>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onClick={onClear}>
-                    <Trans>Clear conversation</Trans>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {headerButtons}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <InlineProfileField
+                label={t`Name`}
+                editLabel={t`Edit name`}
+                value={name}
+                maxLength={BOT_NAME_MAX_LENGTH}
+                className="text-heading3 font-semibold"
+                onCommit={(value) => {
+                  if (!value.trim()) return;
+                  setName(value.trim());
+                  void enqueueSave({ name: value });
+                }}
+              />
+              {usage}
             </div>
           </div>
           {email && (email.address || claimingEmail) ? (
