@@ -946,6 +946,9 @@ class _Manager:
     def __getattr__(self, name: str):
         return globals()[name]
 
+    def __setattr__(self, name: str, value) -> None:
+        globals()[name] = value
+
 
 rakazo_vpn_http.manager = rakazo_vpn_tunnels.manager = rakazo_vpn_rotation.manager = _Manager()
 
