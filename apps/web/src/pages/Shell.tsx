@@ -27,6 +27,7 @@ import { useBackLayer } from "../lib/use-back-layer";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import { BotUsageLine } from "./shell/bots/bot-usage-line";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
+import { markPendingFocusBot } from "./shell/bots/create-bot-in-space";
 import { createBotWithVpn } from "./shell/bots/create-bot-with-vpn";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
@@ -188,6 +189,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
   const pages = usePagesForChat();
+  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     userId,
     isMobile: isMobileSidebar,
@@ -198,6 +200,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botSections,
     searchQuery: search.query,
     now: snoozeNow,
+    openSpaceChat: openSpaceChatRef,
   });
   const allSidebarBots = useMemo(() => {
     const byId = new Map<string, BulkBotTarget>();
@@ -296,7 +299,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useBackLayer(computerOpen, () => setComputerOpen(false), isMobileSidebar);
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
-  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const rosterSignals = useSpaceBootstrap({
     roster,
     thread,
@@ -691,7 +693,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     navigate(`/app/${bot.id}`);
     setPanel(null);
   }
-
   function triggerCreatedBotsFx(created: readonly Bot[]) {
     if (created.length === 0) return;
     setEnteringBatch((current) => ({
@@ -707,13 +708,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     client: RpcClient,
     onItemCreated?: (index: number) => void,
   ) {
+    const targetSpaceId = inputs[0]?.spaceId;
+    const revision = navigationRevision.current;
     const isFirstBot = botsRef.current.length === 0;
     const created: Bot[] = [];
     try {
       for (let i = 0; i < inputs.length; i += 1) {
         const bot = await createBotWithVpn(client, inputs[i]!, vpn.refreshVpn);
         created.push(bot);
-        roster.addCreatedBot(bot);
+        if (!targetSpaceId) roster.addCreatedBot(bot);
         onItemCreated?.(i);
       }
     } catch (error) {
@@ -723,10 +726,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       throw error;
     }
     const primary = created[0];
+    dialogs.setCreateBotOpen(false);
+    if (targetSpaceId) {
+      if (primary && navigationRevision.current === revision) {
+        markPendingFocusBot(primary.id);
+        openSpaceChat(targetSpaceId, `/app/${primary.id}`);
+      }
+      return;
+    }
     if (primary) {
       openCreatedBot(primary);
     }
-    dialogs.setCreateBotOpen(false);
     triggerCreatedBotsFx(created);
     if (primary) {
       await composer.startFocusPrompt(primary.id, isFirstBot);
@@ -1034,7 +1044,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     </BotsSidebarLayout>
   );
 
-  // Render nothing until the first bot list lands so the chat chrome does not flash a bot-less state.
   return (
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (

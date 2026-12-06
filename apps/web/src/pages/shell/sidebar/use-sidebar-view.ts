@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
+import type { RefObject } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useDesktopBadge } from "../../../lib/platform/use-desktop-badge";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../../../lib/preferences/bots-sidebar-pref";
 import type { SnoozedChat } from "./snoozed-chats";
 import { countUnreadChats, sidebarGroupsForSpaces } from "./space-sidebar";
+import { useDesktopRecentBots } from "./use-desktop-recent-bots";
 
 /**
  * What the sidebar shows: whether it is collapsed or hidden, every space's chats grouped for the roster, the
@@ -26,6 +28,7 @@ export function useSidebarView({
   botSections,
   searchQuery,
   now,
+  openSpaceChat,
 }: {
   userId: string | undefined;
   isMobile: boolean;
@@ -36,6 +39,7 @@ export function useSidebarView({
   botSections: BotSection[];
   searchQuery: string;
   now: number;
+  openSpaceChat: RefObject<(spaceId: string, path: string) => void>;
 }) {
   const { t } = useLingui();
   // Read while rendering, so returning to chats does not animate the sidebar shut.
@@ -102,6 +106,7 @@ export function useSidebarView({
     [sidebarSpaces, now],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
+  useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
   const snoozed: SnoozedChat[] = sidebarSpaces.flatMap((space) => [
     ...space.bots
       .filter((chat) => chatSnoozed(chat, now))

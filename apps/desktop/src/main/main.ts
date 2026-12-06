@@ -546,7 +546,7 @@ async function recoverFromCrashedSave(
   showSetupWindow(message);
   return message;
 }
-function reopenAppWindow(focusComposer = false) {
+function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
   if (isSetupSaveInProgress()) return;
   if (desktop.currentTargetUrl === null) {
     showSetupWindow(desktop.setupError);
@@ -558,10 +558,10 @@ function reopenAppWindow(focusComposer = false) {
     if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();
     if (focusComposer) focusDesktopComposer(desktop.mainWindow);
+    if (desktop.mainWindow) afterOpen?.(desktop.mainWindow);
   });
 }
-// A second launch on Linux/Windows would rerun host-computer setup, overwrite
-// the saved token and restart the local stack under the running instance.
+// A duplicate launch could overwrite host-computer pairing and restart the running app's stack.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const deepLinks = hasSingleInstanceLock
   ? registerDeepLinkHandlers(app, {

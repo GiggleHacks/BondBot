@@ -65,6 +65,7 @@ import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useLiveArrivals } from "./use-live-arrivals";
@@ -855,6 +856,7 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "app_connect" ||
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
+                                      block.kind === "phone_call" ||
                                       block.kind === "routine_event",
                                   ) || pageView.pages.has(message.id)
                                     ? "w-full"
@@ -916,18 +918,11 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
-                  {!peerReceipt && messageReactions ? (
-                    <div data-testid="message-reactions" className="mt-1 flex flex-wrap gap-1">
-                      {[...messageReactions].map(([emoji, count]) => (
-                        <span
-                          key={emoji}
-                          className="rounded-full border border-border bg-muted px-2 py-0.5 text-label"
-                        >
-                          {emoji}
-                          {count > 1 ? ` ${count}` : ""}
-                        </span>
-                      ))}
-                    </div>
+                  {!peerReceipt ? (
+                    <MessageReactionChips
+                      reactions={messageReactions}
+                      align={message.role === "user" ? "end" : "start"}
+                    />
                   ) : null}
                 </div>
               </Fragment>

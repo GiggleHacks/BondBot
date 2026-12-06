@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -5,7 +6,9 @@ import { ContextMenu, toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
+import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { errorText } from "../../../lib/query/user-error";
 import type { PendingVpnChoice } from "../computer-vpn-control";
 import { resolveBotVpnDisplay } from "../computer-vpn-control";
 import type { ShellDialogsState } from "../shell-dialogs";
@@ -154,6 +157,7 @@ export function ChatContextMenu({
   vpn?: ComputerVpnController;
   onTeamVpnConfirm?: (choice: PendingVpnChoice) => void;
 }) {
+  const { t } = useLingui();
   if (bot && bulkBots.length >= 1 && bulkBots.some((item) => item.id === bot.id)) {
     const runQuickBulk = (
       label: string,
@@ -365,6 +369,23 @@ export function ChatContextMenu({
           await refreshBots();
           navigate(singleBot ? `/app/${copy.id}` : `/app/g/${copy.id}`);
         });
+      }}
+      onExportChat={() => {
+        onClose();
+        const toastId = toast.loading(t`Exporting chat…`);
+        rpc.threads
+          .exportMarkdown(bot ? { botId: bot.id } : { groupId: group!.id })
+          .then(({ fileName, markdown }) => {
+            toast.dismiss(toastId);
+            downloadArtifactBytes(
+              fileName,
+              "text/markdown;charset=utf-8",
+              new TextEncoder().encode(markdown),
+            );
+          })
+          .catch((error: unknown) =>
+            toast.error(errorText(error, t`Could not export chat`), { id: toastId }),
+          );
       }}
       onClear={() => {
         dialogs.setClearTarget(target);

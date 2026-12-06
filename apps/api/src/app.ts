@@ -44,6 +44,7 @@ import {
   createRunSandbox,
   createTicketChangeNotifier,
   drainRuns,
+  fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
@@ -114,9 +115,11 @@ import { createClientIpResolver, defaultTrustedProxies } from "./http/client-ip.
 import { startHourlySweep } from "./http/hourly-sweep.js";
 import { mountAppHttp } from "./http/mount-app-http.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
+import { withListedServers } from "./integrations/plugin-submissions.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
+import { apiPhoneCalls } from "./phone-calls/app-phone-calls.js";
 import type { RouterDeps } from "./router.js";
 import { createRouter, routerEnv } from "./router.js";
 import { organizationLoginBrowser } from "./spaces/organization-login-browser.js";
@@ -420,6 +423,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const auth = createAuth(prisma, {
     mcpOAuthPlugins: mcpAuth?.plugins,
     directoryProvisioning: Boolean(directory),
+    apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
@@ -481,8 +485,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     PAYMENT_WALLET_PROVIDER: env.paymentWalletProvider,
     PAYMENT_WALLET_CLIENT_ID: env.paymentWalletClientId,
   });
-  // One cache serves models.list, selection validation, and run-time model
-  // resolution alike, so a list call warms the run path in this process.
+  // One cache serves models.list, selection checks and run model resolution: a list warms runs.
   const codexCatalog = new CodexCatalogCache();
   // The computers bots may reach: paired desktops, and this server's own screen when it has one.
   const botUserDevices =
@@ -493,9 +496,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       url: env.sandboxOptions.hostComputerUrl,
       token: env.sandboxOptions.hostComputerToken,
     });
+  const phoneCalls = await apiPhoneCalls({ ...foundation, jobs, notifications, env });
   const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
+      phoneCalls: phoneCalls.service,
       analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -624,6 +629,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
   const routerDeps: RouterDeps = {
+    phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
@@ -651,7 +657,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           },
     analytics,
     experiments,
-    pluginRepoFetcher,
+    pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -674,6 +680,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     oauthLogins,
     integrationSettings,
     mcpOAuth,
+    mcpOAuthDefaults: connectors.mcpOAuthDefaults,
     mcp,
     mcpEvents: connectors.mcpEvents,
     connectors: stack.connector,
@@ -754,18 +761,17 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     runtime,
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    handleUpgrade: userDeviceHub?.handleUpgrade,
+    ...phoneCalls.serve(app, userDeviceHub),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
-        // Abort in-flight continueRun boot waits before draining jobs so stop() cannot sit
-        // on waitForComputerReady for the full boot-wait window during shared Postgres journeys.
-        // It also ends run claims at once, while ordinary requests still finish.
+        // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
+        // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
         // Kills any ffmpeg a voice note is running; the next start's sweep resumes the note.
         voiceNotes.stop();
-        // Aborted runs hand themselves back while realtime is still open to announce them.
-        const runsStopped = runs?.stop();
+        // Aborted runs and live phone calls hand themselves back while realtime is still open.
+        const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;

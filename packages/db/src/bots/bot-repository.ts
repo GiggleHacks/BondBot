@@ -15,7 +15,7 @@ import {
   initialBotMemory,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -318,12 +318,20 @@ export function createRepos(
           })
         : [];
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));
-    const { previews, newestAt } = await botThreadPreviews(prisma, threadIds);
-    const unreadCounts = await unreadCountsFor(
-      prisma,
-      actor.userId,
-      bots.map((bot) => bot.thread),
-    );
+    const profile = options.botId && bots[0]?.avatarSetPinned ? bots[0] : undefined;
+    const [{ previews, newestAt }, unreadCounts, avatarOwner] = await Promise.all([
+      botThreadPreviews(prisma, threadIds),
+      unreadCountsFor(
+        prisma,
+        actor.userId,
+        bots.map((bot) => bot.thread),
+      ),
+      profile &&
+        prisma.user.findUnique({
+          where: { id: profile.userId },
+          select: { botAvatarSet: true },
+        }),
+    ]);
     return bots.map((bot) => {
       const threadId = bot.thread?.id;
       const activeRun = primaryActiveRun(bot.runs);
@@ -340,7 +348,11 @@ export function createRepos(
         unreadCount: unreadCounts.get(mapped.threadId) ?? 0,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         ...asleepField(bot.computer),
-        ...(options.botId !== undefined && botHistory(bot)),
+        ...(options.botId !== undefined && {
+          ...botHistory(bot),
+          avatarSetPinned: bot.avatarSetPinned,
+          defaultAvatarSet: avatarOwner ? resolveBotAvatarSet(avatarOwner.botAvatarSet) : undefined,
+        }),
       };
     });
   }
@@ -717,24 +729,34 @@ export function createRepos(
       return { ...mapBot(bot), ...asleepField(bot.computer), ...botHistory(bot) };
     },
 
-    async reorderBots(actor: Actor, botIds: string[]): Promise<void> {
-      await prisma.$transaction(async (tx) => {
-        const bots = await tx.bot.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            archivedAt: null,
+    async reorderBots(actor: Actor, botIds: string[], expectedBotIds?: string[]): Promise<void> {
+      await withTransactionRetry(() =>
+        prisma.$transaction(
+          async (tx) => {
+            const bots = await tx.bot.findMany({
+              where: { spaceId: actor.spaceId, archivedAt: null },
+              orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+              select: { id: true },
+            });
+            if (
+              expectedBotIds &&
+              (expectedBotIds.length !== bots.length ||
+                bots.some(({ id }, index) => id !== expectedBotIds[index]))
+            ) {
+              throw new ClientError("CONFLICT", "The bot order changed. Refresh and try again.");
+            }
+            const existing = new Set(bots.map((bot) => bot.id));
+            if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
+              throw new IsolationError();
+            }
+            // Rosters are small. Write every position together so a partial list cannot be saved.
+            await Promise.all(
+              botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
+            );
           },
-          select: { id: true },
-        });
-        const existing = new Set(bots.map((bot) => bot.id));
-        if (existing.size !== botIds.length || botIds.some((id) => !existing.has(id))) {
-          throw new IsolationError();
-        }
-        // ponytail: rosters are small; switch to one SQL CASE update only if this becomes hot.
-        await Promise.all(
-          botIds.map((id, position) => tx.bot.update({ where: { id }, data: { position } })),
-        );
-      });
+          { isolationLevel: "Serializable" },
+        ),
+      );
     },
 
     async setBotComputer(actor: Actor, botId: string, mode: ComputerMode): Promise<Bot> {
