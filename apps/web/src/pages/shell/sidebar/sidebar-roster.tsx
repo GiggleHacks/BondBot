@@ -27,6 +27,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import type { CSSProperties } from "react";
 import { useCallback, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -82,6 +83,7 @@ export function SidebarRoster({
   activeSnapshot,
   vpn,
   bulk,
+  enteringBots,
   onDropFilesOnChat,
   mini = false,
 }: {
@@ -116,6 +118,8 @@ export function SidebarRoster({
   activeSnapshot: ThreadSnapshot | null;
   vpn?: ComputerVpnController;
   bulk?: BulkBotSelection;
+  /** Newly created bot ids mapped to their stagger index for the pixelate-in entrance. */
+  enteringBots?: ReadonlyMap<string, number>;
   onDropFilesOnChat?: (target: DirectFileTarget, files: FileList) => void;
   mini?: boolean;
 }) {
@@ -661,14 +665,23 @@ export function SidebarRoster({
                     ) : null}
                   </ContextMenuTrigger>
                 );
+                const enterIndex =
+                  item.kind === "bot" ? enteringBots?.get(item.chat.id) : undefined;
                 return (
                   <div
                     key={`${item.kind}:${item.chat.id}`}
-                    className="group/row relative"
+                    data-bot-entering={enterIndex !== undefined ? "true" : undefined}
+                    className={`group/row relative ${enterIndex !== undefined ? "rk-bot-pixel-enter" : ""}`}
                     style={{
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
+                      ...(enterIndex !== undefined
+                        ? ({ "--rk-enter-delay": `${enterIndex * 90}ms` } as CSSProperties)
+                        : {}),
                     }}
                   >
+                    {enterIndex !== undefined && item.kind === "bot" ? (
+                      <BotPixelEnterSparks color={item.chat.color} />
+                    ) : null}
                     <ChatMenu
                       target={{ kind: item.kind, id: item.chat.id }}
                       state={chatMenu}
@@ -781,6 +794,43 @@ export function SidebarRoster({
     </>
   );
 }
+
+/** Pixel squares that burst out while a newly created bot row materializes. */
+function BotPixelEnterSparks({ color }: { color: string }) {
+  const head = color.split("::")[0]?.trim() ?? "";
+  const sparkColor = /^#[0-9a-fA-F]{3,8}$/.test(head) ? head : "var(--primary)";
+  return (
+    <span
+      aria-hidden="true"
+      className="rk-bot-pixel-sparks pointer-events-none absolute inset-y-0 start-2 z-20 flex items-center"
+    >
+      {PIXEL_SPARKS.map((spark) => (
+        <span
+          key={`${spark.left}:${spark.top}`}
+          className="rk-bot-pixel-spark absolute size-1 rounded-none"
+          style={
+            {
+              left: spark.left,
+              top: spark.top,
+              backgroundColor: sparkColor,
+              "--rk-px-x": spark.x,
+              "--rk-px-y": spark.y,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </span>
+  );
+}
+
+const PIXEL_SPARKS = [
+  { x: "-8px", y: "-10px", left: "4px", top: "6px" },
+  { x: "10px", y: "-12px", left: "14px", top: "4px" },
+  { x: "-12px", y: "4px", left: "2px", top: "14px" },
+  { x: "14px", y: "8px", left: "18px", top: "18px" },
+  { x: "4px", y: "12px", left: "10px", top: "22px" },
+  { x: "18px", y: "-4px", left: "24px", top: "12px" },
+] as const;
 
 /** A space section header's name as one phrase, for accessible labels. */
 function headerName(group: { title?: string | null; subtitle?: string }): string {

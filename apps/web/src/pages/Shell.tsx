@@ -1,3 +1,4 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
 import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@rakazo/contracts";
 import { chatWoke } from "@rakazo/core";
@@ -22,6 +23,7 @@ import { PageLoading } from "../components/PageLoading";
 import { PageViewHost } from "../components/pages/PageViewHost";
 import { GlobalVpnSwitchPrompts } from "../components/vpn/VpnSwitchPromptBanner";
 import { authClient } from "../lib/auth/auth";
+import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
@@ -285,6 +287,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     onOpenBotVpn: openBot,
   });
   const [teamVpnChoice, setTeamVpnChoice] = useState<PendingVpnChoice | null>(null);
+  const [enteringBatch, setEnteringBatch] = useState<{
+    bots: ReadonlyMap<string, number>;
+    key: number;
+    durationMs: number;
+  } | null>(null);
+  useTimeout(
+    () => setEnteringBatch(null),
+    enteringBatch ? enteringBatch.durationMs : null,
+    enteringBatch?.key,
+  );
+  const enteringBots = enteringBatch?.bots;
   // On a phone, the Back gesture closes the newest open layer instead of leaving the app.
   useBackLayer(multiviewOpen, () => multiviewOpenPreference.set(false), isMobileSidebar);
   // The chat list is the phone's home screen, so it is not a Back layer (see useMobileSidebar).
@@ -678,12 +691,45 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setPanel(null);
   }
 
-  async function createBot(input: CreateBotDialogInput, client: RpcClient) {
+  function triggerCreatedBotsFx(created: readonly Bot[]) {
+    if (created.length === 0) return;
+    setEnteringBatch((current) => ({
+      bots: new Map(created.map((bot, index) => [bot.id, index])),
+      key: (current?.key ?? 0) + 1,
+      durationMs: 600 + created.length * 90,
+    }));
+    playBotCreateSounds(created.length);
+  }
+
+  async function createBot(
+    inputs: CreateBotDialogInput[],
+    client: RpcClient,
+    onItemCreated?: (index: number) => void,
+  ) {
     const isFirstBot = botsRef.current.length === 0;
-    const bot = await createBotWithVpn(client, input, vpn.refreshVpn);
-    openCreatedBot(bot);
+    const created: Bot[] = [];
+    try {
+      for (let i = 0; i < inputs.length; i += 1) {
+        const bot = await createBotWithVpn(client, inputs[i]!, vpn.refreshVpn);
+        created.push(bot);
+        roster.addCreatedBot(bot);
+        onItemCreated?.(i);
+      }
+    } catch (error) {
+      if (created.length > 0) {
+        void bestEffort("refresh bots after partial create", refreshBots());
+      }
+      throw error;
+    }
+    const primary = created[0];
+    if (primary) {
+      openCreatedBot(primary);
+    }
     dialogs.setCreateBotOpen(false);
-    await composer.startFocusPrompt(bot.id, isFirstBot);
+    triggerCreatedBotsFx(created);
+    if (primary) {
+      await composer.startFocusPrompt(primary.id, isFirstBot);
+    }
     await bestEffort("refresh bots after creating one", refreshBots());
   }
 
@@ -782,6 +828,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             activeSnapshot={activeSnapshot}
             vpn={vpn}
             bulk={bulk}
+            enteringBots={enteringBots}
             onDropFilesOnChat={(target, files) => {
               void composer.sendFilesToTarget(target, files, {
                 recordingSkillBotId: recordingSkill ? active?.id : undefined,

@@ -52,3 +52,31 @@ it("shows and picks an option whose value is empty", async () => {
     container.remove();
   }
 });
+
+it("renders the selected option icon inside the trigger when showSelectedIcon is true", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <OptionSelect
+          aria-label="Country"
+          value="jp"
+          showSelectedIcon
+          options={[
+            { value: "jp", label: "Japan", icon: <span data-testid="jp-flag">JP</span> },
+            { value: "de", label: "Germany", icon: <span data-testid="de-flag">DE</span> },
+          ]}
+          onValueChange={() => undefined}
+        />,
+      ),
+    );
+    const trigger = document.querySelector('[role="combobox"]');
+    expect(trigger?.querySelector('[data-testid="jp-flag"]')).not.toBeNull();
+    expect(trigger?.querySelector('[data-testid="de-flag"]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
