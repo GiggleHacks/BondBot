@@ -78,9 +78,15 @@ export function isRakazoContainer(
   return isManagedComputer(info, botId, spaceId, COMPUTER_IMAGE);
 }
 
+const SAFE_BOT_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
+
 export function assertBotHomePath(homePath: string, botId: string) {
+  if (!SAFE_BOT_ID_RE.test(botId) || botId === "." || botId === "..") {
+    throw new Error("computer home must be the bot's home directory");
+  }
+  const homesRoot = path.resolve(dataDir, "homes");
   const expected = path.join(dataDir, "homes", botId);
-  if (homePath !== expected) {
+  if (homePath !== expected || path.dirname(path.resolve(homePath)) !== homesRoot) {
     throw new Error("computer home must be the bot's home directory");
   }
 }

@@ -41,6 +41,7 @@ import {
 import { answerComputerRequest } from "../computers/computer-control.js";
 import type { RouterDeps } from "../router.js";
 import { listCompiledSkills, runCompiledSkill, saveCompiledSkill } from "./fleet-skills.js";
+import { crossSiteCookieRequest } from "./rpc-route.js";
 
 const PREVIEW_CACHE_TTL_MS = 900;
 const PREVIEW_CACHE_MAX_ENTRIES = 128;
@@ -58,7 +59,7 @@ export interface FleetRoutesDeps {
   artifacts: ArtifactStore;
   events: ThreadEvents;
   jobs: JobPublisher;
-  env: SupervisorVpnEnv;
+  env: SupervisorVpnEnv & Parameters<typeof crossSiteCookieRequest>[1];
   routerDeps: RouterDeps;
   sessionActor: (request: Request) => Promise<Actor | null>;
 }
@@ -257,8 +258,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       }
 
       const nextSeq = bot.thread?.nextMessageSeq ?? 0;
-      const readSeq = bot.thread ? (readSeqByThread.get(bot.thread.id) ?? 0) : 0;
-      const unreadCount = Math.max(0, nextSeq - readSeq);
+      const readSeq = bot.thread ? readSeqByThread.get(bot.thread.id) : undefined;
+      const unreadCount =
+        readSeq === undefined || nextSeq === 0 ? 0 : Math.max(0, nextSeq - 1 - readSeq);
 
       return {
         botId: bot.id,
@@ -496,6 +498,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
   });
 
   app.post("/api/fleet/inbox/resolve", async (c) => {
+    if (crossSiteCookieRequest(c.req.raw, deps.env)) {
+      return c.json({ error: "Request origin is not allowed." }, 403);
+    }
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     const body = await bestEffort("parse fleet inbox resolve request", c.req.json());
@@ -793,6 +798,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
   });
 
   app.post("/api/fleet/skills/compiled", async (c) => {
+    if (crossSiteCookieRequest(c.req.raw, deps.env)) {
+      return c.json({ error: "Request origin is not allowed." }, 403);
+    }
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     const body = await bestEffort("parse compiled skill request", c.req.json());
@@ -813,6 +821,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
   });
 
   app.post("/api/fleet/skills/compiled/:skillId/run", async (c) => {
+    if (crossSiteCookieRequest(c.req.raw, deps.env)) {
+      return c.json({ error: "Request origin is not allowed." }, 403);
+    }
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     const skillId = c.req.param("skillId");

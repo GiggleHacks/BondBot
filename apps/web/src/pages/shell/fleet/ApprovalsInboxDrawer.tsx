@@ -1,4 +1,3 @@
-import { useNow } from "@rakazo/chat-ui/hooks";
 import {
   Button,
   Dialog,
@@ -19,14 +18,13 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
-import { usePageVisible } from "../../../lib/use-page-visible";
 import { isEditableTarget } from "../shell-shortcuts";
 import type { FleetInboxItem, FleetInboxKind, FleetInboxRisk } from "./fleet-api";
-import { fetchFleetInbox, resolveFleetInboxItems } from "./fleet-api";
+import { resolveFleetInboxItems } from "./fleet-api";
 
-const POLL_MS = 5_000;
+export { useFleetInbox } from "./use-fleet-inbox";
 
 function kindBadge(kind: FleetInboxKind): {
   label: string;
@@ -65,36 +63,6 @@ function riskBadge(risk: FleetInboxRisk): string {
   if (risk === "high") return "bg-rose-500/15 text-rose-500";
   if (risk === "medium") return "bg-amber-500/15 text-amber-500";
   return "bg-emerald-500/15 text-emerald-500";
-}
-
-/**
- * Shared live inbox hook so the FleetStatusTicker badge and ApprovalsInboxDrawer
- * share the same data without duplicating network polls.
- */
-export function useFleetInbox({ enabled = true }: { enabled?: boolean }) {
-  const visible = usePageVisible();
-  const pollTick = useNow(enabled && visible ? POLL_MS : null);
-  const [items, setItems] = useState<FleetInboxItem[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const next = await fetchFleetInbox();
-      setItems(next);
-    } catch {
-      // Preserve last known items if the endpoint is temporarily unreachable.
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!enabled || !visible) return;
-    void refresh();
-  }, [enabled, visible, pollTick, refresh]);
-
-  return { items, setItems, loading, refresh };
 }
 
 /**
@@ -137,11 +105,14 @@ export function ApprovalsInboxDrawer({
         const result = await resolveFleetInboxItems(
           targets.map((item) => ({
             id: item.id,
-            botId: item.botId,
+            botId: item.botId || undefined,
+            spaceId: item.spaceId,
+            threadId: item.threadId,
             kind: item.kind,
             decision,
             runId: item.runId,
             messageId: item.messageId,
+            promptId: item.promptId,
           })),
         );
         if (result.resolvedIds.length > 0) {
@@ -183,7 +154,7 @@ export function ApprovalsInboxDrawer({
     } else if (key === "d" && selectedItem) {
       event.preventDefault();
       void resolveBatch([selectedItem], "deny");
-    } else if (key === "t" && selectedItem) {
+    } else if (key === "t" && selectedItem?.botId) {
       event.preventDefault();
       onOpenChange(false);
       onTakeoverBot(selectedItem.botId, selectedItem.spaceId);
@@ -203,7 +174,7 @@ export function ApprovalsInboxDrawer({
                 <Bell size={18} className="text-amber-500" aria-hidden="true" />
                 <span>Needs You Inbox</span>
                 {items.length > 0 ? (
-                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-500 tabular-nums">
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-label font-semibold text-amber-500 tabular-nums">
                     {items.length}
                   </span>
                 ) : null}
@@ -244,21 +215,21 @@ export function ApprovalsInboxDrawer({
           </div>
         </DialogHeader>
 
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-caption text-muted-foreground">
           <span>Shortcuts:</span>
-          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border">
+          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-caption ring-1 ring-border">
             J / K
           </kbd>
           <span>Select</span>
-          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border">
+          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-caption ring-1 ring-border">
             A
           </kbd>
           <span>Approve</span>
-          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border">
+          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-caption ring-1 ring-border">
             D
           </kbd>
           <span>Deny</span>
-          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border">
+          <kbd className="rounded bg-background px-1.5 py-0.5 font-mono text-caption ring-1 ring-border">
             T
           </kbd>
           <span>Jump to Takeover</span>
@@ -297,46 +268,48 @@ export function ApprovalsInboxDrawer({
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.tone}`}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption font-medium ${badge.tone}`}
                         >
                           <Icon size={11} aria-hidden="true" />
                           <span>{badge.label}</span>
                         </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${riskBadge(item.risk)}`}
+                          className={`rounded-full px-2 py-0.5 text-caption font-semibold uppercase ${riskBadge(item.risk)}`}
                         >
                           {item.risk} risk
                         </span>
-                        <span className="text-xs font-semibold text-foreground">
+                        <span className="text-label font-semibold text-foreground">
                           {item.botName}
                         </span>
                         {item.spaceName ? (
-                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
                             {item.spaceName}
                           </span>
                         ) : null}
                       </div>
                       <div className="text-body-sm font-medium text-foreground">{item.title}</div>
                       {item.detail ? (
-                        <p className="line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">
+                        <p className="line-clamp-3 whitespace-pre-wrap text-label text-muted-foreground">
                           {item.detail}
                         </p>
                       ) : null}
                     </button>
                     <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onOpenChange(false);
-                          onTakeoverBot(item.botId, item.spaceId);
-                        }}
-                      >
-                        <Hand size={12} aria-hidden="true" />
-                        <span>Takeover</span>
-                      </Button>
+                      {item.botId ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenChange(false);
+                            onTakeoverBot(item.botId, item.spaceId);
+                          }}
+                        >
+                          <Hand size={12} aria-hidden="true" />
+                          <span>Takeover</span>
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         variant="ghost"

@@ -234,7 +234,7 @@ function ComputerPreview({
             <div
               data-testid="computer-preview-control-tag"
               // off-scale: tag over the screen preview.
-              className="absolute bottom-2 start-2 z-10 flex items-center gap-2 rounded-full bg-black/70 py-1 pe-1 ps-2.5 text-[11px] text-white ring-1 ring-white/20"
+              className="absolute bottom-2 start-2 z-10 flex items-center gap-2 rounded-full bg-black/70 py-1 pe-1 ps-2.5 text-caption text-white ring-1 ring-white/20"
             >
               <span
                 aria-hidden="true"
@@ -257,7 +257,7 @@ function ComputerPreview({
         {taking ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[5] flex justify-center">
             {/* off-scale: tag over the screen preview. */}
-            <span className="rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20">
+            <span className="rounded-full bg-black/75 px-3 py-1 text-caption font-medium text-white shadow-sm ring-1 ring-white/20">
               Taking control…
             </span>
           </div>
@@ -271,7 +271,7 @@ function ComputerPreview({
             className="group/preview absolute inset-0 z-[5] flex cursor-pointer items-end justify-start p-2 outline-none transition-all hover:bg-black/15 hover:ring-2 hover:ring-inset hover:ring-emerald-400/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {/* off-scale: hint over the screen preview. */}
-            <span className="pointer-events-none rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm ring-1 ring-emerald-400/50 transition-opacity group-hover/preview:opacity-100 group-focus-visible/preview:opacity-100">
+            <span className="pointer-events-none rounded-full bg-black/75 px-3 py-1 text-caption font-medium text-white opacity-0 shadow-sm ring-1 ring-emerald-400/50 transition-opacity group-hover/preview:opacity-100 group-focus-visible/preview:opacity-100">
               Click to take control
             </span>
           </button>
@@ -284,7 +284,7 @@ function ComputerPreview({
                   type="button"
                   data-testid="computer-preview-release-button"
                   onClick={onRelease}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-caption font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90"
                 >
                   <Trans>Release control</Trans>
                 </button>
@@ -295,7 +295,7 @@ function ComputerPreview({
                 data-testid="computer-preview-take-control-button"
                 disabled={taking}
                 onClick={onTakeControl}
-                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90 disabled:opacity-60"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-caption font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90 disabled:opacity-60"
               >
                 {taking ? (
                   <>

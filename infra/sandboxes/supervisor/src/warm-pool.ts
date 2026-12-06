@@ -164,7 +164,7 @@ export class WarmContainerPool {
   }
 }
 
-export async function cleanupOrphanWarmContainers(docker: Docker): Promise<void> {
+export async function cleanupOrphanWarmContainers(docker: Docker, dataDir?: string): Promise<void> {
   try {
     const containers = await docker.listContainers({
       all: true,
@@ -178,5 +178,11 @@ export async function cleanupOrphanWarmContainers(docker: Docker): Promise<void>
     }
   } catch {
     // Best-effort cleanup on boot.
+  }
+  if (dataDir) {
+    await bestEffort(
+      "remove orphan warm pool home dirs",
+      rm(path.join(dataDir, "warm-pool"), { recursive: true, force: true }),
+    );
   }
 }

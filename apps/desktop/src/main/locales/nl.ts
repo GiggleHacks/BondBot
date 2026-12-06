@@ -261,4 +261,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} toestaan meldingen te tonen?",
   "{name} was removed.": "{name} is verwijderd.",
   "Move to Trash": "Verplaats naar prullenmand",
+  Remove: "Verwijderen",
+  "Remove from this device?": "Van dit apparaat verwijderen?",
+  "Saved servers": "Opgeslagen servers",
 };

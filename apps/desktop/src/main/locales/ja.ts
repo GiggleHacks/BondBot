@@ -260,4 +260,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}に通知の表示を許可しますか？",
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
+  Remove: "削除",
+  "Remove from this device?": "このデバイスから削除しますか？",
+  "Saved servers": "保存済みサーバー",
 };

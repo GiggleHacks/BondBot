@@ -223,7 +223,7 @@ export function BroadcastResultsMatrix({
 
         <div className="rk-scroll min-h-0 flex-1 overflow-auto rounded-xl border border-border">
           <table className="w-full border-collapse text-start text-body-sm">
-            <thead className="sticky top-0 z-10 bg-muted/90 text-[11px] uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
+            <thead className="sticky top-0 z-10 bg-muted/90 text-caption uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
               <tr>
                 <th className="px-3 py-2 text-start font-medium">Bot</th>
                 <th className="px-3 py-2 text-start font-medium">Status</th>
@@ -242,15 +242,15 @@ export function BroadcastResultsMatrix({
                     </td>
                     <td className="px-3 py-2.5 align-top">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${pill.className}`}
+                        className={`inline-flex rounded-full px-2 py-0.5 text-caption font-medium ${pill.className}`}
                       >
                         {pill.label}
                       </span>
                     </td>
-                    <td className="max-w-xs px-3 py-2.5 align-top text-xs text-muted-foreground">
+                    <td className="max-w-xs px-3 py-2.5 align-top text-label text-muted-foreground">
                       <div className="line-clamp-3 whitespace-pre-wrap">{row.prompt}</div>
                     </td>
-                    <td className="max-w-md px-3 py-2.5 align-top text-xs text-foreground">
+                    <td className="max-w-md px-3 py-2.5 align-top text-label text-foreground">
                       {row.error ? (
                         <span className="text-rose-500">{row.error}</span>
                       ) : row.reply ? (

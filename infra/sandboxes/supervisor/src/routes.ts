@@ -524,7 +524,6 @@ app.post("/computers/:id/exec", async (c) => {
         clearInterval(keepAlive);
       };
       try {
-        let streamedStderr = "";
         const result = await runContainerCommand(
           container,
           body.argv.length ? body.argv : ["/bin/echo", "ready"],
@@ -537,17 +536,12 @@ app.post("/computers/:id/exec", async (c) => {
             timeoutMs,
             onOutput: (chunk) => {
               if (!chunk.data) return;
-              if (chunk.stream === "stderr") streamedStderr += chunk.data;
               send({ type: chunk.stream, data: chunk.data });
             },
           },
         );
-        const timeoutNote = `command timed out after ${timeoutMs} ms\n`;
-        if (result.stderr.startsWith(streamedStderr)) {
-          const extra = result.stderr.slice(streamedStderr.length);
-          if (extra) send({ type: "stderr", data: extra });
-        } else if (result.stderr.endsWith(timeoutNote) && !streamedStderr.endsWith(timeoutNote)) {
-          send({ type: "stderr", data: timeoutNote });
+        if (result.stderr) {
+          send({ type: "stderr", data: result.stderr });
         }
         send({ type: "exit", code: result.code });
       } catch (error) {

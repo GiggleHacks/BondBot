@@ -243,4 +243,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "อนุญาตให้ {name} แสดงการแจ้งเตือนหรือไม่",
   "{name} was removed.": "{name} ถูกลบแล้ว",
   "Move to Trash": "ย้ายไปที่ถังขยะ",
+  Remove: "ลบออก",
+  "Remove from this device?": "ลบออกจากอุปกรณ์นี้หรือไม่?",
+  "Saved servers": "เซิร์ฟเวอร์ที่บันทึกไว้",
 };

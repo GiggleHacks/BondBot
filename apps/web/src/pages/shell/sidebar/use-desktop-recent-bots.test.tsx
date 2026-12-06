@@ -80,6 +80,8 @@ function makeBot(day: number, spaceId: string): SpaceBot {
     preview: "",
     status: "idle",
     runErrorId: null,
+    modelProvider: null,
+    modelId: null,
     updatedAt: `2026-12-0${day}T00:00:00.000Z`,
   };
 }

@@ -7,14 +7,14 @@ import {
 } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
-import { useDeferredValue, useState } from "react";
+import { Suspense, useDeferredValue, useState } from "react";
 import { PAGE_PARAM } from "../../lib/pages/pages";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
 import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
-import { CreateBotDialog } from "./bots/create-bot-dialog";
 import type { CommandPaletteAction } from "./command-palette";
 import { CommandPalette } from "./command-palette";
 import {
@@ -28,6 +28,10 @@ import {
 } from "./create-delete-dialogs";
 import type { Panel } from "./right-panel-state";
 import type { ComputerVpnController } from "./use-computer-vpn";
+
+const CreateBotDialog = lazyComponent(() =>
+  import("./bots/create-bot-dialog").then((module) => module.CreateBotDialog),
+);
 
 type ChatTarget = { kind: "bot"; chat: Bot } | { kind: "group"; chat: Group };
 type SectionTarget = { section: BotSection; spaceId: string };
@@ -277,14 +281,16 @@ export function ShellDialogs({
       />
 
       {createBotOpen ? (
-        <CreateBotDialog
-          avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
-          spaces={spaces}
-          currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
-          vpn={vpn}
-          onCancel={() => setCreateBotOpen(false)}
-          onCreate={createBot}
-        />
+        <Suspense fallback={null}>
+          <CreateBotDialog
+            avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+            spaces={spaces}
+            currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
+            vpn={vpn}
+            onCancel={() => setCreateBotOpen(false)}
+            onCreate={createBot}
+          />
+        </Suspense>
       ) : null}
 
       {newSpaceOpen ? (

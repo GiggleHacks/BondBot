@@ -250,4 +250,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} को सूचनाएँ दिखाने दें?",
   "{name} was removed.": "{name} हटा दिया गया।",
   "Move to Trash": "ट्रैश में ले जाएँ",
+  Remove: "हटाएँ",
+  "Remove from this device?": "इस डिवाइस से हटाएँ?",
+  "Saved servers": "सहेजे गए सर्वर",
 };

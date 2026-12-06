@@ -273,10 +273,10 @@ def rotate_bridge_profile(
         candidates.sort(key=lambda item: item[0])
         chosen = dict(candidates[0][1])
 
-    # Apply the policy switch first; record cooldown only once the switch succeeded.
-    bridge_state = manager.set_bridge_policy(bridge, chosen["id"], locked)
-    if previous_profile and cooldown_int > 0:
-        with manager.LOCK:
+        # Hold RLock across policy application so concurrent rotations cannot pick the same
+        # profile or overwrite a Kill Switch update made in the meantime.
+        bridge_state = manager.set_bridge_policy(bridge, chosen["id"], locked)
+        if previous_profile and cooldown_int > 0:
             now_after = int(time.time())
             cd_map = manager.STATE.setdefault("cooldowns", {})
             scope_key = norm_domain or "*"

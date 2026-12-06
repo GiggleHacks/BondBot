@@ -254,4 +254,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}이(가) 알림을 표시하도록 허용하시겠습니까?",
   "{name} was removed.": "{name}이(가) 제거되었습니다.",
   "Move to Trash": "휴지통으로 이동",
+  Remove: "제거",
+  "Remove from this device?": "이 기기에서 제거할까요?",
+  "Saved servers": "저장된 서버",
 };

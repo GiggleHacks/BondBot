@@ -241,4 +241,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "允許「{name}」顯示通知嗎？",
   "{name} was removed.": "「{name}」已被移除。",
   "Move to Trash": "丟到垃圾桶",
+  Remove: "移除",
+  "Remove from this device?": "要從此裝置移除嗎？",
+  "Saved servers": "已儲存的伺服器",
 };

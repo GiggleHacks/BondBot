@@ -40,10 +40,12 @@ export type FleetInboxItem = {
   kind: FleetInboxKind;
   botId: string;
   botName: string;
-  spaceId?: string;
+  spaceId: string;
   spaceName?: string;
+  threadId?: string;
   runId?: string;
   messageId?: string;
+  promptId?: string;
   title: string;
   detail: string;
   risk: FleetInboxRisk;
@@ -53,11 +55,14 @@ export type FleetInboxItem = {
 
 export type FleetResolveRequestItem = {
   id: string;
-  botId: string;
+  botId?: string;
+  spaceId: string;
+  threadId?: string;
   kind: FleetInboxKind;
   decision: "approve" | "deny";
   runId?: string;
   messageId?: string;
+  promptId?: string;
 };
 
 export type CompiledSkill = {
@@ -105,12 +110,20 @@ function asNumber(value: unknown, fallback = 0): number {
 }
 
 function normalizeBotStatus(raw: Record<string, unknown>): FleetBotStatus {
-  const status = asString(raw.status).toLowerCase();
-  const vpnAlert = Boolean(raw.vpnAlert || raw.vpnBroken || status === "vpn_alert");
+  const status = asString(raw.runStatus || raw.status).toLowerCase();
+  const vpnState = asString(raw.vpnState).toLowerCase();
+  const vpnAlert = Boolean(
+    raw.vpnAlert ||
+      raw.vpnBroken ||
+      status === "vpn_alert" ||
+      vpnState === "blocked" ||
+      vpnState === "fallback",
+  );
   const needsYou =
-    asNumber(raw.needsYouCount, 0) > 0 ||
+    asNumber(raw.pendingApprovalsCount ?? raw.needsYouCount, 0) > 0 ||
     status === "needs_you" ||
     status === "waiting_input" ||
+    status === "waiting_takeover" ||
     status === "needs_attention";
   if (needsYou) return "needs_you";
   if (vpnAlert) return "vpn_alert";
@@ -127,10 +140,21 @@ function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
   if (!botId) return null;
   const vpn = asRecord(rec.vpn);
   const unreadCount = asNumber(rec.unreadCount, rec.unread === true ? 1 : 0);
+  const rawStatus = asString(rec.runStatus || rec.status);
   const needsYouCount = asNumber(
-    rec.needsYouCount,
-    asString(rec.status) === "waiting_input" || asString(rec.status) === "needs_you" ? 1 : 0,
+    rec.pendingApprovalsCount ?? rec.needsYouCount,
+    rawStatus === "waiting_input" || rawStatus === "waiting_takeover" || rawStatus === "needs_you"
+      ? 1
+      : 0,
   );
+  const vpnState = asString(rec.vpnState || vpn?.state);
+  const vpnAlert =
+    asString(rec.vpnAlert || vpn?.alert) ||
+    (vpnState === "blocked"
+      ? "VPN blocked"
+      : vpnState === "fallback"
+        ? "VPN fallback active"
+        : null);
   return {
     botId,
     name: asString(rec.name, "Bot"),
@@ -138,14 +162,15 @@ function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
     spaceName: asString(rec.spaceName) || undefined,
     color: asString(rec.color) || undefined,
     status: normalizeBotStatus(rec),
-    rawStatus: asString(rec.status) || undefined,
+    rawStatus: rawStatus || undefined,
     activeToolStep: asString(rec.activeToolStep || rec.currentStep || rec.activity) || null,
     model: asString(rec.model || rec.modelId) || null,
-    vpnCountryCode: asString(rec.vpnCountryCode || vpn?.countryCode) || null,
+    vpnCountryCode: asString(rec.vpnCountryCode || rec.vpnCountry || vpn?.countryCode) || null,
     vpnCountryName: asString(rec.vpnCountryName || vpn?.countryName || vpn?.country) || null,
     vpnExitIp: asString(rec.vpnExitIp || vpn?.exitIp || vpn?.ip) || null,
-    vpnOpsecStatus: asString(rec.vpnOpsecStatus || vpn?.opsecStatus || vpn?.status) || null,
-    vpnAlert: asString(rec.vpnAlert || vpn?.alert) || null,
+    vpnOpsecStatus:
+      asString(rec.vpnOpsecStatus || vpnState || vpn?.opsecStatus || vpn?.status) || null,
+    vpnAlert,
     unreadCount,
     todayCostUsd: asNumber(rec.todayCostUsd ?? rec.costTodayUsd ?? rec.todaySpendUsd, 0),
     needsYouCount,
@@ -163,6 +188,7 @@ export async function fetchFleetOverview(signal?: AbortSignal): Promise<FleetOve
   if (!response.ok) return null;
   const payload = asRecord(await response.json());
   if (!payload) return null;
+  const summary = asRecord(payload.summary);
   const rawBots = Array.isArray(payload.bots)
     ? payload.bots
     : Array.isArray(payload.items)
@@ -172,19 +198,19 @@ export async function fetchFleetOverview(signal?: AbortSignal): Promise<FleetOve
     .map(normalizeBotSummary)
     .filter((entry): entry is FleetBotSummary => entry !== null);
   const runningCount = asNumber(
-    payload.runningCount ?? payload.workingCount,
+    summary?.workingCount ?? payload.runningCount ?? payload.workingCount,
     bots.filter((bot) => bot.status === "working").length,
   );
   const needsYouCount = asNumber(
-    payload.needsYouCount ?? payload.pendingApprovalsCount,
+    summary?.needsAttentionCount ?? payload.needsYouCount ?? payload.pendingApprovalsCount,
     bots.reduce((sum, bot) => sum + bot.needsYouCount, 0),
   );
   const vpnAlertCount = asNumber(
-    payload.vpnAlertCount,
+    summary?.vpnAlertsCount ?? payload.vpnAlertCount,
     bots.filter((bot) => bot.status === "vpn_alert" || Boolean(bot.vpnAlert)).length,
   );
   const todayCostUsd = asNumber(
-    payload.todayCostUsd ?? payload.costTodayUsd ?? payload.todaySpendUsd,
+    summary?.todayCostUsd ?? payload.todayCostUsd ?? payload.costTodayUsd ?? payload.todaySpendUsd,
     bots.reduce((sum, bot) => sum + bot.todayCostUsd, 0),
   );
   return {
@@ -193,7 +219,7 @@ export async function fetchFleetOverview(signal?: AbortSignal): Promise<FleetOve
     vpnAlertCount,
     todayCostUsd,
     bots,
-    updatedAt: asString(payload.updatedAt, new Date().toISOString()),
+    updatedAt: asString(payload.generatedAt || payload.updatedAt, new Date().toISOString()),
   };
 }
 
@@ -235,17 +261,22 @@ export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxI
     const item = asRecord(entry);
     if (!item) continue;
     const id = asString(item.id);
+    const spaceId = asString(item.spaceId);
+    if (!id || !spaceId) continue;
+    const kind = normalizeInboxKind(asString(item.kind || item.type));
     const botId = asString(item.botId);
-    if (!id || !botId) continue;
+    if (!botId && kind !== "vpn_switch") continue;
     items.push({
       id,
-      kind: normalizeInboxKind(asString(item.kind || item.type)),
+      kind,
       botId,
-      botName: asString(item.botName, "Bot"),
-      spaceId: asString(item.spaceId) || undefined,
+      botName: asString(item.botName, kind === "vpn_switch" ? "Computer VPN" : "Bot"),
+      spaceId,
       spaceName: asString(item.spaceName) || undefined,
+      threadId: asString(item.threadId) || undefined,
       runId: asString(item.runId) || undefined,
       messageId: asString(item.messageId) || undefined,
+      promptId: asString(item.promptId) || undefined,
       title: asString(item.title || item.summary, "Action required"),
       detail: asString(item.detail || item.description || item.prompt),
       risk: normalizeRisk(asString(item.risk || item.riskLevel, "medium")),
@@ -256,27 +287,59 @@ export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxI
   return items;
 }
 
+function wireKindForResolve(
+  kind: FleetInboxKind,
+): "approval" | "tool_question" | "takeover" | "vpn_switch" {
+  return kind === "captcha_takeover" ? "takeover" : kind;
+}
+
+function wireActionForResolve(
+  kind: FleetInboxKind,
+  decision: "approve" | "deny",
+): "approve" | "deny" | "cancel" | "done" | "skip" | "switch" | "decline" | "answer" {
+  if (kind === "captcha_takeover") return decision === "approve" ? "done" : "cancel";
+  if (kind === "vpn_switch") return decision === "approve" ? "switch" : "decline";
+  if (kind === "tool_question") return decision === "approve" ? "answer" : "skip";
+  return decision;
+}
+
 export async function resolveFleetInboxItems(
   items: FleetResolveRequestItem[],
 ): Promise<{ resolvedIds: string[]; failedIds: string[] }> {
+  const wireItems = items.map((item) => ({
+    id: item.id,
+    kind: wireKindForResolve(item.kind),
+    spaceId: item.spaceId,
+    ...(item.botId ? { botId: item.botId } : {}),
+    ...(item.threadId ? { threadId: item.threadId } : {}),
+    ...(item.runId ? { runId: item.runId } : {}),
+    ...(item.messageId ? { messageId: item.messageId } : {}),
+    ...(item.promptId ? { promptId: item.promptId } : {}),
+    action: wireActionForResolve(item.kind, item.decision),
+  }));
   const response = await fetch("/api/fleet/inbox/resolve", {
     method: "POST",
     credentials: "include",
     headers: withSpaceHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ items }),
+    body: JSON.stringify({ items: wireItems }),
   });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw new Error(text || `Failed to resolve inbox items (${response.status})`);
   }
   const payload = asRecord(await response.json().catch(() => ({})));
+  const failedFromWire = Array.isArray(payload?.failed)
+    ? payload.failed
+        .map((entry) => asString(asRecord(entry)?.id))
+        .filter((id): id is string => Boolean(id))
+    : Array.isArray(payload?.failedIds)
+      ? payload.failedIds.filter((id): id is string => typeof id === "string")
+      : [];
+  const failedSet = new Set(failedFromWire);
   const resolvedIds = Array.isArray(payload?.resolvedIds)
     ? payload.resolvedIds.filter((id): id is string => typeof id === "string")
-    : items.map((item) => item.id);
-  const failedIds = Array.isArray(payload?.failedIds)
-    ? payload.failedIds.filter((id): id is string => typeof id === "string")
-    : [];
-  return { resolvedIds, failedIds };
+    : items.map((item) => item.id).filter((id) => !failedSet.has(id));
+  return { resolvedIds, failedIds: failedFromWire };
 }
 
 export async function fetchComputerPreviewImage(
@@ -332,9 +395,13 @@ export async function fetchCompiledSkills(
     if (!id) continue;
     const rawStatus = asString(item.lastRunStatus);
     const lastRunStatus =
-      rawStatus === "zero_token_ok" || rawStatus === "self_healed" || rawStatus === "failed"
-        ? rawStatus
-        : null;
+      rawStatus === "zero_token_ok" || rawStatus === "ok"
+        ? "zero_token_ok"
+        : rawStatus === "self_healed" || rawStatus === "healing"
+          ? "self_healed"
+          : rawStatus === "failed"
+            ? "failed"
+            : null;
     skills.push({
       id,
       botId: asString(item.botId, botId),
@@ -404,16 +471,21 @@ export async function runCompiledSkill(
   }
   const payload = asRecord(await response.json().catch(() => ({})));
   const rawStatus = asString(payload?.status);
-  const selfHealed = Boolean(payload?.selfHealed || rawStatus === "self_healed");
-  const failed = rawStatus === "failed" || payload?.ok === false;
+  const healingRunId = asString(payload?.healingRunId);
+  const selfHealed = Boolean(payload?.selfHealed || rawStatus === "self_healed" || healingRunId);
+  const failed = rawStatus === "failed" || (payload?.ok === false && !selfHealed);
+  const stdout = asString(payload?.output || payload?.summary || payload?.stdout);
+  const stderr = asString(payload?.error || payload?.stderr);
   return {
     skillId,
-    status: failed ? "failed" : selfHealed ? "self_healed" : "zero_token_ok",
+    status: selfHealed ? "self_healed" : failed ? "failed" : "zero_token_ok",
     durationMs: asNumber(payload?.durationMs, elapsedMs),
     tokensUsed: asNumber(payload?.tokensUsed, selfHealed ? 1 : 0),
-    output: asString(payload?.output || payload?.summary) || undefined,
-    healedReason: asString(payload?.healedReason || payload?.fallbackReason) || undefined,
-    error: asString(payload?.error) || undefined,
+    output: stdout || undefined,
+    healedReason:
+      asString(payload?.healedReason || payload?.fallbackReason) ||
+      (healingRunId ? "Self-healing run triggered" : undefined),
+    error: stderr || undefined,
   };
 }
 

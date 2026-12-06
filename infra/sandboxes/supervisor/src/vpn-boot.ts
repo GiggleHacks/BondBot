@@ -36,8 +36,12 @@ export async function verifyBotVpnBeforeStart(botId: string): Promise<VpnGeoInpu
   let status: HostVpnStatusResponse;
   try {
     status = await fetchHostVpnStatus();
-  } catch {
-    return null;
+  } catch (error) {
+    // Fail closed when the host VPN socket is configured: never start a potentially VPN-locked
+    // computer unchecked while the VPN manager is unreachable or restarting.
+    throw new Error(
+      `Refusing to start computer ${botId}: host VPN manager is unreachable (${error instanceof Error ? error.message : String(error)})`,
+    );
   }
   if (!status.supported) return null;
   const bridge = computerBridgeNameFor(botId);

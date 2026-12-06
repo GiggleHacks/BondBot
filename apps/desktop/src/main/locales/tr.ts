@@ -253,4 +253,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
+  Remove: "Kaldır",
+  "Remove from this device?": "Bu cihazdan kaldırılsın mı?",
+  "Saved servers": "Kayıtlı sunucular",
 };

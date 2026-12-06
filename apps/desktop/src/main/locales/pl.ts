@@ -271,4 +271,7 @@ export const PL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Pozwolić {name} wyświetlać powiadomienia?",
   "{name} was removed.": "{name} zostało usunięte.",
   "Move to Trash": "Przenieś do kosza",
+  Remove: "Usuń",
+  "Remove from this device?": "Usunąć z tego urządzenia?",
+  "Saved servers": "Zapisane serwery",
 };

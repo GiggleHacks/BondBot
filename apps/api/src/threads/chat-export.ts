@@ -175,6 +175,9 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   delivery: omitted,
   // The first-run checklist of what an import brought over: setup, not conversation.
   import_setup: omitted,
+  // BondBot UI-only blocks: model change markers and hidden reasoning traces.
+  model_switch: omitted,
+  reasoning: omitted,
 };
 
 function blockParts<K extends MessageBlock["kind"]>(block: Block<K>): string[] {

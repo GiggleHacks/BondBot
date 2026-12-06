@@ -120,7 +120,7 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
         <div className="flex items-center gap-1.5 text-caption font-semibold text-foreground">
           <span
             aria-hidden="true"
-            className="grid size-5 place-items-center rounded-full text-[10px] font-bold"
+            className="grid size-5 place-items-center rounded-full text-caption font-bold"
             style={{ backgroundColor: shown.userBackground, color: shown.userForeground }}
           >
             Y

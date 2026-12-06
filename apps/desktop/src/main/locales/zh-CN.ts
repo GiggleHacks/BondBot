@@ -238,4 +238,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "允许“{name}”显示通知吗？",
   "{name} was removed.": "“{name}”已被移除。",
   "Move to Trash": "移到废纸篓",
+  Remove: "移除",
+  "Remove from this device?": "从此设备中移除？",
+  "Saved servers": "已保存的服务器",
 };

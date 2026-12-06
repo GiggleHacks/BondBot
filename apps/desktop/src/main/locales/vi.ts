@@ -251,4 +251,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Cho phép {name} hiện thông báo?",
   "{name} was removed.": "Đã gỡ {name}.",
   "Move to Trash": "Chuyển vào Thùng rác",
+  Remove: "Xóa",
+  "Remove from this device?": "Xóa khỏi thiết bị này?",
+  "Saved servers": "Máy chủ đã lưu",
 };

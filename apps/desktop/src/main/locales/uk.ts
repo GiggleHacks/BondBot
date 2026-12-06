@@ -88,10 +88,10 @@ export const UK_MESSAGES: Record<string, string> = {
     "Відповідь на вхід відхилено. Поверніться в Rakazo, щоб повторити.",
   "You can close this tab and return to Rakazo.":
     "Можете закрити цю вкладку й повернутися в Rakazo.",
-  "Set up Rakazo": "Налаштувати Rakazo",
-  "Quit Rakazo": "Вийти з Rakazo",
-  "Welcome to Rakazo": "Вітаємо в Rakazo",
-  "Choose where Rakazo runs.": "Виберіть, де працюватиме Rakazo.",
+  "Set up BondBot": "Налаштувати Rakazo",
+  "Quit BondBot": "Вийти з Rakazo",
+  "Welcome to BondBot": "Вітаємо в Rakazo",
+  "Choose where BondBot runs.": "Виберіть, де працюватиме Rakazo.",
   Instance: "Сервер",
   "This computer": "Цей комп'ютер",
   "Existing instance": "Наявний сервер",
@@ -254,4 +254,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Дозволити {name} показувати сповіщення?",
   "{name} was removed.": "{name} видалено.",
   "Move to Trash": "Перемістити в кошик",
+  Remove: "Видалити",
+  "Remove from this device?": "Видалити з цього пристрою?",
+  "Saved servers": "Збережені сервери",
 };

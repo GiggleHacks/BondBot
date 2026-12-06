@@ -258,4 +258,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Autoriser {name} à afficher des notifications ?",
   "{name} was removed.": "{name} a été supprimé.",
   "Move to Trash": "Placer dans la corbeille",
+  Remove: "Supprimer",
+  "Remove from this device?": "Supprimer de cet appareil ?",
+  "Saved servers": "Serveurs enregistrés",
 };

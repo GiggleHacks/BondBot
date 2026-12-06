@@ -710,7 +710,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   ) {
     const targetSpaceId = inputs[0]?.spaceId;
     const revision = navigationRevision.current;
-    const isFirstBot = botsRef.current.length === 0;
     const created: Bot[] = [];
     try {
       for (let i = 0; i < inputs.length; i += 1) {
@@ -739,7 +738,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     }
     triggerCreatedBotsFx(created);
     if (primary) {
-      await composer.startFocusPrompt(primary.id, isFirstBot);
+      await composer.startFocusPrompt(primary.id);
     }
     await bestEffort("refresh bots after creating one", refreshBots());
   }

@@ -129,7 +129,7 @@ export function SidebarHeader({
               {inboxCount > 0 ? (
                 <span
                   data-testid="fleet-inbox-badge"
-                  className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-[9px] font-bold leading-4 text-zinc-950 tabular-nums"
+                  className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-caption font-bold leading-4 text-zinc-950 tabular-nums"
                 >
                   {inboxCount}
                 </span>

@@ -42,11 +42,7 @@ import { PluginsOverlay } from "../plugins/PluginsOverlay";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 import type { ComputerVpnController } from "../shell/use-computer-vpn";
-import {
-  ComputerSettingsPanel,
-  GeneralSettingsPanels,
-  UpdatesSettingsPanel,
-} from "./AccountSettingsOverlay";
+import { ComputerSettingsPanel, GeneralSettingsPanels } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { BondBotSettingsPanel } from "./BondBotSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
