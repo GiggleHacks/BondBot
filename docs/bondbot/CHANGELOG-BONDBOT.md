@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.24.2 / 1.26.2 (2026-12-06)  Desktop updates install themselves
+
+- The desktop app installs a downloaded update on its own, and reopens, once you step away: its windows are hidden or minimised, or the computer has been idle for three minutes.
+- Servers pick up a new desktop release every 5 minutes instead of 15, and the app checks every 5 minutes too.
+
 ## v0.24.1 / 1.26.1 (2026-12-06)  Plainer server avatars, dark blue switch
 
 - Server avatars no longer carry a coloured letter badge.

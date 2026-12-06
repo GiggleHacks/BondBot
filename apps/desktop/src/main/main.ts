@@ -131,7 +131,12 @@ import {
   promptServerWindowsUpdateOnLaunch,
 } from "./updates/server-windows-launch.js";
 import { updaterEnvironment, usesServerWindowsUpdater } from "./updates/updater-environment.js";
-import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
+import {
+  applicationMenuInstaller,
+  followUpdateState,
+  installUpdate,
+  installUpdateWhenAway,
+} from "./windows/app-menu.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   createWindow,
@@ -580,6 +585,7 @@ app.whenReady().then(async () => {
     usesServerWindowsUpdater,
   );
   followUpdateState(() => installApplicationMenu());
+  installUpdateWhenAway();
   desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
   const screenDriver = screenDriverRelease(process.platform);
   const screenPermissions: ScreenPermissionApi = {
