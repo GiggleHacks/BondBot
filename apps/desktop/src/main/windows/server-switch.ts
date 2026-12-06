@@ -4,13 +4,15 @@ import type { BrowserWindow } from "electron";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { parseServerFace, writeServerFaces } from "../setup/server-faces.js";
 import { listConnectedServers, normalizeServerUrl } from "../setup/setup-config.js";
 import { destroySetupWindow, showSetupWindow, switchToSavedServer } from "../setup/setup-window.js";
 import { revealAppWindow, syncWindowBoundsFrom } from "./app-window.js";
 
 const MAX_WARM_SERVER_WINDOWS = 3;
 const SWITCH_CAPTURE_TIMEOUT_MS = 350;
-const TRANSITION_PREP_DELAY_MS = 50;
+/** Time for the incoming page to lay the outgoing picture over itself before it is shown. */
+const TRANSITION_PREP_DELAY_MS = 80;
 
 export function safeUrlOrigin(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
@@ -42,9 +44,7 @@ export async function buildSwitchTransition(
   const fromUrl = normalizeServerUrl(desktop.currentTargetUrl ?? "") ?? desktop.currentTargetUrl;
   const normalizedTarget = normalizeServerUrl(targetUrl) ?? targetUrl;
   if (fromUrl === normalizedTarget) return null;
-  const servers = listConnectedServers(desktop.currentSetup, desktop.savedServers, (url) =>
-    desktop.warmServerWindows.has(url),
-  );
+  const servers = connectedServers();
   const fromIndex = servers.findIndex((entry) => entry.serverUrl === fromUrl);
   const toIndex = servers.findIndex((entry) => entry.serverUrl === normalizedTarget);
   const fromServer = fromIndex >= 0 ? servers[fromIndex] : null;
@@ -58,6 +58,15 @@ export async function buildSwitchTransition(
     toLabel: toServer?.shortLabel ?? normalizedTarget,
     accentColor: toServer?.accentColor ?? "#3B82F6",
   };
+}
+
+function connectedServers() {
+  return listConnectedServers(
+    desktop.currentSetup,
+    desktop.savedServers,
+    (url) => desktop.warmServerWindows.has(url),
+    desktop.serverFaces,
+  );
 }
 
 export function takeWarmServerWindow(targetUrl: string): BrowserWindow | undefined {
@@ -122,17 +131,21 @@ export function emitServerListChanged() {
   }
 }
 
+/**
+ * The incoming page covers itself with the outgoing window's picture while still hidden, so
+ * showing it changes nothing on screen until its own animation starts.
+ */
 export async function revealSwitchedWindow(
   win: BrowserWindow,
   transition: DesktopServerTransition | null,
 ) {
-  if (!win.isDestroyed()) revealAppWindow(win);
-  if (desktop.replacedAppWindow !== null && !desktop.replacedAppWindow.isDestroyed()) {
-    desktop.replacedAppWindow.hide();
-  }
   if (transition && !win.isDestroyed()) {
     win.webContents.send("desktop.server.transition", transition);
     await new Promise((resolve) => setTimeout(resolve, TRANSITION_PREP_DELAY_MS));
+  }
+  if (!win.isDestroyed()) revealAppWindow(win);
+  if (desktop.replacedAppWindow !== null && !desktop.replacedAppWindow.isDestroyed()) {
+    desktop.replacedAppWindow.hide();
   }
 }
 
@@ -143,15 +156,23 @@ export function commitServerSwitchWindow() {
   emitServerListChanged();
 }
 
-export function registerServerSwitcherIpc() {
+export function registerServerSwitcherIpc(userDataDir: string) {
   handleIpc("desktop.server.change", () => {
     showSetupWindow();
   });
-  handleIpc("desktop.server.list", () =>
-    listConnectedServers(desktop.currentSetup, desktop.savedServers, (url) =>
-      desktop.warmServerWindows.has(url),
-    ),
-  );
+  handleIpc("desktop.server.list", () => connectedServers());
+  // Only the app window's own page may call, so the face belongs to the server it shows.
+  handleIpc("desktop.server.setFace", async (_event, rawFace) => {
+    const face = parseServerFace(rawFace);
+    const setup = desktop.currentSetup;
+    if (face === null || setup === null) return;
+    const key = normalizeServerUrl(setup.serverUrl) ?? setup.serverUrl;
+    const known = desktop.serverFaces.get(key);
+    if (known && JSON.stringify(known) === JSON.stringify(face)) return;
+    desktop.serverFaces.delete(key);
+    desktop.serverFaces.set(key, face);
+    await bestEffort("save the server's face", writeServerFaces(userDataDir, desktop.serverFaces));
+  });
   handleIpc("desktop.server.switchTo", async (_event, rawUrl) => {
     if (typeof rawUrl !== "string") return { ok: false, error: t("Enter a server address.") };
     const target = normalizeServerUrl(rawUrl) ?? rawUrl;

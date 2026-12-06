@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  DesktopServerFace,
   DesktopServerSummary,
   DesktopSetup,
   DesktopStackProbeResponse,
@@ -172,6 +173,20 @@ export function serversAfterSwitch(
         all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
     )
     .slice(0, MAX_SAVED_SERVERS);
+}
+
+/** Existing servers setup can offer again: the current one first, never the hosted cloud. */
+export function rememberedServers(
+  current: DesktopSetup | null,
+  saved: readonly DesktopSetup[],
+  cloudUrl: string,
+): DesktopSetup[] {
+  return [...(current === null ? [] : [current]), ...saved].filter(
+    (server, index, all) =>
+      server.mode === "existing" &&
+      server.serverUrl !== cloudUrl &&
+      all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
+  );
 }
 
 export function serializeSetup(setup: DesktopSetup, servers: readonly DesktopSetup[] = []): string {
@@ -406,6 +421,7 @@ export function listConnectedServers(
   current: DesktopSetup | null,
   saved: readonly DesktopSetup[],
   isWarm?: (serverUrl: string) => boolean,
+  faces?: ReadonlyMap<string, DesktopServerFace>,
 ): DesktopServerSummary[] {
   const byUrl = new Map<string, DesktopSetup>();
   const activeUrl =
@@ -432,6 +448,7 @@ export function listConnectedServers(
       mode: entry.mode,
       active,
       warm: !active && Boolean(isWarm?.(entry.serverUrl)),
+      ...(faces?.has(entry.serverUrl) ? { face: faces.get(entry.serverUrl) } : {}),
     };
   });
 }

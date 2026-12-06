@@ -1,11 +1,13 @@
 import type { DesktopServerSummary } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, toast } from "@rakazo/ui-web";
-import { Check, Loader2, Plus, Server } from "lucide-react";
+import { Server } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { desktopBridge } from "../../../lib/platform/desktop";
 
-const MAX_DISPLAY_PILLS = 5;
+const FACE_SIZE_PX = 96;
+const MAX_FACE_LENGTH = 48 * 1024;
 
 export function useDesktopServers() {
   const [servers, setServers] = useState<DesktopServerSummary[]>([]);
@@ -71,7 +73,6 @@ export function useDesktopServers() {
   }, []);
 
   return {
-    hasDesktopServerBridge: Boolean(desktopBridge()?.server),
     servers,
     switchingUrl,
     switchToServer,
@@ -79,193 +80,155 @@ export function useDesktopServers() {
   };
 }
 
+/** A small square copy of the account picture, or null when the browser will not hand it over. */
+async function faceDataUrl(src: string): Promise<string | null> {
+  const img = new Image();
+  if (new URL(src, window.location.href).origin !== window.location.origin) {
+    img.crossOrigin = "anonymous";
+  }
+  img.src = src;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = FACE_SIZE_PX;
+  canvas.height = FACE_SIZE_PX;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  ctx.drawImage(
+    img,
+    (img.naturalWidth - side) / 2,
+    (img.naturalHeight - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    FACE_SIZE_PX,
+    FACE_SIZE_PX,
+  );
+  const png = canvas.toDataURL("image/png");
+  if (png.length <= MAX_FACE_LENGTH) return png;
+  const jpeg = canvas.toDataURL("image/jpeg", 0.85);
+  return jpeg.length <= MAX_FACE_LENGTH ? jpeg : null;
+}
+
+/** Tells the desktop app who is signed in here, so the other servers' switchers show this face. */
+export function useReportServerFace(name: string, initials: string | null, image?: string | null) {
+  useEffect(() => {
+    const setFace = desktopBridge()?.server?.setFace;
+    if (!setFace) return;
+    let cancelled = false;
+    const report = async () => {
+      const picture = image
+        ? ((await bestEffort(
+            "copy the account picture for the server switcher",
+            faceDataUrl(image),
+          )) ?? null)
+        : null;
+      if (!cancelled) await setFace({ name, initials, image: picture });
+    };
+    void bestEffort("tell the desktop app who is signed in", report());
+    return () => {
+      cancelled = true;
+    };
+  }, [name, initials, image]);
+}
+
+/** Which server a face belongs to, pinned to the avatar's corner. */
+export function ServerBadge({
+  server,
+  small = false,
+}: {
+  server: DesktopServerSummary;
+  small?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      // off-scale: pixel-sized server marker pinned to a 38px or 30px avatar.
+      className={`pointer-events-none absolute -end-0.5 -bottom-0.5 grid place-items-center rounded-[3px] font-mono font-bold leading-none text-white ring-2 ring-sidebar ${small ? "size-3 text-[7px]" : "size-3.5 text-[8px]"}`}
+      style={{ backgroundColor: server.accentColor }}
+    >
+      {server.shortLabel.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 /**
- * Compact multi-server pills fixed to the bottom of the sidebar when 2+ servers
- * are connected on desktop, preserving a stable 1..N order as you switch.
+ * The other connected servers, one avatar each, beside the account avatar. Clicking one
+ * switches to that server; the order never changes, so an avatar stays where it was.
  */
-export function DesktopServerFooterPills({
-  mini,
+export function DesktopServerAvatars({
   servers,
   switchingUrl,
   onSelectServer,
-  onAddServer,
 }: {
-  mini: boolean;
   servers: DesktopServerSummary[];
   switchingUrl: string | null;
   onSelectServer: (serverUrl: string) => void;
-  onAddServer: () => void;
 }) {
+  const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(new Set());
   if (servers.length < 2) return null;
-  const activeServer = servers.find((entry) => entry.active);
-  const baseVisible = servers.slice(0, MAX_DISPLAY_PILLS);
-  const visibleServers =
-    activeServer && !baseVisible.some((entry) => entry.id === activeServer.id)
-      ? [...baseVisible.slice(0, MAX_DISPLAY_PILLS - 1), activeServer]
-      : baseVisible;
-  const canAdd = servers.length < MAX_DISPLAY_PILLS;
-
-  if (mini) {
-    return (
-      <div
-        data-testid="server-footer-pills"
-        className="flex flex-col items-center gap-1.5 px-1 pt-2 pb-1"
-      >
-        {visibleServers.map((server, index) => {
+  return (
+    <>
+      {servers
+        .filter((server) => !server.active)
+        .map((server) => {
           const busy = switchingUrl === server.serverUrl;
+          const face = server.face;
+          const image = face?.image && !failedImages.has(face.image) ? face.image : null;
+          const who = face?.name ? `${face.name} on ${server.shortLabel}` : server.shortLabel;
           return (
-            <IconTooltip
-              key={server.id}
-              label={`${server.label}${server.active ? " (current)" : ": Switch account"}`}
-            >
+            <IconTooltip key={server.id} label={`Switch to ${who}`}>
               <button
                 type="button"
-                data-testid={`server-pill-${index + 1}`}
-                aria-label={`Switch to ${server.label}`}
-                aria-current={server.active ? "true" : undefined}
+                data-testid="server-avatar"
+                aria-label={`Switch to ${who}`}
+                aria-busy={busy || undefined}
                 disabled={switchingUrl !== null}
                 onClick={() => onSelectServer(server.serverUrl)}
-                // off-scale: compact 32px circular server switcher pill in collapsed sidebar.
-                className={`relative grid size-8 place-items-center rounded-full text-[11px] font-semibold transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  server.active
-                    ? "bg-secondary text-foreground ring-2 ring-foreground/25"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                }`}
+                className="group/server relative size-7.5 shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
               >
                 <span
-                  aria-hidden="true"
-                  // off-scale: 20px server monogram badge inside collapsed sidebar pill.
-                  className={`size-5 rounded-full grid place-items-center text-[10px] font-bold text-white shadow-xs ${busy ? "animate-pulse" : ""}`}
-                  style={{ backgroundColor: server.accentColor }}
+                  className={`grid size-full place-items-center overflow-hidden rounded-full bg-secondary text-caption font-semibold text-secondary-foreground transition-[opacity,filter,box-shadow] duration-150 ${
+                    busy
+                      ? "opacity-100 grayscale-0"
+                      : "opacity-55 grayscale group-hover/server:opacity-100 group-hover/server:grayscale-0 group-focus-visible/server:opacity-100 group-focus-visible/server:grayscale-0"
+                  }`}
+                  style={busy ? { boxShadow: `0 0 0 2px ${server.accentColor}` } : undefined}
                 >
-                  {busy ? <Loader2 className="size-3 animate-spin" /> : server.initials}
+                  {image ? (
+                    <img
+                      src={image}
+                      alt=""
+                      className="size-full object-cover"
+                      onError={() => setFailedImages((failed) => new Set(failed).add(image))}
+                    />
+                  ) : (
+                    (face?.initials ?? server.initials)
+                  )}
                 </span>
+                <ServerBadge server={server} small />
               </button>
             </IconTooltip>
           );
         })}
-        {canAdd ? (
-          <IconTooltip label="Log into another BondBot account">
-            <button
-              type="button"
-              data-testid="server-pill-add"
-              aria-label="Log into another BondBot account"
-              disabled={switchingUrl !== null}
-              onClick={onAddServer}
-              className="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-            </button>
-          </IconTooltip>
-        ) : null}
-      </div>
-    );
-  }
-
-  return (
-    <div
-      data-testid="server-footer-pills"
-      className="flex items-center gap-1.5 overflow-x-auto px-3 pt-2 pb-0.5 [scrollbar-width:none]"
-    >
-      {visibleServers.map((server, index) => {
-        const busy = switchingUrl === server.serverUrl;
-        return (
-          <IconTooltip
-            key={server.id}
-            label={`${server.label}${server.active ? " (current)" : ": Switch server"}`}
-          >
-            <button
-              type="button"
-              data-testid={`server-pill-${index + 1}`}
-              aria-label={`Switch to ${server.label}`}
-              aria-current={server.active ? "true" : undefined}
-              disabled={switchingUrl !== null}
-              onClick={() => onSelectServer(server.serverUrl)}
-              className={`group flex min-w-0 items-center gap-1.5 rounded-full border px-2 py-1 text-caption font-medium transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                server.active
-                  ? "border-border bg-secondary text-foreground shadow-xs"
-                  : "border-transparent bg-transparent text-muted-foreground hover:border-border/70 hover:bg-accent hover:text-foreground"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                // off-scale: 16px numbered server dot inside sidebar footer pill.
-                className={`grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ${busy ? "animate-pulse" : ""}`}
-                style={{ backgroundColor: server.accentColor }}
-              >
-                {busy ? <Loader2 className="size-2.5 animate-spin" /> : index + 1}
-              </span>
-              <span className="max-w-[78px] truncate">{server.shortLabel}</span>
-            </button>
-          </IconTooltip>
-        );
-      })}
-      {canAdd ? (
-        <IconTooltip label="Connect another BondBot server">
-          <button
-            type="button"
-            data-testid="server-pill-add"
-            aria-label="Connect another BondBot server"
-            disabled={switchingUrl !== null}
-            onClick={onAddServer}
-            className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-border/80 text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-accent hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Plus className="size-3" aria-hidden="true" />
-          </button>
-        </IconTooltip>
-      ) : null}
-    </div>
+    </>
   );
 }
 
-/** Account popover section for quick server switching and connecting an additional account. */
-export function DesktopServerAccountItems({
+/** Account menu entry that connects one more server. */
+export function DesktopServerAddItem({
   servers,
   switchingUrl,
-  onSelectServer,
   onAddServer,
 }: {
   servers: DesktopServerSummary[];
   switchingUrl: string | null;
-  onSelectServer: (serverUrl: string) => void;
   onAddServer: () => void;
 }) {
   if (!desktopBridge()?.server) return null;
-
   return (
     <>
-      {servers.length > 1 ? (
-        <div className="py-0.5">
-          {servers.map((server, index) => {
-            const busy = switchingUrl === server.serverUrl;
-            return (
-              <Button
-                key={server.id}
-                variant="ghost"
-                size="lg"
-                data-testid={`account-menu-server-${index + 1}`}
-                aria-current={server.active ? "true" : undefined}
-                disabled={switchingUrl !== null}
-                className="w-full justify-start gap-2.5 font-normal"
-                onClick={() => onSelectServer(server.serverUrl)}
-              >
-                <span
-                  aria-hidden="true"
-                  // off-scale: 20px server monogram badge inside account menu row.
-                  className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
-                  style={{ backgroundColor: server.accentColor }}
-                >
-                  {busy ? <Loader2 className="size-3 animate-spin" /> : server.initials}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-start">{server.shortLabel}</span>
-                {server.active ? (
-                  <Check className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-                ) : null}
-              </Button>
-            );
-          })}
-        </div>
-      ) : null}
       <Button
         variant="ghost"
         size="lg"
