@@ -4,6 +4,7 @@ import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
 import {
+  normalizeServerUrl,
   parseStoredServers,
   parseStoredSetup,
   resolveStartupTarget,
@@ -79,6 +80,19 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   } finally {
     await handle?.close().catch(() => undefined);
   }
+}
+
+export async function removeSavedServer(
+  userDataDir: string,
+  current: DesktopSetup,
+  servers: readonly DesktopSetup[],
+  serverUrl: string,
+): Promise<DesktopSetup[] | null> {
+  const key = (url: string) => normalizeServerUrl(url) ?? url;
+  if (key(current.serverUrl) === serverUrl) return null;
+  const remaining = servers.filter((server) => key(server.serverUrl) !== serverUrl);
+  if (remaining.length === servers.length) return null;
+  return writeSetup(userDataDir, current, remaining);
 }
 
 /** Saves the setup with as many of `servers` as fit in what a read accepts; returns those. */

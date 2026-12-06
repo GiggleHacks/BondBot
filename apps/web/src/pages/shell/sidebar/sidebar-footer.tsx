@@ -35,7 +35,7 @@ import { desktopBridge } from "../../../lib/platform/desktop";
 import { useDesktopBuilds } from "../../../lib/platform/desktop-download";
 import type { Organization } from "../../../lib/spaces/organizations";
 import {
-  DesktopServerAddItem,
+  DesktopServerAccountItems,
   DesktopServerAvatars,
   useDesktopServers,
   useReportServerFace,
@@ -344,9 +344,14 @@ export function SidebarFooter({
                 <Trans>Docs</Trans>
               </a>
               <div className="my-1 border-t border-border" />
-              <DesktopServerAddItem
+              <DesktopServerAccountItems
+                onRemoveServer={serverSwitcher.removeServer}
                 servers={serverSwitcher.servers}
                 switchingUrl={serverSwitcher.switchingUrl}
+                onSelectServer={(url) => {
+                  onOpenChange(false);
+                  serverSwitcher.switchToServer(url);
+                }}
                 onAddServer={() => {
                   onOpenChange(false);
                   serverSwitcher.addServer();

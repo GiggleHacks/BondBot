@@ -1,7 +1,16 @@
+import { useLingui } from "@lingui/react/macro";
 import type { DesktopServerSummary } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, toast } from "@rakazo/ui-web";
-import { Server } from "lucide-react";
+import {
+  Button,
+  buttonVariants,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  toast,
+} from "@rakazo/ui-web";
+import { Check, Loader2, MoreHorizontal, Plus, Server } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { desktopBridge } from "../../../lib/platform/desktop";
@@ -10,6 +19,7 @@ const FACE_SIZE_PX = 96;
 const MAX_FACE_LENGTH = 48 * 1024;
 
 export function useDesktopServers() {
+  const { t } = useLingui();
   const [servers, setServers] = useState<DesktopServerSummary[]>([]);
   const [switchingUrl, setSwitchingUrl] = useState<string | null>(null);
   const refreshId = useRef(0);
@@ -64,6 +74,16 @@ export function useDesktopServers() {
     [refresh, servers, switchingUrl],
   );
 
+  const remove = desktopBridge()?.server?.remove;
+  const removeServer = (serverUrl: string) => {
+    if (!remove) return;
+    const failed = () => toast.error(t`Could not remove server.`);
+    void remove(serverUrl).then((result) => {
+      if (!result.ok) failed();
+      refresh();
+    }, failed);
+  };
+
   const addServer = useCallback(() => {
     const serverApi = desktopBridge()?.server;
     if (!serverApi?.change) return;
@@ -77,6 +97,7 @@ export function useDesktopServers() {
     switchingUrl,
     switchToServer,
     addServer,
+    removeServer: remove ? removeServer : undefined,
   };
 }
 
@@ -195,19 +216,77 @@ export function DesktopServerAvatars({
   );
 }
 
-/** Account menu entry that connects one more server. */
-export function DesktopServerAddItem({
+/** Account popover section for quick server switching and connecting an additional account. */
+export function DesktopServerAccountItems({
   servers,
   switchingUrl,
+  onSelectServer,
   onAddServer,
+  onRemoveServer,
 }: {
   servers: DesktopServerSummary[];
   switchingUrl: string | null;
+  onSelectServer: (serverUrl: string) => void;
   onAddServer: () => void;
+  onRemoveServer?: (serverUrl: string) => void;
 }) {
+  const { t } = useLingui();
   if (!desktopBridge()?.server) return null;
   return (
     <>
+      {servers.length > 1 ? (
+        <div className="py-0.5">
+          {servers.map((server, index) => {
+            const busy = switchingUrl === server.serverUrl;
+            return (
+              <div key={server.id} className="flex items-center">
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  data-testid={`account-menu-server-${index + 1}`}
+                  aria-current={server.active ? "true" : undefined}
+                  disabled={switchingUrl !== null}
+                  className="min-w-0 flex-1 justify-start gap-2.5 font-normal"
+                  onClick={() => onSelectServer(server.serverUrl)}
+                >
+                  <span
+                    aria-hidden="true"
+                    // off-scale: 20px server monogram badge inside account menu row.
+                    className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
+                    style={{ backgroundColor: server.accentColor }}
+                  >
+                    {busy ? <Loader2 className="size-3 animate-spin" /> : server.initials}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-start">{server.shortLabel}</span>
+                  {server.active ? (
+                    <Check
+                      className="text-muted-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </Button>
+                {!server.active && onRemoveServer ? (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger
+                      aria-label={t`More options for ${server.shortLabel}`}
+                      disabled={switchingUrl !== null}
+                      className={buttonVariants({ variant: "ghost", size: "icon" })}
+                    >
+                      <MoreHorizontal aria-hidden="true" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-auto">
+                      <DropdownMenuItem onClick={() => onRemoveServer(server.serverUrl)}>
+                        {t`Remove from this device`}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       <Button
         variant="ghost"
         size="lg"

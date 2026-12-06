@@ -106,6 +106,9 @@ export const ipcChannels = {
   "desktop.server.setFace":
     appPage<NonNullable<NonNullable<Desktop["server"]>["setFace"]>>(undefined),
   "desktop.server.list": appPage<NonNullable<NonNullable<Desktop["server"]>["list"]>>([]),
+  "desktop.server.remove": appPage<NonNullable<NonNullable<Desktop["server"]>["remove"]>>({
+    ok: false,
+  }),
   "desktop.server.switchTo": appPage<NonNullable<NonNullable<Desktop["server"]>["switchTo"]>>({
     ok: false,
   }),

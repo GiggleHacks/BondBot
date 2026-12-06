@@ -6,6 +6,7 @@ import {
   clearSetup,
   readSavedSetup,
   readSetup,
+  removeSavedServer,
   savedStartupTarget,
   setupFilePath,
   writeSetup,
@@ -22,6 +23,26 @@ afterEach(async () => {
 });
 
 describe("setup store", () => {
+  it("persists removal of only the selected URL without changing the active server", async () => {
+    const current = { mode: "existing", serverUrl: "https://active.example" } as const;
+    const keep = { mode: "existing", serverUrl: "https://saved.example:8443" } as const;
+    const remove = { mode: "existing", serverUrl: "https://saved.example" } as const;
+    await writeSetup(userData, current, [keep, remove]);
+    await expect(
+      removeSavedServer(userData, current, [keep, remove], remove.serverUrl),
+    ).resolves.toEqual([keep]);
+    await expect(readSavedSetup(userData)).resolves.toEqual({ setup: current, servers: [keep] });
+  });
+
+  it("refuses to remove the active URL", async () => {
+    const current = { mode: "existing", serverUrl: "https://active.example" } as const;
+    await writeSetup(userData, current, []);
+    await expect(
+      removeSavedServer(userData, current, [current], current.serverUrl),
+    ).resolves.toBeNull();
+    await expect(readSetup(userData)).resolves.toEqual(current);
+  });
+
   it("reports no setup before the first run", async () => {
     await expect(readSetup(userData)).resolves.toBeNull();
   });
