@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HostBridgeConfirmDecision } from "./host-bridge.js";
 import { createLocalHostBridge } from "./host-bridge.js";
@@ -141,5 +142,71 @@ describe("local host bridge", () => {
     });
     expect(okResult).toMatchObject({ ok: true, exitCode: 0, stdout: "On branch main\n" });
     expect(execCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("scopes command session grants to exact arguments and aborts pending confirms on revoke", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-host-bridge-"));
+    const workspace = path.join(tempRoot, "workspace");
+    await mkdir(workspace, { recursive: true });
+
+    const execCommand = vi.fn(async () => ({
+      ok: true,
+      exitCode: 0,
+      stdout: "ok\n",
+      stderr: "",
+      timedOut: false,
+    }));
+    const decisions: HostBridgeConfirmDecision[] = [
+      "allow-once", // enable
+      "allow-once", // authorizePath
+      "allow-session", // node --version
+      "deny", // node -e ... must prompt again and be denied!
+    ];
+    const confirm = vi.fn(async () => decisions.shift() ?? "deny");
+    const bridge = createLocalHostBridge({ userDataDir: tempRoot, confirm, execCommand });
+    activeBridge = bridge;
+
+    await bridge.enable();
+    await bridge.authorizePath(workspace);
+
+    expect(
+      (await bridge.runCommand({ command: "node", args: ["--version"], cwd: workspace })).ok,
+    ).toBe(true);
+    // Exact same command + args reuses the session grant without re-prompting.
+    expect(
+      (await bridge.runCommand({ command: "node", args: ["--version"], cwd: workspace })).ok,
+    ).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(3);
+
+    // Different args must NOT reuse the session grant.
+    const differentArgs = await bridge.runCommand({
+      command: "node",
+      args: ["-e", "process.exit(0)"],
+      cwd: workspace,
+    });
+    expect(differentArgs.ok).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(4);
+    expect(execCommand).toHaveBeenCalledTimes(2);
+
+    // Revoking while a confirm dialog is pending rejects the late confirmation.
+    const pendingEnable = deferred<HostBridgeConfirmDecision>();
+    const pendingAuth = deferred<HostBridgeConfirmDecision>();
+    const queue = [pendingEnable, pendingAuth];
+    const pendingConfirm = vi.fn(() => queue.shift()!.promise);
+    const bridge2 = createLocalHostBridge({
+      userDataDir: tempRoot,
+      confirm: pendingConfirm,
+      execCommand,
+    });
+    activeBridge = bridge2;
+    const enablePromise = bridge2.enable();
+    pendingEnable.resolve("allow-once");
+    await enablePromise;
+    const authPromise = bridge2.authorizePath(workspace);
+    bridge2.revoke();
+    pendingAuth.resolve("allow-once");
+    const authResult = await authPromise;
+    expect(authResult.ok).toBe(false);
+    expect(bridge2.status().allowedPaths).toEqual([]);
   });
 });

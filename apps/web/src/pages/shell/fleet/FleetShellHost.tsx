@@ -1,13 +1,20 @@
 import type { Bot } from "@rakazo/contracts";
-import { useCallback, useState } from "react";
+import { Suspense, useCallback, useState } from "react";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
 import type { ComputerVpnController } from "../use-computer-vpn";
-import { ApprovalsInboxDrawer, useFleetInbox } from "./ApprovalsInboxDrawer";
 import { FleetStatusTicker } from "./FleetStatusTicker";
-import { MissionControlModal } from "./MissionControlModal";
+import { useFleetInbox } from "./use-fleet-inbox";
 import { useFleetOverview } from "./use-fleet-overview";
+
+const MissionControlModal = lazyComponent(() =>
+  import("./MissionControlModal").then((module) => module.MissionControlModal),
+);
+const ApprovalsInboxDrawer = lazyComponent(() =>
+  import("./ApprovalsInboxDrawer").then((module) => module.ApprovalsInboxDrawer),
+);
 
 /**
  * Coordinates Fleet Mission Control, Fleet Wall shortcut, and the Needs You Inbox
@@ -119,30 +126,34 @@ export function FleetOverlays({
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   return (
-    <>
-      <MissionControlModal
-        open={fleetShell.missionOpen}
-        onOpenChange={fleetShell.setMissionOpen}
-        overview={fleetShell.fleet.overview}
-        loading={fleetShell.fleet.loading}
-        bots={bots}
-        rpc={rpc}
-        onRefresh={fleetShell.fleet.refresh}
-        onJumpToChat={fleetShell.jumpToChat}
-        onOpenInMultiview={fleetShell.openInMultiview}
-      />
-      <ApprovalsInboxDrawer
-        open={fleetShell.inboxOpen}
-        onOpenChange={fleetShell.setInboxOpen}
-        items={fleetShell.inbox.items}
-        loading={fleetShell.inbox.loading}
-        onRefresh={fleetShell.inbox.refresh}
-        onItemsResolved={(resolvedIds) => {
-          const resolved = new Set(resolvedIds);
-          fleetShell.inbox.setItems((prev) => prev.filter((item) => !resolved.has(item.id)));
-        }}
-        onTakeoverBot={fleetShell.takeoverBot}
-      />
-    </>
+    <Suspense fallback={null}>
+      {fleetShell.missionOpen ? (
+        <MissionControlModal
+          open={fleetShell.missionOpen}
+          onOpenChange={fleetShell.setMissionOpen}
+          overview={fleetShell.fleet.overview}
+          loading={fleetShell.fleet.loading}
+          bots={bots}
+          rpc={rpc}
+          onRefresh={fleetShell.fleet.refresh}
+          onJumpToChat={fleetShell.jumpToChat}
+          onOpenInMultiview={fleetShell.openInMultiview}
+        />
+      ) : null}
+      {fleetShell.inboxOpen ? (
+        <ApprovalsInboxDrawer
+          open={fleetShell.inboxOpen}
+          onOpenChange={fleetShell.setInboxOpen}
+          items={fleetShell.inbox.items}
+          loading={fleetShell.inbox.loading}
+          onRefresh={fleetShell.inbox.refresh}
+          onItemsResolved={(resolvedIds) => {
+            const resolved = new Set(resolvedIds);
+            fleetShell.inbox.setItems((prev) => prev.filter((item) => !resolved.has(item.id)));
+          }}
+          onTakeoverBot={fleetShell.takeoverBot}
+        />
+      ) : null}
+    </Suspense>
   );
 }

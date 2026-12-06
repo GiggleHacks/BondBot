@@ -1,7 +1,8 @@
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { dataDir } from "./context.js";
+import { containerNameFor } from "./computer-spec.js";
+import { dataDir, docker } from "./context.js";
 import {
   createHomeSnapshot,
   deleteHomeSnapshot,
@@ -133,11 +134,20 @@ export function registerHomeSnapshotRoutes(app: Hono): void {
         return c.json({ error: "invalid snapshot restore payload" }, 400);
       }
       const homePath = resolveSnapshotHomePath(botId, parsed.data.homePath);
-      const result = await withBotLifecycleLock(botId, () =>
-        restoreHomeSnapshot(dataDir, botId, homePath, name, {
+      const result = await withBotLifecycleLock(botId, async () => {
+        try {
+          const info = await docker.getContainer(containerNameFor(botId)).inspect();
+          if (info.State?.Running) {
+            throw new HomeSnapshotError(409, "stop the computer before restoring a home snapshot");
+          }
+        } catch (error) {
+          if (error instanceof HomeSnapshotError) throw error;
+          // Container absent or unreachable: safe to restore offline home directory.
+        }
+        return restoreHomeSnapshot(dataDir, botId, homePath, name, {
           preserveBrowserProfile: parsed.data.preserveBrowserProfile,
-        }),
-      );
+        });
+      });
       return c.json({ ok: true, botId, ...result });
     } catch (error) {
       return snapshotErrorResponse(c, error);

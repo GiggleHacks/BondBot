@@ -153,8 +153,9 @@ vi.mock("@rakazo/ui-web", () => ({
   },
 }));
 
+import { BulkChangeModelDialog } from "./bulk/bulk-change-model-dialog";
+import { BulkSendPromptDialog } from "./bulk/bulk-send-prompt-dialog";
 import type { BulkBotTarget } from "./bulk-bot-actions";
-import { BulkChangeModelDialog, BulkSendPromptDialog } from "./bulk-bot-dialogs";
 
 function makeBots(count: number): BulkBotTarget[] {
   return Array.from({ length: count }, (_, idx) => ({

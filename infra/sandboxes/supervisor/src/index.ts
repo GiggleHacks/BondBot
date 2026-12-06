@@ -41,7 +41,7 @@ async function startSupervisor() {
   });
   let warmPool: WarmContainerPool | undefined;
   if (computerWarmPoolSize > 0) {
-    await cleanupOrphanWarmContainers(docker);
+    await cleanupOrphanWarmContainers(docker, dataDir);
     warmPool = new WarmContainerPool({
       size: computerWarmPoolSize,
       dataDir,

@@ -40,6 +40,7 @@ import { errorText } from "../../../lib/query/user-error";
 import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { ComputerVpnPopover } from "../computer-vpn-control";
+import { PanelHeader } from "../panel-header";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
@@ -566,7 +567,7 @@ export function BotSettings({
         }
       : null;
   const headerButtons = (
-    <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
+    <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
     </Button>
   );
@@ -574,10 +575,10 @@ export function BotSettings({
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
-        <div className="mb-4 flex items-center justify-between">
+        <PanelHeader>
           <Button
             variant="floating"
-            size="icon"
+            size="icon-lg"
             aria-label={t`Back`}
             onClick={() => onViewChange?.("settings")}
           >
@@ -587,76 +588,74 @@ export function BotSettings({
             {view === "routines" ? <Trans>Routines</Trans> : <Trans>Pages</Trans>}
           </div>
           {headerButtons}
-        </div>
+        </PanelHeader>
       ) : null}
       {view === "routines" && routines ? <RoutineList {...routines} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
+        <PanelHeader align="end">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
+            >
+              <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {email && !email.address && !claimingEmail ? (
+                <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
+                  <Trans>Get an email address</Trans>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                onClick={() => {
+                  setError(null);
+                  onExport().catch((err: unknown) => setError(errorText(err)));
+                }}
+              >
+                <Trans>Export</Trans>
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={onClear}>
+                <Trans>Clear conversation</Trans>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {headerButtons}
+        </PanelHeader>
         <div data-testid="bot-profile-header" className="pb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="shrink-0">
-                <AvatarStudioPopover
-                  value={color}
-                  identity={bot.id}
-                  status={bot.status}
-                  size={36}
-                  onGenerate={canGenerateAvatar ? askForPictures : undefined}
-                  avatarSet={avatarSet}
-                  onChange={(newColor, nextAvatarSet) => {
-                    setColor(newColor);
-                    if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
-                    void enqueueSave({
-                      color: newColor,
-                      ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
-                    });
-                  }}
-                />
-              </div>
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                <InlineProfileField
-                  label={t`Name`}
-                  editLabel={t`Edit name`}
-                  value={name}
-                  maxLength={BOT_NAME_MAX_LENGTH}
-                  className="text-heading3 font-semibold"
-                  onCommit={(value) => {
-                    if (!value.trim()) return;
-                    setName(value.trim());
-                    void enqueueSave({ name: value });
-                  }}
-                />
-                {usage}
-              </div>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="shrink-0">
+              <AvatarStudioPopover
+                value={color}
+                identity={bot.id}
+                status={bot.status}
+                size={36}
+                onGenerate={canGenerateAvatar ? askForPictures : undefined}
+                avatarSet={avatarSet}
+                onChange={(newColor, nextAvatarSet) => {
+                  setColor(newColor);
+                  if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
+                  void enqueueSave({
+                    color: newColor,
+                    ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
+                  });
+                }}
+              />
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
-                >
-                  <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  {email && !email.address && !claimingEmail ? (
-                    <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
-                      <Trans>Get an email address</Trans>
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem
-                    onClick={() => {
-                      setError(null);
-                      onExport().catch((err: unknown) => setError(errorText(err)));
-                    }}
-                  >
-                    <Trans>Export</Trans>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onClick={onClear}>
-                    <Trans>Clear conversation</Trans>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {headerButtons}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <InlineProfileField
+                label={t`Name`}
+                editLabel={t`Edit name`}
+                value={name}
+                maxLength={BOT_NAME_MAX_LENGTH}
+                className="text-heading3 font-semibold"
+                onCommit={(value) => {
+                  if (!value.trim()) return;
+                  setName(value.trim());
+                  void enqueueSave({ name: value });
+                }}
+              />
+              {usage}
             </div>
           </div>
           {email && (email.address || claimingEmail) ? (
@@ -739,6 +738,7 @@ export function BotSettings({
                   modelFocusPending.current = true;
                   setSettingsOpen(true);
                 }}
+                aria-label={t`Jump to model settings`}
                 title={t`Jump to model settings`}
                 className="rounded-xl bg-muted/50 px-2.5 py-2 text-left transition-colors hover:bg-muted/80"
               >
@@ -797,7 +797,9 @@ export function BotSettings({
                     ? t`used`
                     : activeVpnProfile?.handshakeAgeSec != null
                       ? t`hs ${activeVpnProfile.handshakeAgeSec}s`
-                      : (computerStatus?.state ?? t`ready`)}
+                      : computerStatus?.state === "error"
+                        ? t`unavailable`
+                        : (computerStatus?.state ?? t`ready`)}
                 </div>
               </div>
             </div>

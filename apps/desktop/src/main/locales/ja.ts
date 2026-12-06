@@ -11,6 +11,8 @@ export const JA_MESSAGES: Record<string, string> = {
   "Show All": "すべてを表示",
   "Quick Ask": "すぐに質問",
   "Open Rakazo": "Rakazoを開く",
+  "Recent Bots": "最近のボット",
+  "{name}, unread": "{name}、未読",
   "1 unread chat": "未読のチャットが1件",
   "{count} unread chats": "未読のチャットが{count}件",
   "Quit {name}": "{name}を終了",
@@ -258,4 +260,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}に通知の表示を許可しますか？",
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
+  Remove: "削除",
+  "Remove from this device?": "このデバイスから削除しますか？",
+  "Saved servers": "保存済みサーバー",
 };

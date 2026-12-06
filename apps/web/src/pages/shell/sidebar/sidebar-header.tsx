@@ -63,7 +63,7 @@ export function SidebarHeader({
   const railTile = mini ? "size-12 rounded-xl text-muted-foreground" : "";
   return (
     <div
-      className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 pb-3 ${hasWindowChrome && !rail ? "pt-5" : "pt-2"}` : "justify-between px-3 pt-2.5 pb-3"}`}
+      className={`app-drag flex items-center ${mini ? `flex-col gap-1 px-0 ${hasWindowChrome && !rail ? "pt-5 pb-3" : "pt-0.5 pb-4.5"}` : "justify-between px-3 pt-2 pb-2.5"}`}
     >
       <div className={`flex items-center ${mini ? "flex-col gap-2" : "gap-2"}`}>
         {hasWindowChrome ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
@@ -75,7 +75,7 @@ export function SidebarHeader({
           <IconTooltip label={t`Search`} side={labelSide}>
             <Button
               variant="floating"
-              size="icon"
+              size="icon-lg"
               aria-label={t`Search`}
               aria-pressed={searchOpen}
               data-testid="sidebar-search-trigger"
@@ -129,7 +129,7 @@ export function SidebarHeader({
               {inboxCount > 0 ? (
                 <span
                   data-testid="fleet-inbox-badge"
-                  className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-[9px] font-bold leading-4 text-zinc-950 tabular-nums"
+                  className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-caption font-bold leading-4 text-zinc-950 tabular-nums"
                 >
                   {inboxCount}
                 </span>
@@ -143,7 +143,7 @@ export function SidebarHeader({
               render={
                 <Button
                   variant={mini ? "ghost" : "floating"}
-                  size="icon"
+                  size="icon-lg"
                   className={`app-no-drag ${railTile}`}
                 />
               }

@@ -222,7 +222,14 @@ export async function runCompiledSkill(
 
   const ctx = adapterContext(actor, bot.id, "run");
   const mode = parseComputerMode(bot.computer.scope);
-  const storedScriptPath = resolveBotWorkspacePath(mode, bot.id, skill.entrypoint);
+  // Always derive the script path from the validated skill id and language so a modified manifest
+  // cannot redirect writes or execution outside the compiled-skills directory.
+  const safeId = skill.id.replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!safeId || safeId !== skill.id) {
+    throw new Error("Invalid compiled skill identifier");
+  }
+  const scriptRelPath = `${SKILLS_DIR}/${safeId}.${skillExtension(skill.language)}`;
+  const storedScriptPath = resolveBotWorkspacePath(mode, bot.id, scriptRelPath);
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
 
   // Ensure the computer is booted and has the latest script materialized.
@@ -257,7 +264,7 @@ export async function runCompiledSkill(
     for await (const event of deps.sandbox.execute(
       computerRef,
       {
-        argv: commandArgvForSkill(skill.language, skill.entrypoint, options.args ?? []),
+        argv: commandArgvForSkill(skill.language, scriptRelPath, options.args ?? []),
         cwd,
         timeoutMs: DEFAULT_SKILL_TIMEOUT_MS,
       },
@@ -333,19 +340,24 @@ export async function runCompiledSkill(
   }
 
   const now = new Date().toISOString();
+  const latestSkills = await listCompiledSkills(deps, bot, actor).catch(() => skills);
+  const currentSkill = latestSkills.find((entry) => entry.id === skill.id) ?? skill;
   const updated: CompiledSkill = {
-    ...skill,
+    ...currentSkill,
+    entrypoint: scriptRelPath,
     updatedAt: now,
     lastRunAt: now,
     lastRunStatus: ok ? "ok" : healingRunId ? "healing" : "failed",
     lastRunError: ok ? null : (stderr || stdout || `Exit code ${exitCode}`).slice(0, 1_000),
-    runCount: skill.runCount + 1,
+    runCount: currentSkill.runCount + 1,
   };
   await saveManifest(
     deps,
     bot,
     actor,
-    skills.map((entry) => (entry.id === skill.id ? updated : entry)),
+    latestSkills.some((entry) => entry.id === skill.id)
+      ? latestSkills.map((entry) => (entry.id === skill.id ? updated : entry))
+      : [...latestSkills, updated],
   ).catch((error) => {
     getLogger().warn("fleet.skill.manifest_update_failed", {
       botId: bot.id,

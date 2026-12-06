@@ -70,12 +70,21 @@ async function execContainerCommand(
   if (options.stdin !== undefined) stream.write(options.stdin);
   const chunks: Buffer[] = [];
   const demuxer = options.onOutput ? createDockerStreamDemuxer() : undefined;
+  let lastStderrEndedWithNewline = true;
+  let sawAnyStderr = false;
   const emitOutput = (chunk: Buffer | string) => {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    chunks.push(bytes);
-    if (!demuxer || !options.onOutput) return;
+    if (!demuxer || !options.onOutput) {
+      chunks.push(bytes);
+      return;
+    }
     for (const piece of demuxer.push(bytes)) {
-      if (piece.data) options.onOutput(piece);
+      if (!piece.data) continue;
+      if (piece.stream === "stderr") {
+        sawAnyStderr = true;
+        lastStderrEndedWithNewline = piece.data.endsWith("\n");
+      }
+      options.onOutput(piece);
     }
   };
   let onAbort: (() => void) | undefined;
@@ -97,7 +106,12 @@ async function execContainerCommand(
   }
   if (demuxer && options.onOutput) {
     for (const piece of demuxer.finish()) {
-      if (piece.data) options.onOutput(piece);
+      if (!piece.data) continue;
+      if (piece.stream === "stderr") {
+        sawAnyStderr = true;
+        lastStderrEndedWithNewline = piece.data.endsWith("\n");
+      }
+      options.onOutput(piece);
     }
   }
   const inspect = await exec.inspect();
@@ -107,6 +121,14 @@ async function execContainerCommand(
       ? await consumeCompletionMarker(container, completionMarker)
       : false;
   const timedOut = sandboxCommandTimedOut(code, completedWithExit124);
+  if (demuxer && options.onOutput) {
+    const prefix = sawAnyStderr && !lastStderrEndedWithNewline ? "\n" : "";
+    return {
+      stdout: "",
+      stderr: timedOut ? `${prefix}command timed out after ${timeoutMs} ms\n` : "",
+      code,
+    };
+  }
   const output = demuxDockerStream(Buffer.concat(chunks));
   return {
     stdout: output.stdout,

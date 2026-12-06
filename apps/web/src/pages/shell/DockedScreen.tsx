@@ -444,7 +444,7 @@ export function DockedScreen({
               type="button"
               data-testid="docked-screen-take-control"
               onClick={() => requestControlRef.current()}
-              className="pointer-events-auto rounded-full bg-black/60 px-3 py-1 text-[11px] text-white ring-1 ring-white/20 hover:bg-black/75 active:bg-black/85"
+              className="pointer-events-auto rounded-full bg-black/60 px-3 py-1 text-caption text-white ring-1 ring-white/20 hover:bg-black/75 active:bg-black/85"
             >
               {phone ? "Tap" : "Click"} the screen to control
             </button>
@@ -456,7 +456,7 @@ export function DockedScreen({
             style={full ? { bottom: 88 } : undefined}
           >
             {/* off-scale: overlay caption on the computer screen. */}
-            <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] text-white ring-1 ring-white/20">
+            <span className="rounded-full bg-black/60 px-3 py-1 text-caption text-white ring-1 ring-white/20">
               Taking control…
             </span>
           </div>
@@ -465,7 +465,7 @@ export function DockedScreen({
           <div
             data-testid="docked-screen-control-tag"
             // off-scale: overlay tag on the computer screen.
-            className={`absolute flex items-center gap-2 rounded-full bg-black/65 py-1 pe-1 ps-3 text-[11px] text-white ring-1 ring-white/20 ${full ? "start-1/2 -translate-x-1/2" : "start-2"}`}
+            className={`absolute flex items-center gap-2 rounded-full bg-black/65 py-1 pe-1 ps-3 text-caption text-white ring-1 ring-white/20 ${full ? "start-1/2 -translate-x-1/2" : "start-2"}`}
             style={full ? { top: "calc(env(safe-area-inset-top) + 12px)" } : { bottom: 8 }}
           >
             <span
@@ -513,7 +513,7 @@ export function DockedScreen({
             data-testid="docked-screen-zoom-reset"
             onClick={() => applyZoom(1, 0, 0)}
             // off-scale: overlay control on the computer screen.
-            className={`${roundButton} absolute start-3 top-3 text-[11px] font-semibold`}
+            className={`${roundButton} absolute start-3 top-3 text-caption font-semibold`}
             style={full ? { marginTop: "env(safe-area-inset-top)" } : undefined}
           >
             1×

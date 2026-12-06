@@ -223,7 +223,7 @@ export function MissionControlModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setFilter(item.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  className={`rounded-md px-2.5 py-1 text-label font-medium transition-colors ${
                     active
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -243,7 +243,7 @@ export function MissionControlModal({
             </div>
           ) : (
             <table className="w-full border-collapse text-start text-body-sm">
-              <thead className="sticky top-0 z-10 bg-muted/90 text-[11px] uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
+              <thead className="sticky top-0 z-10 bg-muted/90 text-caption uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
                 <tr>
                   <th className="px-3 py-2 text-start font-medium">Bot</th>
                   <th className="px-3 py-2 text-start font-medium">Status &amp; Active Step</th>
@@ -277,7 +277,7 @@ export function MissionControlModal({
                           <div className="min-w-0">
                             <div className="truncate font-medium text-foreground">{bot.name}</div>
                             {bot.spaceName ? (
-                              <div className="truncate text-[11px] text-muted-foreground">
+                              <div className="truncate text-caption text-muted-foreground">
                                 {bot.spaceName}
                               </div>
                             ) : null}
@@ -287,53 +287,53 @@ export function MissionControlModal({
                       <td className="px-3 py-2.5">
                         <div className="flex flex-col gap-0.5">
                           <span
-                            className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${statusPillClass(bot.status)}`}
+                            className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-caption font-medium ${statusPillClass(bot.status)}`}
                           >
                             {statusLabel(bot.status)}
                           </span>
                           {bot.activeToolStep ? (
-                            <span className="max-w-56 truncate text-[11px] text-muted-foreground">
+                            <span className="max-w-56 truncate text-caption text-muted-foreground">
                               {bot.activeToolStep}
                             </span>
                           ) : null}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                      <td className="px-3 py-2.5 text-label text-muted-foreground">
                         <span className="block max-w-36 truncate">{bot.model || "Default"}</span>
                       </td>
                       <td className="px-3 py-2.5">
                         {bot.vpnAlert ? (
-                          <div className="inline-flex items-center gap-1 text-xs font-medium text-rose-500">
+                          <div className="inline-flex items-center gap-1 text-label font-medium text-rose-500">
                             <ShieldAlert size={13} aria-hidden="true" />
                             <span className="max-w-40 truncate">{bot.vpnAlert}</span>
                           </div>
                         ) : bot.vpnCountryCode || bot.vpnExitIp ? (
-                          <div className="flex items-center gap-1.5 text-xs">
+                          <div className="flex items-center gap-1.5 text-label">
                             {flag ? <span aria-hidden="true">{flag}</span> : null}
-                            <span className="font-mono text-[11px] text-foreground">
+                            <span className="font-mono text-caption text-foreground">
                               {bot.vpnExitIp || bot.vpnCountryCode}
                             </span>
                             {bot.vpnOpsecStatus === "verified" ? (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-500">
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium text-emerald-500">
                                 <ShieldCheck size={10} aria-hidden="true" />
                                 OPSEC
                               </span>
                             ) : null}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground/70">Direct</span>
+                          <span className="text-label text-muted-foreground/70">Direct</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-end tabular-nums">
                         {bot.unreadCount > 0 ? (
-                          <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">
+                          <span className="rounded-full bg-primary/15 px-2 py-0.5 text-label font-semibold text-primary">
                             {bot.unreadCount}
                           </span>
                         ) : (
-                          <span className="text-xs text-muted-foreground">0</span>
+                          <span className="text-label text-muted-foreground">0</span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-end text-xs tabular-nums text-foreground">
+                      <td className="px-3 py-2.5 text-end text-label tabular-nums text-foreground">
                         {formatUsd(bot.todayCostUsd)}
                       </td>
                       <td className="px-3 py-2.5">
@@ -395,8 +395,8 @@ export function MissionControlModal({
 function MetricCard({ label, value, accent }: { label: string; value: string; accent?: string }) {
   return (
     <div className="rounded-xl border border-border/80 bg-muted/35 px-3 py-2">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className={`text-lg font-semibold tabular-nums ${accent ?? "text-foreground"}`}>
+      <div className="text-caption text-muted-foreground">{label}</div>
+      <div className={`text-body-lg font-semibold tabular-nums ${accent ?? "text-foreground"}`}>
         {value}
       </div>
     </div>

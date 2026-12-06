@@ -118,6 +118,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Event",
   "MemoryDocument",
   "MeetingSession",
+  "PhoneLine",
+  "PhoneCall",
   "MeetingAllowanceUse",
   "MeetingCalendarAuthorization",
   "MeetingCalendarBooking",

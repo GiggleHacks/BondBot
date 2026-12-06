@@ -1,5 +1,4 @@
 import type { Bot } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
@@ -112,7 +111,11 @@ export function ShellModalsHost({
   navigate: (path: string, options?: { replace?: boolean }) => void;
   setPanel: (panel: Panel) => void;
   closeMobileSidebar: () => void;
-  createBot: (inputs: CreateBotDialogInput[], client: RpcClient) => Promise<void>;
+  createBot: (
+    inputs: CreateBotDialogInput[],
+    client: RpcClient,
+    onItemCreated?: (index: number) => void,
+  ) => Promise<void>;
   openCreatedBot: (bot: Bot) => void;
   openBot: (botId: string) => void;
   vpn: ComputerVpnController;
@@ -198,7 +201,8 @@ export function ShellModalsHost({
           refreshBots={refreshBots}
           closeMobileSidebar={closeMobileSidebar}
           createBot={createBot}
-          botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+          me={bootstrapMe}
+          spaces={spaces}
           vpn={vpn.overview?.supported ? vpn : undefined}
           discardChatAttachments={discardThreadAttachments}
           clearOpenThread={thread.clearOpenThread}
@@ -271,7 +275,7 @@ export function ShellModalsHost({
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
         host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
-        dictation={false}
+        dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
         modelPicker={composerModelPicker}
       />
 

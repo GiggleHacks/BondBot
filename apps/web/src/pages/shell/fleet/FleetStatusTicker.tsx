@@ -33,7 +33,7 @@ export function FleetStatusTicker({
         type="button"
         onClick={onOpenMissionControl}
         data-testid="fleet-ticker-summary"
-        className="flex w-full items-center justify-between gap-1.5 text-start text-[11px] leading-snug text-muted-foreground transition-colors hover:text-foreground"
+        className="flex w-full items-center justify-between gap-1.5 text-start text-caption leading-snug text-muted-foreground transition-colors hover:text-foreground"
         title="Open Mission Control"
       >
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -59,7 +59,7 @@ export function FleetStatusTicker({
           type="button"
           onClick={onOpenMissionControl}
           data-testid="open-mission-control-btn"
-          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
         >
           <Activity size={12} aria-hidden="true" />
           <span className="truncate">Mission</span>
@@ -68,7 +68,7 @@ export function FleetStatusTicker({
           type="button"
           onClick={onOpenFleetWall}
           data-testid="open-fleet-wall-btn"
-          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
         >
           <Grid3X3 size={12} aria-hidden="true" />
           <span className="truncate">Wall</span>
@@ -77,7 +77,7 @@ export function FleetStatusTicker({
           type="button"
           onClick={onOpenInbox}
           data-testid="open-approvals-inbox-btn"
-          className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+          className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-caption font-medium transition-colors ${
             needsYou > 0
               ? "bg-amber-500/15 text-amber-500 ring-1 ring-amber-500/35 hover:bg-amber-500/25"
               : vpnAlerts > 0
@@ -94,7 +94,7 @@ export function FleetStatusTicker({
           {needsYou > 0 ? (
             <span
               data-testid="fleet-inbox-badge"
-              className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold leading-tight text-zinc-950 tabular-nums"
+              className="rounded-full bg-amber-500 px-1.5 text-caption font-bold leading-tight text-zinc-950 tabular-nums"
             >
               {needsYou}
             </span>

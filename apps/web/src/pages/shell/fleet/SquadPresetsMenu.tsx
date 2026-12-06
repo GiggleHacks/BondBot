@@ -79,15 +79,15 @@ export function SquadPresetsMenu({
         <Bookmark size={12} aria-hidden="true" />
         <span className="hidden lg:inline">Squads</span>
         {presets.length > 0 ? (
-          <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
+          <span className="rounded-full bg-muted px-1.5 text-caption tabular-nums">
             {presets.length}
           </span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 gap-2 p-2.5">
-        <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+        <div className="flex items-center justify-between text-label font-semibold text-foreground">
           <span>Saved Squad Presets</span>
-          <span className="text-[10px] font-normal text-muted-foreground">Alt+1..9</span>
+          <span className="text-caption font-normal text-muted-foreground">Alt+1..9</span>
         </div>
 
         <form
@@ -102,7 +102,7 @@ export function SquadPresetsMenu({
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Trading Squad, Research 4"
             aria-label="Squad preset name"
-            className="min-w-0 flex-1 text-xs"
+            className="min-w-0 flex-1 text-label"
           />
           <Button type="submit" size="xs" disabled={!name.trim()}>
             Save
@@ -110,7 +110,7 @@ export function SquadPresetsMenu({
         </form>
 
         {presets.length === 0 ? (
-          <p className="py-2 text-center text-xs text-muted-foreground">
+          <p className="py-2 text-center text-label text-muted-foreground">
             Save the current bot grid to switch squads in 1 click or with Alt+1..9.
           </p>
         ) : (
@@ -128,14 +128,14 @@ export function SquadPresetsMenu({
                   }}
                   className="flex min-w-0 flex-1 items-center gap-2 text-start"
                 >
-                  <kbd className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  <kbd className="rounded bg-muted px-1 py-0.5 font-mono text-caption text-muted-foreground">
                     Alt+{index + 1}
                   </kbd>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-foreground">
+                    <div className="truncate text-label font-medium text-foreground">
                       {preset.name}
                     </div>
-                    <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
                       <span>{preset.gridMode} tiles</span>
                       <span className="capitalize">{preset.layout}</span>
                     </div>

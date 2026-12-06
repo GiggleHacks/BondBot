@@ -193,7 +193,7 @@ export function DesktopUpdateSection() {
   return (
     <section
       data-testid="desktop-update-settings"
-      className="mt-5 rounded-xl border border-border px-4 py-4"
+      className="rounded-xl border border-border px-4 py-4"
     >
       <SectionHeading variant="heading">
         <Trans>Desktop app</Trans>

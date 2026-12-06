@@ -11,6 +11,8 @@ export const KO_MESSAGES: Record<string, string> = {
   "Show All": "모두 보기",
   "Quick Ask": "빠른 질문",
   "Open Rakazo": "Rakazo 열기",
+  "Recent Bots": "최근 봇",
+  "{name}, unread": "{name}, 읽지 않음",
   "1 unread chat": "읽지 않은 채팅 1개",
   "{count} unread chats": "읽지 않은 채팅 {count}개",
   "Quit {name}": "{name} 종료",
@@ -252,4 +254,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}이(가) 알림을 표시하도록 허용하시겠습니까?",
   "{name} was removed.": "{name}이(가) 제거되었습니다.",
   "Move to Trash": "휴지통으로 이동",
+  Remove: "제거",
+  "Remove from this device?": "이 기기에서 제거할까요?",
+  "Saved servers": "저장된 서버",
 };

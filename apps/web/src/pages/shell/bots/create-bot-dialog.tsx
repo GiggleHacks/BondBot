@@ -1,8 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet, ComputerMode, ThinkingLevel } from "@rakazo/contracts";
+import type { BotAvatarSet, ComputerMode, Space, ThinkingLevel } from "@rakazo/contracts";
 import { BOT_AVATAR_SET_LIST, BOT_COLORS, BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import type { NewBotLook } from "@rakazo/core";
-import { botModelState, newBotLook, newBotLookInput, newBotPreviewIdentity } from "@rakazo/core";
+import {
+  botModelState,
+  chooseSpaceId,
+  newBotLook,
+  newBotLookInput,
+  newBotPreviewIdentity,
+} from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
@@ -22,7 +28,7 @@ import {
 } from "@rakazo/ui-web";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { NewBotVpnChoice } from "../../../components/vpn/CreateBotVpnField";
 import { CreateBotVpnField } from "../../../components/vpn/CreateBotVpnField";
 import { primeBotCreateAudio } from "../../../lib/fx/bot-create-sounds";
@@ -44,6 +50,8 @@ export interface CreateBotDialogInput {
   avatarFamily?: number;
   /** Set when a style other than the account's was picked. */
   chosenAvatarSet?: BotAvatarSet;
+  /** The chosen space, when it is not the current one. */
+  spaceId?: string;
   /** Set to "dedicated" for Own computer or "team" for shared computer. */
   computerMode?: ComputerMode;
   /** Optional model override; omitted when following the Space default. */
@@ -114,12 +122,16 @@ function makeInitialRows(): BotDraftRow[] {
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet: accountSet,
+  spaces = [],
+  currentSpaceId = null,
   vpn,
   onCancel,
   onCreate,
 }: {
   /** The account's set: the new bot takes it unless another is picked here. */
   avatarSet: BotAvatarSet;
+  spaces?: readonly Space[];
+  currentSpaceId?: string | null;
   vpn?: ComputerVpnController;
   onCancel: () => void;
   onCreate: (
@@ -130,8 +142,14 @@ export function CreateBotDialog({
 }) {
   const { t } = useLingui();
   const hasQueryClient = useContext(QueryClientContext) !== null;
+  const spaceSelectId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [baseName, setBaseName] = useState("");
+  const [spaceId, setSpaceId] = useState(() => chooseSpaceId(null, spaces, currentSpaceId));
+  useEffect(() => {
+    if (spaces.length === 0) return;
+    setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
+  }, [spaces, currentSpaceId]);
   const [quantity, setQuantity] = useState<(typeof QUANTITIES)[number]>(1);
   const [rows, setRows] = useState<BotDraftRow[]>(makeInitialRows);
   const [pickedSet, setPickedSet] = useState<BotAvatarSet>();
@@ -253,6 +271,7 @@ export function CreateBotDialog({
         name: rowName,
         ...newBotLookInput(avatarSet, row.look),
         ...(avatarSet === accountSet ? {} : { chosenAvatarSet: avatarSet }),
+        ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
         computerMode,
         ...(modelOverride.modelProvider && modelOverride.modelId
           ? {
@@ -360,7 +379,20 @@ export function CreateBotDialog({
               ))
             )}
           </div>
-
+          {spaces.length > 1 ? (
+            <Field>
+              <FieldLabel htmlFor={spaceSelectId}>
+                <Trans>Space</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={spaceSelectId}
+                value={spaceId}
+                onValueChange={setSpaceId}
+                options={spaces.map((space) => ({ value: space.id, label: space.name }))}
+                data-testid="create-bot-space"
+              />
+            </Field>
+          ) : null}
           <Input
             ref={nameRef}
             aria-label={t`Name`}

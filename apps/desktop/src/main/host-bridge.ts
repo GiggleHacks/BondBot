@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { bestEffort } from "@rakazo/logging";
 import { dialog } from "electron";
@@ -165,11 +165,13 @@ function defaultExecCommand(input: {
     let stderr = "";
     let timedOut = false;
     let settled = false;
+    let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
     const finish = (result: HostBridgeCommandResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
       input.signal.removeEventListener("abort", onAbort);
       resolve(result);
     };
@@ -179,6 +181,16 @@ function defaultExecCommand(input: {
         child.kill("SIGTERM");
       } catch {
         // Process already exited.
+      }
+      if (!forceKillTimer) {
+        forceKillTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Process already exited.
+          }
+        }, 3_000);
+        forceKillTimer.unref?.();
       }
     };
 
@@ -297,12 +309,17 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     }
   }
 
+  let revokeEpoch = 0;
+
   async function requireApproval(
     grantKey: string,
     prompt: HostBridgeConfirmPrompt,
   ): Promise<boolean> {
+    if (!enabled) return false;
     if (sessionGrants.has(grantKey)) return true;
+    const epoch = revokeEpoch;
     const decision = await deps.confirm(prompt);
+    if (!enabled || epoch !== revokeEpoch) return false;
     if (decision === "allow-session") {
       sessionGrants.add(grantKey);
       return true;
@@ -329,6 +346,7 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
   }
 
   function revoke(): HostBridgeStatus {
+    revokeEpoch += 1;
     enabled = false;
     allowedPaths.clear();
     sessionGrants.clear();
@@ -365,12 +383,17 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     if (allowedPaths.has(resolved)) {
       return { ok: true, path: resolved };
     }
+    const epoch = revokeEpoch;
     const decision = await deps.confirm({
       title: "Authorize Local Workspace Path",
       message: `Allow BondBot to inspect files inside:\n${resolved}`,
       detail: "Access stays limited to this folder and can be revoked at any time.",
       allowSession: false,
     });
+    if (!enabled || epoch !== revokeEpoch) {
+      recordAudit("path.authorize", resolved, "denied", "Bridge was revoked during confirmation.");
+      return { ok: false, error: "Local Host Bridge is disabled." };
+    }
     if (decision === "deny") {
       recordAudit("path.authorize", resolved, "denied", "Rejected by user.");
       return { ok: false, error: "Path authorization was denied." };
@@ -399,6 +422,10 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     if (!approved) {
       recordAudit("fs.listDirectory", resolved, "denied", "Rejected by user.");
       return { ok: false, error: "Directory inspection was denied." };
+    }
+    if (!enabled || !(await resolveAllowedPath(resolved))) {
+      recordAudit("fs.listDirectory", resolved, "denied", "Access revoked during confirmation.");
+      return { ok: false, error: "Path is outside authorized workspace folders." };
     }
     try {
       const dirents = await readdir(resolved, { withFileTypes: true });
@@ -449,14 +476,29 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
       recordAudit("fs.readFile", resolved, "denied", "Rejected by user.");
       return { ok: false, error: "File read was denied." };
     }
+    if (!enabled || !(await resolveAllowedPath(resolved))) {
+      recordAudit("fs.readFile", resolved, "denied", "Access revoked during confirmation.");
+      return { ok: false, error: "File is outside authorized workspace folders." };
+    }
     try {
       const info = await stat(resolved);
       if (!info.isFile()) {
         return { ok: false, error: "Requested path is not a regular file." };
       }
-      const buffer = await readFile(resolved);
-      const truncated = buffer.byteLength > MAX_READ_BYTES;
-      const content = (truncated ? buffer.subarray(0, MAX_READ_BYTES) : buffer).toString("utf8");
+      const handle = await open(resolved, "r");
+      let bytesRead = 0;
+      const chunk = Buffer.allocUnsafe(MAX_READ_BYTES + 1);
+      try {
+        while (bytesRead < chunk.byteLength) {
+          const read = await handle.read(chunk, bytesRead, chunk.byteLength - bytesRead, bytesRead);
+          if (read.bytesRead === 0) break;
+          bytesRead += read.bytesRead;
+        }
+      } finally {
+        await handle.close();
+      }
+      const truncated = bytesRead > MAX_READ_BYTES;
+      const content = chunk.subarray(0, Math.min(bytesRead, MAX_READ_BYTES)).toString("utf8");
       recordAudit("fs.readFile", resolved, "allowed", `${content.length} chars`);
       return { ok: true, content, truncated };
     } catch (error) {
@@ -498,7 +540,7 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
         ? Math.min(Math.max(1_000, Math.round(req.timeoutMs)), MAX_COMMAND_TIMEOUT_MS)
         : DEFAULT_COMMAND_TIMEOUT_MS;
     const displayCommand = [command, ...args].join(" ");
-    const approved = await requireApproval(`cmd:${command}:${cwd}`, {
+    const approved = await requireApproval(`cmd:${command}:${cwd}:${JSON.stringify(args)}`, {
       title: "Run Local Host Command",
       message: `Allow BondBot to run:\n${displayCommand}`,
       detail: `Working directory: ${cwd}\nNo shell interpolation is used.`,
@@ -507,6 +549,10 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     if (!approved) {
       recordAudit("command.run", displayCommand, "denied", `cwd=${cwd}`);
       return { ok: false, error: "Command execution was denied." };
+    }
+    if (!enabled || !(await resolveAllowedPath(cwd))) {
+      recordAudit("command.run", displayCommand, "denied", "Access revoked during confirmation.");
+      return { ok: false, error: "Working directory is outside authorized workspace folders." };
     }
 
     const controller = new AbortController();

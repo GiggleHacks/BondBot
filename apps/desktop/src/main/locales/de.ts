@@ -11,6 +11,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "Show All": "Alle einblenden",
   "Quick Ask": "Schnell fragen",
   "Open Rakazo": "Rakazo öffnen",
+  "Recent Bots": "Letzte Bots",
+  "{name}, unread": "{name}, ungelesen",
   "1 unread chat": "1 ungelesener Chat",
   "{count} unread chats": "{count} ungelesene Chats",
   "Quit {name}": "{name} beenden",
@@ -260,4 +262,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} erlauben, Mitteilungen anzuzeigen?",
   "{name} was removed.": "{name} wurde entfernt.",
   "Move to Trash": "In den Papierkorb legen",
+  Remove: "Entfernen",
+  "Remove from this device?": "Von diesem Gerät entfernen?",
+  "Saved servers": "Gespeicherte Server",
 };

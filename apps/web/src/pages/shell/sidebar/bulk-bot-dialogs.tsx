@@ -1,16 +1,25 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import type { UploadLimits } from "../../../lib/composer/attachment-upload";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { BroadcastResultsMatrix } from "../fleet/BroadcastResultsMatrix";
 import type { BroadcastMatrixRow } from "../fleet/fanout-parser";
-import { BulkChangeModelDialog } from "./bulk/bulk-change-model-dialog";
-import { BulkConfirmDialog } from "./bulk/bulk-confirm-dialog";
 import type { BulkCompletionOptions } from "./bulk/bulk-dialog-shared";
-import { BulkSendPromptDialog } from "./bulk/bulk-send-prompt-dialog";
 import type { BulkBotTarget } from "./bulk-bot-actions";
 
+const BroadcastResultsMatrix = lazyComponent(() =>
+  import("../fleet/BroadcastResultsMatrix").then((module) => module.BroadcastResultsMatrix),
+);
+const BulkChangeModelDialog = lazyComponent(() =>
+  import("./bulk/bulk-change-model-dialog").then((module) => module.BulkChangeModelDialog),
+);
+const BulkConfirmDialog = lazyComponent(() =>
+  import("./bulk/bulk-confirm-dialog").then((module) => module.BulkConfirmDialog),
+);
+const BulkSendPromptDialog = lazyComponent(() =>
+  import("./bulk/bulk-send-prompt-dialog").then((module) => module.BulkSendPromptDialog),
+);
+
 export type { BulkCompletionOptions };
-export { BulkChangeModelDialog, BulkConfirmDialog, BulkSendPromptDialog };
 
 export type BulkDialogState =
   | { kind: "model"; bots: BulkBotTarget[] }
@@ -42,7 +51,7 @@ export function BulkDialogsHost({
   const [matrixRows, setMatrixRows] = useState<BroadcastMatrixRow[] | null>(null);
 
   return (
-    <>
+    <Suspense fallback={null}>
       {dialog?.kind === "model" ? (
         <BulkChangeModelDialog
           bots={dialog.bots}
@@ -81,6 +90,6 @@ export function BulkDialogsHost({
           onOpenBot={onOpenBot}
         />
       ) : null}
-    </>
+    </Suspense>
   );
 }

@@ -11,6 +11,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "Show All": "הצגת הכל",
   "Quick Ask": "שאלה מהירה",
   "Open Rakazo": "פתיחת Rakazo",
+  "Recent Bots": "בוטים אחרונים",
+  "{name}, unread": "{name}, לא נקרא",
   "1 unread chat": "צ׳אט אחד שלא נקרא",
   "{count} unread chats": "{count} צ׳אטים שלא נקראו",
   "Quit {name}": "יציאה מ-{name}",
@@ -249,4 +251,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "לאפשר ל-{name} להציג התראות?",
   "{name} was removed.": "{name} הוסר.",
   "Move to Trash": "העבר לפח",
+  Remove: "הסר",
+  "Remove from this device?": "להסיר ממכשיר זה?",
+  "Saved servers": "שרתים שמורים",
 };

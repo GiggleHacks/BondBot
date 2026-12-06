@@ -211,13 +211,17 @@ typedef struct _XDisplay { int fd; } Display;
 typedef unsigned long Window;
 typedef unsigned long Drawable;
 typedef unsigned long Pixmap;
+typedef unsigned long Atom;
 typedef struct _Visual Visual;
 typedef int Bool;
 typedef unsigned long KeySym;
 typedef unsigned char KeyCode;
 #define True 1
 #define False 0
+#define Success 0
 #define None 0L
+#define AnyPropertyType 0L
+#define PointerRoot 1L
 #define NoSymbol 0L
 #define CurrentTime 0L
 #define AllPlanes (~0UL)
@@ -255,6 +259,71 @@ XIOErrorHandler XSetIOErrorHandler(XIOErrorHandler handler);
 KeySym XStringToKeysym(const char *name);
 KeyCode XKeysymToKeycode(Display *display, KeySym keysym);
 int XDestroyImage(XImage *image);
+Atom XInternAtom(Display *display, const char *atom_name, Bool only_if_exists);
+int XGetWindowProperty(Display *display, Window w, Atom property, long long_offset,
+    long long_length, Bool del, Atom req_type, Atom *actual_type_return,
+    int *actual_format_return, unsigned long *nitems_return,
+    unsigned long *bytes_after_return, unsigned char **prop_return);
+Bool XQueryPointer(Display *display, Window w, Window *root_return, Window *child_return,
+    int *root_x_return, int *root_y_return, int *win_x_return, int *win_y_return,
+    unsigned int *mask_return);
+int XGetInputFocus(Display *display, Window *focus_return, int *revert_to_return);
+#endif
+"""
+
+XATOM_H = """\
+#ifndef XSTUB_XATOM_H
+#define XSTUB_XATOM_H
+#define XA_WINDOW ((Atom)33)
+#define XA_STRING ((Atom)31)
+#endif
+"""
+
+JPEGLIB_H = """\
+#ifndef XSTUB_JPEGLIB_H
+#define XSTUB_JPEGLIB_H
+#include <stddef.h>
+typedef unsigned int JDIMENSION;
+typedef unsigned char JSAMPLE;
+typedef JSAMPLE *JSAMPROW;
+typedef JSAMPROW *JSAMPARRAY;
+typedef int boolean;
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef FALSE
+#define FALSE 0
+#endif
+typedef enum { JCS_UNKNOWN, JCS_GRAYSCALE, JCS_RGB } J_COLOR_SPACE;
+typedef enum { JDCT_ISLOW, JDCT_IFAST, JDCT_FLOAT } J_DCT_METHOD;
+#define JDCT_FASTEST JDCT_IFAST
+struct jpeg_common_struct;
+typedef struct jpeg_common_struct *j_common_ptr;
+struct jpeg_error_mgr {
+  void (*error_exit)(j_common_ptr cinfo);
+};
+struct jpeg_common_struct {
+  struct jpeg_error_mgr *err;
+};
+struct jpeg_compress_struct {
+  struct jpeg_error_mgr *err;
+  JDIMENSION image_width;
+  JDIMENSION image_height;
+  int input_components;
+  J_COLOR_SPACE in_color_space;
+  J_DCT_METHOD dct_method;
+  JDIMENSION next_scanline;
+};
+typedef struct jpeg_compress_struct *j_compress_ptr;
+struct jpeg_error_mgr *jpeg_std_error(struct jpeg_error_mgr *err);
+void jpeg_create_compress(j_compress_ptr cinfo);
+void jpeg_destroy_compress(j_compress_ptr cinfo);
+void jpeg_mem_dest(j_compress_ptr cinfo, unsigned char **outbuffer, unsigned long *outsize);
+void jpeg_set_defaults(j_compress_ptr cinfo);
+void jpeg_set_quality(j_compress_ptr cinfo, int quality, boolean force_baseline);
+void jpeg_start_compress(j_compress_ptr cinfo, boolean write_all_tables);
+JDIMENSION jpeg_write_scanlines(j_compress_ptr cinfo, JSAMPARRAY scanlines, JDIMENSION num_lines);
+void jpeg_finish_compress(j_compress_ptr cinfo);
 #endif
 """
 
@@ -379,6 +448,7 @@ XSTUB_C = """\
 #include <X11/extensions/Xdamage.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/XTest.h>
+#include <jpeglib.h>
 #include <png.h>
 #include <stdlib.h>
 #include <string.h>
@@ -564,6 +634,62 @@ void png_write_end(png_structp png, png_infop info) {
   (void)info;
   if (png && png->write_fn) png->write_fn(png, bytes, sizeof bytes);
 }
+Atom XInternAtom(Display *display, const char *atom_name, Bool only_if_exists) {
+  (void)display; (void)atom_name; (void)only_if_exists; return 1;
+}
+int XGetWindowProperty(Display *display, Window w, Atom property, long long_offset,
+    long long_length, Bool del, Atom req_type, Atom *actual_type_return,
+    int *actual_format_return, unsigned long *nitems_return,
+    unsigned long *bytes_after_return, unsigned char **prop_return) {
+  (void)display; (void)w; (void)property; (void)long_offset; (void)long_length;
+  (void)del; (void)req_type;
+  if (actual_type_return) *actual_type_return = None;
+  if (actual_format_return) *actual_format_return = 0;
+  if (nitems_return) *nitems_return = 0;
+  if (bytes_after_return) *bytes_after_return = 0;
+  if (prop_return) *prop_return = NULL;
+  return Success;
+}
+Bool XQueryPointer(Display *display, Window w, Window *root_return, Window *child_return,
+    int *root_x_return, int *root_y_return, int *win_x_return, int *win_y_return,
+    unsigned int *mask_return) {
+  (void)display; (void)w;
+  if (root_return) *root_return = 1;
+  if (child_return) *child_return = None;
+  if (root_x_return) *root_x_return = 0;
+  if (root_y_return) *root_y_return = 0;
+  if (win_x_return) *win_x_return = 0;
+  if (win_y_return) *win_y_return = 0;
+  if (mask_return) *mask_return = 0;
+  return True;
+}
+int XGetInputFocus(Display *display, Window *focus_return, int *revert_to_return) {
+  (void)display;
+  if (focus_return) *focus_return = None;
+  if (revert_to_return) *revert_to_return = 0;
+  return 1;
+}
+struct jpeg_error_mgr *jpeg_std_error(struct jpeg_error_mgr *err) { return err; }
+void jpeg_create_compress(j_compress_ptr cinfo) { if (cinfo) cinfo->next_scanline = 0; }
+void jpeg_destroy_compress(j_compress_ptr cinfo) { (void)cinfo; }
+void jpeg_mem_dest(j_compress_ptr cinfo, unsigned char **outbuffer, unsigned long *outsize) {
+  (void)cinfo;
+  if (outbuffer) *outbuffer = calloc(1, 4);
+  if (outsize) *outsize = 4;
+}
+void jpeg_set_defaults(j_compress_ptr cinfo) { (void)cinfo; }
+void jpeg_set_quality(j_compress_ptr cinfo, int quality, boolean force_baseline) {
+  (void)cinfo; (void)quality; (void)force_baseline;
+}
+void jpeg_start_compress(j_compress_ptr cinfo, boolean write_all_tables) {
+  (void)write_all_tables; if (cinfo) cinfo->next_scanline = 0;
+}
+JDIMENSION jpeg_write_scanlines(j_compress_ptr cinfo, JSAMPARRAY scanlines, JDIMENSION num_lines) {
+  (void)scanlines;
+  if (cinfo) cinfo->next_scanline += num_lines;
+  return num_lines;
+}
+void jpeg_finish_compress(j_compress_ptr cinfo) { (void)cinfo; }
 """
 
 class ControlArgvTest(unittest.TestCase):
@@ -654,10 +780,10 @@ class ControlArgvTest(unittest.TestCase):
                 self.dead = not created
                 created.append(self)
 
-            def copy(self):
+            def copy(self, fmt="png", quality=75):
                 if self.dead:
                     raise RuntimeError("MIT-SHM screen capture failed")
-                return (b"replacement-png", 19, 17, {"x": 1, "y": 2, "width": 3, "height": 4})
+                return (b"replacement-png", "image/png", 19, 17, {"x": 1, "y": 2, "width": 3, "height": 4})
 
             def close(self):
                 self.closed = True
@@ -699,7 +825,7 @@ class ControlArgvTest(unittest.TestCase):
                 self.closed = False
                 created.append(self)
 
-            def copy(self):
+            def copy(self, fmt="png", quality=75):
                 raise RuntimeError("MIT-SHM screen capture failed")
 
             def close(self):
@@ -776,6 +902,7 @@ class ControlArgvTest(unittest.TestCase):
             include = Path(tmp) / "include"
             (include / "X11" / "extensions").mkdir(parents=True)
             headers = {
+                "X11/Xatom.h": XATOM_H,
                 "X11/Xlib.h": XLIB_H,
                 "X11/XKBlib.h": XKBLIB_H,
                 "X11/Xutil.h": XUTIL_H,
@@ -783,6 +910,7 @@ class ControlArgvTest(unittest.TestCase):
                 "X11/extensions/Xdamage.h": XDAMAGE_H,
                 "X11/extensions/Xfixes.h": XFIXES_H,
                 "X11/extensions/XTest.h": XTEST_H,
+                "jpeglib.h": JPEGLIB_H,
                 "png.h": PNG_H,
             }
             for name, contents in headers.items():
@@ -1318,12 +1446,15 @@ class XcaptureKeyTest(unittest.TestCase):
             return textwrap.dedent(text)
 
         return {
+            "X11/Xatom.h": XATOM_H,
+            "jpeglib.h": JPEGLIB_H,
             "X11/Xlib.h": source("""\
                 #ifndef RAKAZO_STUB_XLIB_H
                 #define RAKAZO_STUB_XLIB_H
                 typedef unsigned long XID;
                 typedef XID Window;
                 typedef XID Drawable;
+                typedef XID Atom;
                 typedef XID KeySym;
                 typedef unsigned char KeyCode;
                 typedef int Bool;
@@ -1349,7 +1480,10 @@ class XcaptureKeyTest(unittest.TestCase):
                 } XRectangle;
                 #define True 1
                 #define False 0
+                #define Success 0
                 #define None 0L
+                #define AnyPropertyType 0L
+                #define PointerRoot 1L
                 #define CurrentTime 0L
                 #define NoSymbol 0L
                 #define AllPlanes ((unsigned long)~0L)
@@ -1371,6 +1505,15 @@ class XcaptureKeyTest(unittest.TestCase):
                 int XDestroyImage(XImage *image);
                 KeySym XStringToKeysym(const char *name);
                 KeyCode XKeysymToKeycode(Display *display, KeySym symbol);
+                Atom XInternAtom(Display *display, const char *atom_name, Bool only_if_exists);
+                int XGetWindowProperty(Display *display, Window w, Atom property, long long_offset,
+                    long long_length, Bool del, Atom req_type, Atom *actual_type_return,
+                    int *actual_format_return, unsigned long *nitems_return,
+                    unsigned long *bytes_after_return, unsigned char **prop_return);
+                Bool XQueryPointer(Display *display, Window w, Window *root_return, Window *child_return,
+                    int *root_x_return, int *root_y_return, int *win_x_return, int *win_y_return,
+                    unsigned int *mask_return);
+                int XGetInputFocus(Display *display, Window *focus_return, int *revert_to_return);
                 #endif
                 """),
             "X11/XKBlib.h": source("""\
@@ -1492,8 +1635,10 @@ class XcaptureKeyTest(unittest.TestCase):
             #include <X11/extensions/Xdamage.h>
             #include <X11/extensions/Xfixes.h>
             #include <X11/extensions/XTest.h>
+            #include <jpeglib.h>
             #include <png.h>
             #include <stddef.h>
+            #include <stdlib.h>
             #include <string.h>
 
             static int display_slot;
@@ -1635,6 +1780,62 @@ class XcaptureKeyTest(unittest.TestCase):
             void png_write_info(png_structp png, png_infop info) { (void)png; (void)info; }
             void png_write_row(png_structp png, png_bytep row) { (void)png; (void)row; }
             void png_write_end(png_structp png, png_infop info) { (void)png; (void)info; }
+            Atom XInternAtom(Display *display, const char *atom_name, Bool only_if_exists) {
+              (void)display; (void)atom_name; (void)only_if_exists; return 1;
+            }
+            int XGetWindowProperty(Display *display, Window w, Atom property, long long_offset,
+                long long_length, Bool del, Atom req_type, Atom *actual_type_return,
+                int *actual_format_return, unsigned long *nitems_return,
+                unsigned long *bytes_after_return, unsigned char **prop_return) {
+              (void)display; (void)w; (void)property; (void)long_offset; (void)long_length;
+              (void)del; (void)req_type;
+              if (actual_type_return) *actual_type_return = None;
+              if (actual_format_return) *actual_format_return = 0;
+              if (nitems_return) *nitems_return = 0;
+              if (bytes_after_return) *bytes_after_return = 0;
+              if (prop_return) *prop_return = NULL;
+              return Success;
+            }
+            Bool XQueryPointer(Display *display, Window w, Window *root_return, Window *child_return,
+                int *root_x_return, int *root_y_return, int *win_x_return, int *win_y_return,
+                unsigned int *mask_return) {
+              (void)display; (void)w;
+              if (root_return) *root_return = 1;
+              if (child_return) *child_return = None;
+              if (root_x_return) *root_x_return = 0;
+              if (root_y_return) *root_y_return = 0;
+              if (win_x_return) *win_x_return = 0;
+              if (win_y_return) *win_y_return = 0;
+              if (mask_return) *mask_return = 0;
+              return True;
+            }
+            int XGetInputFocus(Display *display, Window *focus_return, int *revert_to_return) {
+              (void)display;
+              if (focus_return) *focus_return = None;
+              if (revert_to_return) *revert_to_return = 0;
+              return 1;
+            }
+            struct jpeg_error_mgr *jpeg_std_error(struct jpeg_error_mgr *err) { return err; }
+            void jpeg_create_compress(j_compress_ptr cinfo) { if (cinfo) cinfo->next_scanline = 0; }
+            void jpeg_destroy_compress(j_compress_ptr cinfo) { (void)cinfo; }
+            void jpeg_mem_dest(j_compress_ptr cinfo, unsigned char **outbuffer, unsigned long *outsize) {
+              (void)cinfo;
+              if (outbuffer) *outbuffer = calloc(1, 4);
+              if (outsize) *outsize = 4;
+            }
+            void jpeg_set_defaults(j_compress_ptr cinfo) { (void)cinfo; }
+            void jpeg_set_quality(j_compress_ptr cinfo, int quality, boolean force_baseline) {
+              (void)cinfo; (void)quality; (void)force_baseline;
+            }
+            void jpeg_start_compress(j_compress_ptr cinfo, boolean write_all_tables) {
+              (void)write_all_tables; if (cinfo) cinfo->next_scanline = 0;
+            }
+            JDIMENSION jpeg_write_scanlines(j_compress_ptr cinfo, JSAMPARRAY scanlines, JDIMENSION num_lines) {
+              (void)scanlines;
+              if (cinfo) cinfo->next_scanline += num_lines;
+              return num_lines;
+            }
+            void jpeg_finish_compress(j_compress_ptr cinfo) { (void)cinfo; }
             """).replace("__KEYS__", table)
 
 

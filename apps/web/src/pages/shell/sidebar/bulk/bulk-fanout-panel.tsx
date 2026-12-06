@@ -80,10 +80,10 @@ export function BulkFanoutPanel({
     <div className="space-y-3" data-testid="bulk-fanout-panel">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor="fanout-rows-input" className="text-xs font-medium text-foreground">
+          <label htmlFor="fanout-rows-input" className="text-label font-medium text-foreground">
             Tasks / URLs (1 per line, or CSV rows)
           </label>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-label text-muted-foreground">
             <input
               type="checkbox"
               checked={hasHeaderRow}
@@ -102,9 +102,9 @@ export function BulkFanoutPanel({
           disabled={busy}
           onChange={(event) => onRawInputChange(event.target.value)}
           placeholder={"url,company\nhttps://example.com,Acme\nhttps://example.org,Beta"}
-          className="font-mono text-xs"
+          className="font-mono text-label"
         />
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
           <span>
             {parsed.rows.length} data row{parsed.rows.length === 1 ? "" : "s"} parsed
           </span>
@@ -114,7 +114,7 @@ export function BulkFanoutPanel({
 
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <label htmlFor="fanout-template-input" className="text-xs font-medium text-foreground">
+          <label htmlFor="fanout-template-input" className="text-label font-medium text-foreground">
             Prompt template
           </label>
           <div className="flex flex-wrap items-center gap-1">
@@ -124,7 +124,7 @@ export function BulkFanoutPanel({
                 type="button"
                 disabled={busy}
                 onClick={() => insertToken(chip)}
-                className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground transition-colors hover:bg-muted/80"
+                className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground transition-colors hover:bg-muted/80"
               >
                 {chip}
               </button>
@@ -145,7 +145,7 @@ export function BulkFanoutPanel({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <label htmlFor="fanout-stagger-input" className="text-xs font-medium text-foreground">
+          <label htmlFor="fanout-stagger-input" className="text-label font-medium text-foreground">
             Stagger delay (ms between sends)
           </label>
           <div className="flex items-center gap-1.5">
@@ -170,7 +170,7 @@ export function BulkFanoutPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => onStaggerMsChange(ms)}
-                  className={`rounded-md px-1.5 py-1 text-[11px] tabular-nums transition-colors ${
+                  className={`rounded-md px-1.5 py-1 text-caption tabular-nums transition-colors ${
                     staggerMs === ms
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:text-foreground"
@@ -184,7 +184,9 @@ export function BulkFanoutPanel({
         </div>
 
         <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-foreground">Attachments (optional)</span>
+          <span className="block text-label font-medium text-foreground">
+            Attachments (optional)
+          </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <input
               ref={fileInputRef}
@@ -209,7 +211,7 @@ export function BulkFanoutPanel({
             {attachments.map((item) => (
               <span
                 key={item.id}
-                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground"
+                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-caption text-foreground"
               >
                 <span className="max-w-28 truncate">{item.file.name}</span>
                 <button
@@ -226,28 +228,28 @@ export function BulkFanoutPanel({
             ))}
           </div>
           {attachmentNotice ? (
-            <p className="text-[11px] text-amber-500">{attachmentNotice}</p>
+            <p className="text-caption text-amber-500">{attachmentNotice}</p>
           ) : null}
         </div>
       </div>
 
       {assignments.length > 0 ? (
         <div className="space-y-1.5 rounded-xl border border-border/80 bg-muted/30 p-2.5">
-          <div className="text-[11px] font-medium text-muted-foreground">
+          <div className="text-caption font-medium text-muted-foreground">
             Preview ({assignments.length} bot assignment{assignments.length === 1 ? "" : "s"})
           </div>
           <div className="space-y-1.5">
             {assignments.slice(0, 3).map((assignment) => (
               <div
                 key={assignment.bot.id}
-                className="rounded-lg bg-background/80 px-2.5 py-1.5 text-xs"
+                className="rounded-lg bg-background/80 px-2.5 py-1.5 text-label"
               >
                 <span className="font-semibold text-foreground">{assignment.bot.name}: </span>
                 <span className="text-muted-foreground">{assignment.prompt}</span>
               </div>
             ))}
             {assignments.length > 3 ? (
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-caption text-muted-foreground">
                 +{assignments.length - 3} more bot(s)
               </div>
             ) : null}

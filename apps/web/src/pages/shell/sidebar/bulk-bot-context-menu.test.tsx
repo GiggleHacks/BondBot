@@ -83,9 +83,10 @@ vi.mock("../../../lib/query/query", () => ({
 
 import { BotContextMenu } from "../chat/bot-context-menu";
 import { RenameChatDialog } from "../create-delete-dialogs";
+import { BulkChangeModelDialog } from "./bulk/bulk-change-model-dialog";
+import { BulkSendPromptDialog } from "./bulk/bulk-send-prompt-dialog";
 import type { BulkBotTarget } from "./bulk-bot-actions";
 import { BulkBotContextMenu } from "./bulk-bot-context-menu";
-import { BulkChangeModelDialog, BulkSendPromptDialog } from "./bulk-bot-dialogs";
 
 const SAMPLE_BOTS: BulkBotTarget[] = [
   {
@@ -235,6 +236,7 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
             onRename={onRename}
             onEdit={onEdit}
             onDuplicate={vi.fn()}
+            onExportChat={vi.fn()}
             onClear={vi.fn()}
             onArchive={vi.fn()}
             onDelete={vi.fn()}

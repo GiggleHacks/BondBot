@@ -944,7 +944,10 @@ class _Manager:
     """This module as the HTTP handlers see it, read at call time."""
 
     def __getattr__(self, name: str):
-        return globals()[name]
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(name) from None
 
     def __setattr__(self, name: str, value) -> None:
         globals()[name] = value

@@ -1322,9 +1322,10 @@ describe("graphical computer spec", () => {
         const node = path.join(dri, "renderD128");
         writeFileSync(node, "");
         const gpu = run(launcher);
-        expect(gpu).toEqual(expect.arrayContaining([...vulkan, "--enable-unsafe-swiftshader"]));
+        expect(gpu).toEqual(expect.arrayContaining(vulkan));
         expect(gpu).not.toContain("--disable-gpu");
-        expect(gpu.filter((flag) => flag === "--enable-unsafe-swiftshader")).toHaveLength(1);
+        // Default stealth mode avoids advertising SwiftShader when a hardware Vulkan GPU is used.
+        expect(gpu).not.toContain("--enable-unsafe-swiftshader");
         expect(gpu.slice(-3)).toEqual([
           "--test-type",
           "--no-first-run",

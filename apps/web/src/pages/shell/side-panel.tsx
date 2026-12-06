@@ -9,8 +9,10 @@ import { RoutineEditor } from "../routines/RoutineEditor";
 import type { RoutineList } from "../routines/RoutineList";
 import { CreateGroupForm, GroupSettings } from "../space/GroupPanel";
 import { BotSettings } from "./bots/bot-panel";
+import { PanelHeader } from "./panel-header";
 import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
+import { panelClosesOnEscape } from "./right-panel-state";
 import type { ComputerVpnController } from "./use-computer-vpn";
 import { firstThreadRoute } from "./use-shell-navigation";
 
@@ -89,15 +91,15 @@ export function ShellSidePanel({
       panel={panel ?? "closed"}
       onCoversChat={onCoversChat}
       onOverlays={onOverlays}
-      onEscape={panel === "settings" && !computerOpen ? () => setPanel(null) : undefined}
+      onEscape={panelClosesOnEscape(panel, computerOpen) ? () => setPanel(null) : undefined}
     >
       {open ? (
-        <div className="rk-scroll min-h-0 flex-1 w-full overflow-y-auto overscroll-contain px-5 pt-3.5 pb-[17px]">
+        <div className="rk-scroll min-h-0 flex-1 w-full scroll-pt-15.5 overflow-y-auto overscroll-contain px-5 pb-[17px]">
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
           panel !== "group-settings" ? (
-            <div className="mb-4 flex items-center justify-between">
+            <PanelHeader>
               {!active && panel !== "settings" ? (
                 <span className="text-body text-muted-foreground">
                   <Trans>Group</Trans>
@@ -106,14 +108,14 @@ export function ShellSidePanel({
               <div className="ml-auto flex gap-1">
                 <Button
                   variant="floating"
-                  size="icon"
+                  size="icon-lg"
                   aria-label={t`Close panel`}
                   onClick={() => setPanel(null)}
                 >
                   <X className="size-4.5" strokeWidth={1.75} />
                 </Button>
               </div>
-            </div>
+            </PanelHeader>
           ) : null}
           {panel === "create-group" ? (
             <CreateGroupForm

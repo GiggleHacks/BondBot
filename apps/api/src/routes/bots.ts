@@ -1,53 +1,20 @@
 import { ORPCError } from "@orpc/server";
 import {
-  accountVaultSpaces,
   archiveBot,
   carriedBotModelPin,
-  defaultVaultItemTitle,
-  forgetBotSecret,
   forgetPageShareSecrets,
   groupsRemovedByDeletingBot,
-  importedLoginValue,
-  isSecretAlreadySaved,
-  LoginAlreadySavedError,
-  listVaultItems,
-  listVaultItemUses,
-  newVaultItemName,
-  normalizeSecretDestination,
-  pageUrlOrigin,
-  refreshProviderLogins,
-  relabelVaultItem,
-  revealBotSecret,
-  SpaceVaultNotInUseError,
   stopCancelledGroupRuns,
-  storeBotSecret,
   storeBotWebhookKey,
   switchBotComputer,
-  VaultFullError,
-  VaultItemRefusedError,
-  VaultRetryError,
   wakeRun,
 } from "@rakazo/adapters";
-import type {
-  Actor,
-  Bot,
-  BotSecretMetadata,
-  SettingsScope,
-  VaultImportInput,
-  VaultImportReason,
-  VaultImportResult,
-  VaultPutInput,
-} from "@rakazo/contracts";
+import type { Actor, Bot } from "@rakazo/contracts";
 import {
-  BotAvatarSetSchema,
-  BotSecretAuth,
   botInboundPath,
   botInboundUrl,
-  noneSkipped,
+  disabledBuiltinToolSet,
   resolveBotAvatarSet,
-  VaultPolicy,
-  vaultImportLogin,
-  vaultImportOrigin,
 } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -59,8 +26,6 @@ import {
   isRecordNotFound,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
-  runAsSystem,
-  settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -92,203 +57,7 @@ import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
-
-function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
-  return {
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    vault,
-    ...(everySpace ? { everySpace } : {}),
-  };
-}
-
-/**
- * Save a vault item. One without a name is new and gets a free name from its title. One already
- * saved under the name keeps its value when none is given, so its title or note can change alone.
- */
-async function saveVaultCredential(
-  deps: RouterDeps,
-  scope: ReturnType<typeof vaultScope>,
-  input: Pick<
-    VaultPutInput,
-    "destination" | "value" | "title" | "note" | "policy" | "allBots" | "botIds" | "alsoOn"
-  >,
-) {
-  const { name } = input.destination;
-  const bots = { allBots: input.allBots, botIds: input.botIds };
-  if (input.value === undefined) {
-    if (!name) throw new ORPCError("BAD_REQUEST", { message: "A new item needs its value" });
-    const labels = {
-      title: input.title,
-      note: input.note,
-      policy: input.policy,
-      bots,
-      alsoOn: input.alsoOn,
-    };
-    if (!(await relabelVaultItem(deps.prisma, scope, name, labels))) {
-      throw new ORPCError("NOT_FOUND", { message: "Credential not found" });
-    }
-    return vaultItemDto(deps, scope, name);
-  }
-  const { value } = input;
-  // A pasted page URL is saved under its site. One with a username or password is left
-  // as typed, so the origin rule turns it down and the person can fix it.
-  const site = pageUrlOrigin(input.destination.origin, { allowUserinfo: false, maxLength: 2048 });
-  const store = (itemName: string, createOnly: boolean) =>
-    storeBotSecret({
-      prisma: deps.prisma,
-      secretStore: deps.secrets,
-      scope,
-      destination: { ...input.destination, name: itemName, ...(site ? { origin: site } : {}) },
-      plaintext: value,
-      title: input.title,
-      note: input.note,
-      policy: input.policy,
-      bots,
-      alsoOn: input.alsoOn,
-      createOnly,
-    });
-  if (name) {
-    await store(name, false);
-    return vaultItemDto(deps, scope, name);
-  }
-  const base = input.title || defaultVaultItemTitle(input.destination, value);
-  const fresh = await createVaultItem(deps, scope, base, input.destination.auth.type, (item) =>
-    store(item, true),
-  );
-  return vaultItemDto(deps, scope, fresh);
-}
-
-/**
- * A new item is named from its title. It is only ever created, so another save that took the
- * same name a moment earlier is never replaced; this one takes the next free name.
- */
-async function createVaultItem(
-  deps: RouterDeps,
-  scope: ReturnType<typeof vaultScope>,
-  base: string,
-  type: string,
-  store: (name: string) => Promise<unknown>,
-): Promise<string> {
-  for (let attempt = 0; ; attempt++) {
-    const fresh = await newVaultItemName(deps.prisma, scope, base, type);
-    try {
-      await store(fresh);
-      return fresh;
-    } catch (error) {
-      if (attempt >= 2 || !isSecretAlreadySaved(error)) throw error;
-    }
-  }
-}
-
-/** Save each login read from an export as a new item, one at a time under the vault lock. */
-async function importVaultLogins(
-  deps: RouterDeps,
-  actor: Actor,
-  input: VaultImportInput,
-): Promise<VaultImportResult> {
-  // Resolved here, so each event names the vault the logins went to.
-  const vault = await settingsTarget(deps.prisma, actor, "credentials", input.scope);
-  const scope = vaultScope(actor, vault);
-  const skipped = noneSkipped();
-  let added = 0;
-  const usernames = new Map<string, string>();
-  // Once a login doesn't fit, nor does any after it, so they are counted without asking again.
-  let full = false;
-  const notSaved: VaultImportResult["notSaved"] = [];
-  const skip = (index: number, reason: VaultImportReason) => {
-    skipped[reason]++;
-    notSaved.push({ index, reason });
-  };
-  for (const [index, row] of input.rows.entries()) {
-    // Read as a site the way the app reads an export, so the same site is found already saved.
-    const origin = vaultImportOrigin(row.origin);
-    if (!origin) skip(index, "notHttps");
-    else if (!row.password) skip(index, "noPassword");
-    else if (full) skip(index, "limit");
-    else {
-      const destination = { origin, auth: { type: "login" as const } };
-      try {
-        const plaintext = importedLoginValue(vaultImportLogin(row));
-        const base = row.title || defaultVaultItemTitle(destination, plaintext);
-        await createVaultItem(deps, scope, base, "login", (item) =>
-          storeBotSecret({
-            prisma: deps.prisma,
-            secretStore: deps.secrets,
-            scope,
-            destination: { ...destination, name: item },
-            plaintext,
-            title: row.title,
-            createOnly: true,
-            newLoginOnly: usernames,
-            expectedDefaultVault: input.scope === undefined ? vault : undefined,
-          }),
-        );
-        added++;
-        await recordSecurityEvent({
-          type: "credential.created",
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          metadata: { procedure: "vault.import", kind: "vault_credential", scope: vault },
-        });
-      } catch (error) {
-        if (error instanceof LoginAlreadySavedError) skip(index, "duplicate");
-        else if (error instanceof VaultFullError) {
-          full = true;
-          skip(index, "limit");
-        }
-        // No login can be saved here, or a saved one may be this one and can't be read for now:
-        // stop, as a retry is safe.
-        else if (error instanceof SpaceVaultNotInUseError || error instanceof VaultRetryError)
-          throw error;
-        else if (error instanceof VaultItemRefusedError) skip(index, "invalid");
-        else throw error;
-      }
-    }
-  }
-  return { added, skipped, notSaved };
-}
-
-async function vaultItemDto(
-  deps: RouterDeps,
-  scope: ReturnType<typeof vaultScope>,
-  name: string,
-): Promise<BotSecretMetadata> {
-  const [row] = await listVaultItems(deps.prisma, deps.secrets, scope, name);
-  if (!row) throw new ORPCError("CONFLICT", { message: "Credential was not saved" });
-  return botSecretMetadataDto(row);
-}
-
-function botSecretMetadataDto(
-  row: Awaited<ReturnType<typeof listVaultItems>>[number],
-): BotSecretMetadata {
-  const policy = VaultPolicy.catch("allow").parse(row.policy);
-  // Unreadable or no-longer-storable destinations become auth:null so the owner UI stays remove-only.
-  const parsed = BotSecretAuth.safeParse(row.auth);
-  let auth: BotSecretMetadata["auth"] = null;
-  if (parsed.success) {
-    try {
-      normalizeSecretDestination({ name: row.name, origin: row.origin, auth: parsed.data });
-      auth = parsed.data;
-    } catch {
-      auth = null;
-    }
-  }
-  return {
-    name: row.name,
-    origin: row.origin,
-    auth,
-    title: row.title,
-    note: row.note,
-    ...(row.preview ? { preview: row.preview } : {}),
-    policy,
-    allBots: row.allBots,
-    botIds: row.botIds,
-    ...(auth?.type === "login" ? { alsoOn: row.alsoOn ?? [] } : {}),
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
+import { vaultRoutes } from "./vault-routes.js";
 
 /**
  * Creating a bot asks only for a name and a look, so one hidden-prompt turn greets the user and
@@ -447,11 +216,21 @@ export function botsRoutes(ctx: RouterContext) {
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
-        await repos.reorderBots(context.actor, input.botIds);
+        await repos.reorderBots(context.actor, input.botIds, input.expectedBotIds);
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
+        const expectedTools = input.expectedDisabledBuiltinTools;
+        if (expectedTools) {
+          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          if (
+            expectedTools.length !== current.size ||
+            expectedTools.some((tool) => !current.has(tool))
+          ) {
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          }
+        }
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -480,39 +259,48 @@ export function botsRoutes(ctx: RouterContext) {
             credentialId: existing.modelCredentialId,
           },
         });
-        const thinkingLevel = input.thinkingLevel;
         if (!existing.thread) throw new IsolationError();
-        // Picking a set on one bot pins it unless it is the owner's default, which unpins it.
-        const avatarSetPinned =
-          input.avatarSet === undefined
-            ? undefined
-            : await deps.prisma.user
-                .findUniqueOrThrow({
-                  where: { id: context.actor.userId },
-                  select: { botAvatarSet: true },
-                })
-                .then((user) => input.avatarSet !== resolveBotAvatarSet(user.botAvatarSet));
-        await commitBotUpdate({
+        const owner =
+          input.avatarSet || input.followDefaultAvatarSet
+            ? await deps.prisma.user.findUniqueOrThrow({
+                where: { id: existing.userId },
+                select: { botAvatarSet: true },
+              })
+            : undefined;
+        const avatarSet = input.followDefaultAvatarSet
+          ? resolveBotAvatarSet(owner?.botAvatarSet)
+          : input.avatarSet;
+        const compareAvatar =
+          input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const updated = await commitBotUpdate({
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: context.actor.spaceId,
           threadId: existing.thread.id,
           botId: input.botId,
           emitBotUpdated:
-            botProfileLabelsChanged(input) ||
+            botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
-          expectedSettings: input.expectedSettings,
+          expectedSettings: {
+            ...input.expectedSettings,
+            color: input.expectedColor,
+            avatarSet: input.expectedAvatarSet,
+          },
+          expectedUserAvatarSet: owner
+            ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+            : undefined,
+          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
           data: {
             name: input.name,
             description: input.description,
             instructions: input.instructions,
             notifyOnFinish: input.notifyOnFinish,
             color: input.color,
-            avatarSet: input.avatarSet,
-            avatarSetPinned,
+            avatarSet,
+            avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
             pinned: input.pinned,
             memoryScope: input.memoryScope,
             sectionId: input.sectionId,
@@ -527,7 +315,7 @@ export function botsRoutes(ctx: RouterContext) {
                     : {}),
                 }
               : {}),
-            ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
+            thinkingLevel: input.thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
               : {}),
@@ -545,6 +333,10 @@ export function botsRoutes(ctx: RouterContext) {
               : {}),
           },
         }).catch((error) => {
+          if (expectedTools && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          if (compareAvatar && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ClientError(
               "CONFLICT",
@@ -552,6 +344,7 @@ export function botsRoutes(ctx: RouterContext) {
             );
           throw error;
         });
+        if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
         for (const setting of changedBotSettings(existing, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
@@ -894,101 +687,7 @@ export function botsRoutes(ctx: RouterContext) {
         deleteAgentSecret({ prisma: deps.prisma, secrets: deps.secrets }, context.actor, input.id),
       ),
     },
-    vault: {
-      list: authed.vault.list.handler(async ({ context, input }) => {
-        const scope = vaultScope(context.actor, input?.scope, input?.everySpace);
-        // The providers' items are mirrored as logins before the vault is shown.
-        await bestEffort(
-          "refresh provider logins",
-          refreshProviderLogins(
-            { prisma: deps.prisma, secretStore: deps.secrets, events: deps.events },
-            scope,
-          ),
-        );
-        const rows = await listVaultItems(deps.prisma, deps.secrets, scope);
-        return rows.map(botSecretMetadataDto);
-      }),
-      bots: authed.vault.bots.handler(async ({ context }) => {
-        // Limited to the Spaces the caller belongs to that use their account vault.
-        const spaces = await runAsSystem("the bots an account vault item can be limited to", () =>
-          accountVaultSpaces(deps.prisma, context.actor.userId),
-        );
-        return spaces.flatMap((space) =>
-          space.bots.map((bot) => ({
-            ...bot,
-            avatarSet: BotAvatarSetSchema.safeParse(bot.avatarSet).data,
-            spaceName: space.name,
-          })),
-        );
-      }),
-      put: authed.vault.put.handler(({ context, input }) =>
-        saveVaultCredential(deps, vaultScope(context.actor, input.scope, input.everySpace), input),
-      ),
-      reveal: authed.vault.reveal.handler(async ({ context, input }) => {
-        await requireIdentityConfirmation(deps.auth, context);
-        // Resolved here, so the event names the vault that was read even when scope is omitted.
-        const scope = await settingsTarget(deps.prisma, context.actor, "credentials", input.scope);
-        const revealed = await revealBotSecret({
-          prisma: deps.prisma,
-          secretStore: deps.secrets,
-          scope: vaultScope(context.actor, scope),
-          name: input.name,
-        });
-        if (!revealed) throw new ORPCError("NOT_FOUND", { message: "Credential not found" });
-        await recordSecurityEvent({
-          type: "credential.revealed",
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          metadata: {
-            procedure: "vault.reveal",
-            kind: "vault_credential",
-            scope,
-            name: input.name,
-          },
-        });
-        return revealed;
-      }),
-      import: authed.vault.import.handler(({ context, input }) =>
-        importVaultLogins(deps, context.actor, input),
-      ),
-      activity: authed.vault.activity.handler(async ({ context, input }) => {
-        const uses = await listVaultItemUses(
-          deps.prisma,
-          vaultScope(context.actor, input.scope),
-          input.name,
-        );
-        if (!uses) throw new ORPCError("NOT_FOUND", { message: "Credential not found" });
-        return uses;
-      }),
-      remove: authed.vault.remove.handler(async ({ context, input }) => {
-        const { removed } = await forgetBotSecret(
-          deps.prisma,
-          vaultScope(context.actor, input.scope),
-          input.name,
-        );
-        return { ok: true as const, removed };
-      }),
-    },
-    botSecrets: {
-      list: authed.botSecrets.list.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        const rows = await listVaultItems(deps.prisma, deps.secrets, vaultScope(context.actor));
-        return rows.map(botSecretMetadataDto);
-      }),
-      put: authed.botSecrets.put.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        return saveVaultCredential(deps, vaultScope(context.actor), input);
-      }),
-      remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        const { removed } = await forgetBotSecret(
-          deps.prisma,
-          vaultScope(context.actor),
-          input.name,
-        );
-        return { ok: true as const, removed };
-      }),
-    },
+    ...vaultRoutes(ctx),
   };
 }
 

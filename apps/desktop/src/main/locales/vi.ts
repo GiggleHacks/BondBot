@@ -11,6 +11,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Show All": "Hiện tất cả",
   "Quick Ask": "Hỏi nhanh",
   "Open Rakazo": "Mở Rakazo",
+  "Recent Bots": "Trợ lý gần đây",
+  "{name}, unread": "{name}, chưa đọc",
   "1 unread chat": "1 cuộc trò chuyện chưa đọc",
   "{count} unread chats": "{count} cuộc trò chuyện chưa đọc",
   "Quit {name}": "Thoát {name}",
@@ -249,4 +251,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Cho phép {name} hiện thông báo?",
   "{name} was removed.": "Đã gỡ {name}.",
   "Move to Trash": "Chuyển vào Thùng rác",
+  Remove: "Xóa",
+  "Remove from this device?": "Xóa khỏi thiết bị này?",
+  "Saved servers": "Máy chủ đã lưu",
 };

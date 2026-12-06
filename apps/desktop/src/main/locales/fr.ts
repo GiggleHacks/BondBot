@@ -11,6 +11,8 @@ export const FR_MESSAGES: Record<string, string> = {
   "Show All": "Tout afficher",
   "Quick Ask": "Question rapide",
   "Open Rakazo": "Ouvrir Rakazo",
+  "Recent Bots": "Bots récents",
+  "{name}, unread": "{name}, non lu",
   "1 unread chat": "1 discussion non lue",
   "{count} unread chats": "{count} discussions non lues",
   "Quit {name}": "Quitter {name}",
@@ -256,4 +258,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Autoriser {name} à afficher des notifications ?",
   "{name} was removed.": "{name} a été supprimé.",
   "Move to Trash": "Placer dans la corbeille",
+  Remove: "Supprimer",
+  "Remove from this device?": "Supprimer de cet appareil ?",
+  "Saved servers": "Serveurs enregistrés",
 };

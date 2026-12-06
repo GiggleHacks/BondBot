@@ -240,15 +240,22 @@ export async function restoreHomeSnapshot(
   let stashed = false;
 
   if (preserveBrowserProfile) {
+    let bpStat: Awaited<ReturnType<typeof lstat>> | null = null;
     try {
-      const bpStat = await lstat(browserProfilePath);
-      if (bpStat.isDirectory() && !bpStat.isSymbolicLink()) {
-        await mkdir(path.dirname(stashPath), { recursive: true });
-        await rename(browserProfilePath, stashPath);
-        stashed = true;
+      bpStat = await lstat(browserProfilePath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") {
+        throw new HomeSnapshotError(
+          409,
+          `could not inspect browser profile before restore: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
-    } catch {
-      // No browser profile to preserve.
+    }
+    if (bpStat?.isDirectory() && !bpStat.isSymbolicLink()) {
+      await mkdir(path.dirname(stashPath), { recursive: true });
+      await rename(browserProfilePath, stashPath);
+      stashed = true;
     }
   }
 

@@ -11,6 +11,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Show All": "顯示全部",
   "Quick Ask": "快速提問",
   "Open Rakazo": "開啟 Rakazo",
+  "Recent Bots": "最近使用的機器人",
+  "{name}, unread": "{name}，未讀",
   "1 unread chat": "1 則未讀聊天",
   "{count} unread chats": "{count} 則未讀聊天",
   "Quit {name}": "結束 {name}",
@@ -239,4 +241,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "允許「{name}」顯示通知嗎？",
   "{name} was removed.": "「{name}」已被移除。",
   "Move to Trash": "丟到垃圾桶",
+  Remove: "移除",
+  "Remove from this device?": "要從此裝置移除嗎？",
+  "Saved servers": "已儲存的伺服器",
 };

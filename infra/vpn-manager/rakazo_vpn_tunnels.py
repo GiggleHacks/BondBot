@@ -84,12 +84,23 @@ def configure_tunnel(profile: dict, stripped: str) -> None:
     rc, _, err = manager.sh(["ip", "route", "replace", "default", "dev", iface, "table", table])
     if rc != 0:
         raise RuntimeError(f"ip route default dev {iface} table {table} failed: {err}")
-    # Any rule left for this mark, table, or interface (a profile removed, or numbers that moved
-    # after a restart) would steer traffic into the wrong tunnel, so clear them before adding ours.
-    clear_rules(mark, table, iface)
-    rc, _, err = manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", manager.RULE_PRIO])
-    if rc != 0:
-        raise RuntimeError(f"ip rule add fwmark {mark} table {table} failed: {err}")
+    # Install a higher-priority guard rule before clearing stale rules at RULE_PRIO so marked
+    # traffic can never fall through to the host main table during a tunnel rebuild.
+    guard_prio = str(max(1, int(manager.RULE_PRIO) - 1))
+    guard_added = (
+        manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", guard_prio])[0]
+        == 0
+    )
+    try:
+        # Any rule left for this mark, table, or interface (a profile removed, or numbers that moved
+        # after a restart) would steer traffic into the wrong tunnel, so clear them before adding ours.
+        clear_rules(mark, table, iface)
+        rc, _, err = manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", manager.RULE_PRIO])
+        if rc != 0:
+            raise RuntimeError(f"ip rule add fwmark {mark} table {table} failed: {err}")
+    finally:
+        if guard_added:
+            manager.sh(["ip", "rule", "del", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", guard_prio])
     # Bind host-originated tunnel probes (`curl --interface <iface>`) to this tunnel's table so
     # they do not fall through to the host's main table or Tailscale policy rules.
     rc, _, err = manager.sh(["ip", "rule", "add", "oif", iface, "lookup", table, "priority", manager.RULE_PRIO])

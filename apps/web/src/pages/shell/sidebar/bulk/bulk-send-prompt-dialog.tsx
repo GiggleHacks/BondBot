@@ -312,7 +312,7 @@ export function BulkSendPromptDialog({
                 data-testid="bulk-mode-same"
                 disabled={busy}
                 onClick={() => setMode("same")}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md px-3 py-1 text-label font-medium transition-colors ${
                   mode === "same"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -327,7 +327,7 @@ export function BulkSendPromptDialog({
                 data-testid="bulk-mode-fanout"
                 disabled={busy}
                 onClick={() => setMode("fanout")}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md px-3 py-1 text-label font-medium transition-colors ${
                   mode === "fanout"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"

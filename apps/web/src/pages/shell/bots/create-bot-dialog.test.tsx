@@ -4,6 +4,7 @@ import type {
   BotAvatarSet,
   ModelCatalogEntry,
   ModelCredential,
+  Space,
   VpnProfileInfo,
 } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -82,12 +83,16 @@ async function render(
   ) => Promise<void>,
   avatarSet: BotAvatarSet = "organic",
   vpn?: ComputerVpnController,
+  spaces: Space[] = [],
+  currentSpaceId: string | null = spaces[0]?.id ?? null,
 ) {
   await act(async () => {
     root.render(
       <CreateBotDialog
         avatarSet={avatarSet}
         vpn={vpn}
+        spaces={spaces}
+        currentSpaceId={currentSpaceId}
         onCancel={() => undefined}
         onCreate={onCreate}
       />,
@@ -110,6 +115,11 @@ function vpnWith(profiles: VpnProfileInfo[]): ComputerVpnController {
     setBotVpn: async () => null,
   };
 }
+
+const twoSpaces = [
+  { id: "space-a", name: "Alpha" },
+  { id: "space-b", name: "Beta" },
+] as Space[];
 
 function button(name: string) {
   const found = [...document.querySelectorAll("button")].find(
@@ -428,6 +438,20 @@ describe("CreateBotDialog", () => {
     ).toBe(true);
     await click(button("Create 2"));
     expect(onCreate.mock.calls[1]?.[0].map((item) => item.name)).toEqual(["John 2", "John 3"]);
+  });
+
+  it("hides the space selector when the account has one space", async () => {
+    await render(async () => undefined, "organic", undefined, [twoSpaces[0]!]);
+    expect(document.querySelector('[data-testid="create-bot-space"]')).toBeNull();
+  });
+
+  it("offers a space selector and creates in the current space by default", async () => {
+    const onCreate = vi.fn(async (_inputs: CreateBotDialogInput[]) => undefined);
+    await render(onCreate, "organic", undefined, twoSpaces, "space-b");
+    expect(document.querySelector('[data-testid="create-bot-space"]')?.textContent).toBe("Beta");
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0][0]).not.toHaveProperty("spaceId");
   });
 
   it("shows the error and stays open when creating fails", async () => {

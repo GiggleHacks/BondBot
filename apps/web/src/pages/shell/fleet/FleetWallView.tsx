@@ -1,4 +1,4 @@
-import { useNow } from "@rakazo/chat-ui/hooks";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
 import { BotAvatar, Button, cn } from "@rakazo/ui-web";
 import { ExternalLink, Maximize2, ShieldAlert } from "lucide-react";
@@ -44,8 +44,6 @@ export function FleetWallView({
 }) {
   const pageVisible = usePageVisible();
   const visible = pageVisible && !covered;
-  // Single shared 1fps clock for all tiles in the wall; pauses completely when hidden.
-  const tick = useNow(visible ? 1_000 : null);
   const shownBots = bots.slice(0, gridCount);
 
   return (
@@ -63,7 +61,6 @@ export function FleetWallView({
           bot={bot}
           vpn={vpn}
           active={visible}
-          tick={tick}
           compact={gridCount === 25}
           onPromoteToLive={onPromoteToLive}
           onOpenFullChat={onOpenFullChat}
@@ -77,7 +74,6 @@ const FleetWallTile = memo(function FleetWallTile({
   bot,
   vpn,
   active,
-  tick,
   compact,
   onPromoteToLive,
   onOpenFullChat,
@@ -85,15 +81,15 @@ const FleetWallTile = memo(function FleetWallTile({
   bot: Bot;
   vpn: ComputerVpnController;
   active: boolean;
-  tick: number;
   compact: boolean;
   onPromoteToLive: (botId: string) => void;
   onOpenFullChat: (botId: string) => void;
 }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [idle, setIdle] = useState(true);
+  const [cycle, setCycle] = useState(0);
+  const [waitingNext, setWaitingNext] = useState(false);
   const objectUrlRef = useRef<string | null>(null);
-  const inFlightRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -104,13 +100,29 @@ const FleetWallTile = memo(function FleetWallTile({
     };
   }, []);
 
+  useTimeout(
+    () => {
+      setWaitingNext(false);
+      setCycle((prev) => prev + 1);
+    },
+    active && waitingNext ? 1_000 : null,
+    cycle,
+  );
+
   useEffect(() => {
-    if (!active || inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (!active) {
+      setWaitingNext(false);
+      return;
+    }
     const controller = new AbortController();
     void fetchComputerPreviewImage(bot.id, controller.signal)
       .then((result) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          if (result.status === "ok" && result.revoke) {
+            URL.revokeObjectURL(result.imageUrl);
+          }
+          return;
+        }
         if (result.status === "ok") {
           const previous = objectUrlRef.current;
           objectUrlRef.current = result.revoke ? result.imageUrl : null;
@@ -131,13 +143,12 @@ const FleetWallTile = memo(function FleetWallTile({
         if (!controller.signal.aborted) setIdle(true);
       })
       .finally(() => {
-        inFlightRef.current = false;
+        if (!controller.signal.aborted) setWaitingNext(true);
       });
     return () => {
       controller.abort();
-      inFlightRef.current = false;
     };
-  }, [active, bot.id, tick]);
+  }, [active, bot.id, cycle]);
 
   const botVpn = vpn.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
   const vpnProfile =
@@ -181,20 +192,20 @@ const FleetWallTile = memo(function FleetWallTile({
                     : "bg-muted-foreground/40",
             )}
           />
-          <span className="truncate text-xs font-medium text-foreground" dir="auto">
+          <span className="truncate text-label font-medium text-foreground" dir="auto">
             {bot.name}
           </span>
           {vpnBroken ? (
             <ShieldAlert size={11} className="shrink-0 text-rose-500" aria-label="VPN alert" />
           ) : flag ? (
-            <span className="shrink-0 text-[11px]" title={countryLabel}>
+            <span className="shrink-0 text-caption" title={countryLabel}>
               {flag}
             </span>
           ) : null}
           {bot.unread ? (
             <span
               data-testid={`fleet-wall-unread-${bot.id}`}
-              className="shrink-0 rounded-full bg-primary px-1.5 text-[9px] font-bold text-primary-foreground"
+              className="shrink-0 rounded-full bg-primary px-1.5 text-caption font-bold text-primary-foreground"
             >
               NEW
             </span>
@@ -249,7 +260,7 @@ const FleetWallTile = memo(function FleetWallTile({
               status={bot.status}
               className={bot.computerAsleep ? "opacity-55 grayscale" : undefined}
             />
-            <span className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-caption font-medium text-muted-foreground">
               {needsYou
                 ? "Needs You"
                 : working
@@ -261,7 +272,7 @@ const FleetWallTile = memo(function FleetWallTile({
           </div>
         )}
         <span className="pointer-events-none absolute inset-x-0 bottom-1.5 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-          <span className="rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white ring-1 ring-white/20">
+          <span className="rounded-full bg-black/75 px-2 py-0.5 text-caption font-medium text-white ring-1 ring-white/20">
             Click for live noVNC
           </span>
         </span>

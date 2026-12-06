@@ -57,6 +57,7 @@ export interface ComputerWork {
 export function toComputerStatus(
   botId: string,
   computer: {
+    id?: string;
     kind: string;
     state: string;
     scope: string;
@@ -116,6 +117,7 @@ export function toComputerStatus(
   ) as ComputerStatus["controlHolder"];
   return {
     botId,
+    ...(computer?.id ? { computerId: computer.id } : {}),
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
@@ -133,6 +135,9 @@ export function toComputerStatus(
     homeRevision: computer?.homeRevision ?? null,
     busyBotName: work.busyBotName,
     canUpdate: capabilities.inPlaceUpdate,
+    ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
+      ? { repairBlocked: true }
+      : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),

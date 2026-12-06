@@ -1,6 +1,6 @@
 import { Button, Input, Spinner, Textarea, toast } from "@rakazo/ui-web";
 import { Play, Plus, RefreshCw, Sparkles, Wrench, Zap } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { CompiledSkill, CompiledSkillRunResult } from "./fleet-api";
 import { createCompiledSkill, fetchCompiledSkills, runCompiledSkill } from "./fleet-api";
@@ -22,22 +22,37 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
   const [script, setScript] = useState("");
   const [fallbackPrompt, setFallbackPrompt] = useState("");
 
+  const activeBotIdRef = useRef(botId);
+  activeBotIdRef.current = botId;
+  const loadControllerRef = useRef<AbortController | null>(null);
+
   const loadSkills = useCallback(async () => {
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
     setLoading(true);
     try {
-      const list = await fetchCompiledSkills(botId);
-      setSkills(list);
+      const list = await fetchCompiledSkills(botId, controller.signal);
+      if (!controller.signal.aborted && activeBotIdRef.current === botId) {
+        setSkills(list);
+      }
     } catch {
       // Leave existing list intact if offline.
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && activeBotIdRef.current === botId) {
+        setLoading(false);
+      }
     }
   }, [botId]);
 
   useEffect(() => {
     setLastResults({});
     setCreating(false);
+    setRunningId(null);
     void loadSkills();
+    return () => {
+      loadControllerRef.current?.abort();
+    };
   }, [botId, loadSkills]);
 
   const compileSkill = useSave({
@@ -72,9 +87,11 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
 
   async function handleRunSkill(skill: CompiledSkill) {
     if (runningId) return;
+    const runBotId = botId;
     setRunningId(skill.id);
     try {
-      const result = await runCompiledSkill(skill.id, botId);
+      const result = await runCompiledSkill(skill.id, runBotId);
+      if (activeBotIdRef.current !== runBotId) return;
       setLastResults((prev) => ({ ...prev, [skill.id]: result }));
       setSkills((prev) =>
         prev.map((item) =>
@@ -97,7 +114,7 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
         toast.error(result.error || `Skill "${skill.name}" failed.`);
       }
     } finally {
-      setRunningId(null);
+      if (activeBotIdRef.current === runBotId) setRunningId(null);
     }
   }
 
@@ -109,11 +126,11 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Zap size={14} className="shrink-0 text-cyan-500" aria-hidden="true" />
-          <span className="truncate text-xs font-semibold text-foreground">
+          <span className="truncate text-label font-semibold text-foreground">
             Compiled Zero-Token Skills
           </span>
           {skills.length > 0 ? (
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground tabular-nums">
               {skills.length}
             </span>
           ) : null}
@@ -166,7 +183,7 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
             onChange={(event) => setScript(event.target.value)}
             placeholder="Playwright / CDP steps (JS or JSON actions)..."
             aria-label="Playwright or CDP script"
-            className="font-mono text-xs"
+            className="font-mono text-label"
           />
           <Input
             value={fallbackPrompt}
@@ -175,7 +192,7 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
             aria-label="Self-healing fallback instruction"
           />
           {compileSkill.error ? (
-            <p role="alert" className="text-xs text-rose-500">
+            <p role="alert" className="text-label text-rose-500">
               {compileSkill.error.message}
             </p>
           ) : null}
@@ -196,12 +213,12 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
 
       <div className="mt-2 space-y-1.5">
         {loading && skills.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground">
+          <div className="flex items-center justify-center gap-2 py-3 text-label text-muted-foreground">
             <Spinner aria-label="Loading compiled skills" />
             <span>Loading compiled skills...</span>
           </div>
         ) : skills.length === 0 ? (
-          <p className="py-2 text-xs text-muted-foreground">
+          <p className="py-2 text-label text-muted-foreground">
             No compiled Playwright/CDP skills yet. Compile a repeatable browser flow to run it in
             milliseconds with zero LLM tokens.
           </p>
@@ -219,9 +236,11 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-medium text-foreground">{skill.name}</div>
+                    <div className="truncate text-label font-medium text-foreground">
+                      {skill.name}
+                    </div>
                     {skill.description ? (
-                      <div className="truncate text-[11px] text-muted-foreground">
+                      <div className="truncate text-caption text-muted-foreground">
                         {skill.description}
                       </div>
                     ) : null}
@@ -244,7 +263,7 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
                 </div>
 
                 {status || duration != null ? (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-caption">
                     {status === "zero_token_ok" ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-500">
                         <Zap size={10} aria-hidden="true" />
