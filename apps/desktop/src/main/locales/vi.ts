@@ -94,6 +94,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Technical details": "Chi tiết kỹ thuật",
   "Setup progress": "Tiến trình thiết lập",
   "Server address": "Địa chỉ máy chủ",
+  "Saved servers": "Máy chủ đã lưu",
   Headers: "Header",
   "Name: value": "Tên: giá trị",
   "Check connection": "Kiểm tra kết nối",

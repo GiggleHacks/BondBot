@@ -90,6 +90,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Technical details": "技術詳細資訊",
   "Setup progress": "設定進度",
   "Server address": "伺服器位址",
+  "Saved servers": "已儲存的伺服器",
   Headers: "標頭",
   "Name: value": "名稱: 值",
   "Check connection": "檢查連線",

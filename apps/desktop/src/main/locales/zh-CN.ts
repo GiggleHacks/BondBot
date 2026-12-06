@@ -88,6 +88,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Technical details": "技术详情",
   "Setup progress": "设置进度",
   "Server address": "服务器地址",
+  "Saved servers": "已保存的服务器",
   Headers: "请求头",
   "Name: value": "名称: 值",
   "Check connection": "检查连接",

@@ -97,6 +97,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Technical details": "Détails techniques",
   "Setup progress": "Progression de la configuration",
   "Server address": "Adresse du serveur",
+  "Saved servers": "Serveurs enregistrés",
   Headers: "En-têtes",
   "Name: value": "Nom : valeur",
   "Check connection": "Tester la connexion",

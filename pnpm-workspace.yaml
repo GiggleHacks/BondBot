@@ -109,7 +109,7 @@ allowBuilds:
   react-native-enriched-markdown: false
   ssh2: false
 permissions:
-  '@insforge/instabox-sdk':
+  "@insforge/instabox-sdk":
     skills: false
   dotenv:
     skills: [dotenv]

@@ -95,6 +95,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Technical details": "Teknik ayrıntılar",
   "Setup progress": "Kurulum ilerlemesi",
   "Server address": "Sunucu adresi",
+  "Saved servers": "Kayıtlı sunucular",
   Headers: "Üst bilgiler",
   "Name: value": "Ad: değer",
   "Check connection": "Bağlantıyı denetle",

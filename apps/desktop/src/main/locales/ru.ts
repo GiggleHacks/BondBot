@@ -96,6 +96,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Technical details": "Технические подробности",
   "Setup progress": "Ход настройки",
   "Server address": "Адрес сервера",
+  "Saved servers": "Сохранённые серверы",
   Headers: "Заголовки",
   "Name: value": "Имя: значение",
   "Check connection": "Проверить подключение",

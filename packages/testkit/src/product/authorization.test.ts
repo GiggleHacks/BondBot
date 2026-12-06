@@ -313,6 +313,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcpClients/disconnect", { id: "missing-client" }],
       ["deployment/get"],
       ["deployment/update", { signupsEnabled: true }],
+      ["signedOutAccess/get"],
+      ["signedOutAccess/update", { signUpPage: false }],
       ["updater/status"],
       ["updater/check", {}],
       ["updater/apply", {}],
@@ -2887,6 +2889,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect((await rpc<Actor>(app, cookie, "me")).isDeploymentOwner).toBe(false);
       await expectForbidden(app, cookie, "deployment/get", {});
       await expectForbidden(app, cookie, "deployment/update", { signupsEnabled: false });
+      await expectForbidden(app, cookie, "signedOutAccess/get", {});
+      await expectForbidden(app, cookie, "signedOutAccess/update", { signUpPage: false });
       await expectForbidden(app, cookie, "security/events", {});
       await expectForbidden(app, cookie, "updater/status", {});
       await expectForbidden(app, cookie, "updater/check", {});

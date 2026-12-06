@@ -341,7 +341,7 @@
       option.setAttribute("aria-selected", String(i === next));
     }
     serverUrl.setAttribute("aria-activedescendant", options[next].id);
-    options[next].scrollIntoView({ block: "nearest" });
+    options[next].scrollIntoView?.({ block: "nearest" });
   }
 
   function highlighted() {
@@ -370,7 +370,7 @@
   function renderKnownServers() {
     serverList.replaceChildren(
       ...knownServers.map((server, index) => {
-        const option = document.createElement("li");
+        const option = document.createElement("div");
         option.id = `server-option-${index}`;
         option.className = "combo-option";
         option.setAttribute("role", "option");

@@ -94,6 +94,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Technical details": "तकनीकी जानकारी",
   "Setup progress": "सेटअप की प्रगति",
   "Server address": "सर्वर का पता",
+  "Saved servers": "सहेजे गए सर्वर",
   Headers: "हेडर",
   "Name: value": "नाम: मान",
   "Check connection": "कनेक्शन जाँचें",

@@ -96,6 +96,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Technical details": "技術的な詳細",
   "Setup progress": "設定の進行状況",
   "Server address": "サーバのアドレス",
+  "Saved servers": "保存済みサーバ",
   Headers: "ヘッダー",
   "Name: value": "名前: 値",
   "Check connection": "接続を確認",

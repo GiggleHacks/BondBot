@@ -105,6 +105,7 @@ export const PL_MESSAGES: Record<string, string> = {
   "Technical details": "Szczegóły techniczne",
   "Setup progress": "Postęp konfiguracji",
   "Server address": "Adres serwera",
+  "Saved servers": "Zapisane serwery",
   Headers: "Nagłówki",
   "Name: value": "Nazwa: wartość",
   "Check connection": "Sprawdź połączenie",

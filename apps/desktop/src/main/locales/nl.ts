@@ -96,6 +96,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Technical details": "Technische details",
   "Setup progress": "Voortgang van de installatie",
   "Server address": "Serveradres",
+  "Saved servers": "Opgeslagen servers",
   Headers: "Headers",
   "Name: value": "Naam: waarde",
   "Check connection": "Verbinding controleren",

@@ -93,6 +93,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Technical details": "פרטים טכניים",
   "Setup progress": "התקדמות ההגדרה",
   "Server address": "כתובת השרת",
+  "Saved servers": "שרתים שמורים",
   Headers: "כותרות",
   "Name: value": "שם: ערך",
   "Check connection": "בדיקת חיבור",

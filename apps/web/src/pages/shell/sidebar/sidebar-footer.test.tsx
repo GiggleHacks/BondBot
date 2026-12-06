@@ -20,6 +20,9 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

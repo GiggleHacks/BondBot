@@ -91,6 +91,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Technical details": "รายละเอียดเทคนิค",
   "Setup progress": "ความคืบหน้าของการตั้งค่า",
   "Server address": "ที่อยู่เซิร์ฟเวอร์",
+  "Saved servers": "เซิร์ฟเวอร์ที่บันทึกไว้",
   Headers: "ส่วนหัว",
   "Name: value": "ชื่อ: ค่า",
   "Check connection": "ตรวจสอบการเชื่อมต่อ",

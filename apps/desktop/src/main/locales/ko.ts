@@ -95,6 +95,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Technical details": "기술 세부 정보",
   "Setup progress": "설정 진행 상황",
   "Server address": "서버 주소",
+  "Saved servers": "저장된 서버",
   Headers: "헤더",
   "Name: value": "이름: 값",
   "Check connection": "연결 확인",
