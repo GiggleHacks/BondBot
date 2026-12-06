@@ -133,30 +133,81 @@ export const BOT_NAME_MAX_LENGTH = 80;
 export const BOT_DESCRIPTION_MAX_LENGTH = 4000;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 20000;
 
-export const CreateBotInput = z.object({
-  /** Optional reserved identity so a creation preview uses the final bot seed. */
-  id: z
-    .string()
-    .regex(/^c[a-z0-9]{24}$/)
-    .optional(),
-  name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH),
-  description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH).default(""),
-  instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).default(""),
-  notifyOnFinish: z.boolean().default(true),
-  dailyCheckIns: z.boolean().optional(),
-  fleetManagement: z.boolean().optional(),
-  color: BotAvatarValueSchema.optional(),
-  /** Ignored: a new bot takes its owner's set. Older apps still send one. */
-  avatarSet: BotAvatarSetSchema.optional(),
-  /** The set picked while creating this bot, instead of its owner's. */
-  chosenAvatarSet: BotAvatarSetSchema.optional(),
-  /** Organic body family (0-9); the server picks a matching id unless one is reserved. */
-  avatarFamily: z.number().int().min(0).max(9).optional(),
-  /** Unset follows the deployment's default computer. */
-  computerMode: ComputerModeSchema.optional(),
-  /** Idempotency key within a space (unique with spaceId). */
-  spawnKey: z.string().trim().min(1).max(120).optional(),
-});
+const botModelFields = {
+  modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
+  modelId: z.string().trim().min(1).max(200).nullable().optional(),
+  /** The connection to run the model on; a model change without it clears the pin. */
+  modelCredentialId: Id.nullable().optional(),
+  thinkingLevel: ThinkingLevelSchema.nullable().optional(),
+};
+
+function refineBotModelFields(
+  value: {
+    modelProvider?: string | null;
+    modelId?: string | null;
+    modelCredentialId?: string | null;
+  },
+  ctx: z.RefinementCtx,
+) {
+  const providerProvided = value.modelProvider !== undefined;
+  const modelProvided = value.modelId !== undefined;
+  if (value.modelCredentialId && !value.modelProvider) {
+    ctx.addIssue({
+      code: "custom",
+      message: "A model connection needs its model",
+      path: ["modelCredentialId"],
+    });
+    return;
+  }
+  if (!providerProvided && !modelProvided) return;
+  // Reject partial shapes like `{ modelId: null }` (provider omitted) so a
+  // clear cannot succeed without updating both persisted fields.
+  if (providerProvided !== modelProvided) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Model provider and model id must both be set or both cleared",
+      path: ["modelId"],
+    });
+    return;
+  }
+  const bothNull = value.modelProvider === null && value.modelId === null;
+  const bothSet = Boolean(value.modelProvider) && Boolean(value.modelId);
+  if (!bothNull && !bothSet) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Model provider and model id must both be set or both cleared",
+      path: ["modelId"],
+    });
+  }
+}
+
+export const CreateBotInput = z
+  .object({
+    /** Optional reserved identity so a creation preview uses the final bot seed. */
+    id: z
+      .string()
+      .regex(/^c[a-z0-9]{24}$/)
+      .optional(),
+    name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH),
+    description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH).default(""),
+    instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).default(""),
+    notifyOnFinish: z.boolean().default(true),
+    dailyCheckIns: z.boolean().optional(),
+    fleetManagement: z.boolean().optional(),
+    color: BotAvatarValueSchema.optional(),
+    /** Ignored: a new bot takes its owner's set. Older apps still send one. */
+    avatarSet: BotAvatarSetSchema.optional(),
+    /** The set picked while creating this bot, instead of its owner's. */
+    chosenAvatarSet: BotAvatarSetSchema.optional(),
+    /** Organic body family (0-9); the server picks a matching id unless one is reserved. */
+    avatarFamily: z.number().int().min(0).max(9).optional(),
+    /** Unset follows the deployment's default computer. */
+    computerMode: ComputerModeSchema.optional(),
+    ...botModelFields,
+    /** Idempotency key within a space (unique with spaceId). */
+    spawnKey: z.string().trim().min(1).max(120).optional(),
+  })
+  .superRefine(refineBotModelFields);
 export type CreateBotInput = z.infer<typeof CreateBotInput>;
 
 export const UpdateBotInput = z
@@ -176,11 +227,7 @@ export const UpdateBotInput = z
     sectionId: Id.nullable().optional(),
     voiceId: z.string().max(120).nullable().optional(),
     autoSpeak: z.boolean().optional(),
-    modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
-    modelId: z.string().trim().min(1).max(200).nullable().optional(),
-    /** The connection to run the model on; a model change without it clears the pin. */
-    modelCredentialId: Id.nullable().optional(),
-    thinkingLevel: ThinkingLevelSchema.nullable().optional(),
+    ...botModelFields,
     teamChatAmbientEnabled: z.boolean().optional(),
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
     crossSpaceCommunication: z.boolean().optional(),
@@ -191,36 +238,5 @@ export const UpdateBotInput = z
     /** Write only while these settings still hold, as an undo does. */
     expectedSettings: BotSettingsValuesSchema.optional(),
   })
-  .superRefine((value, ctx) => {
-    const providerProvided = value.modelProvider !== undefined;
-    const modelProvided = value.modelId !== undefined;
-    if (value.modelCredentialId && !value.modelProvider) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A model connection needs its model",
-        path: ["modelCredentialId"],
-      });
-      return;
-    }
-    if (!providerProvided && !modelProvided) return;
-    // Reject partial shapes like `{ modelId: null }` (provider omitted) so a
-    // clear cannot succeed without updating both persisted fields.
-    if (providerProvided !== modelProvided) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Model provider and model id must both be set or both cleared",
-        path: ["modelId"],
-      });
-      return;
-    }
-    const bothNull = value.modelProvider === null && value.modelId === null;
-    const bothSet = Boolean(value.modelProvider) && Boolean(value.modelId);
-    if (!bothNull && !bothSet) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Model provider and model id must both be set or both cleared",
-        path: ["modelId"],
-      });
-    }
-  });
+  .superRefine(refineBotModelFields);
 export type UpdateBotInput = z.infer<typeof UpdateBotInput>;

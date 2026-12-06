@@ -26,7 +26,6 @@ import {
   VaultFullError,
   VaultItemRefusedError,
   VaultRetryError,
-  validateBotModelChange,
   wakeRun,
 } from "@rakazo/adapters";
 import type {
@@ -75,6 +74,7 @@ import {
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
+import { assertBotModelChange } from "../bots/bot-model-validation.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
@@ -360,6 +360,20 @@ export function botsRoutes(ctx: RouterContext) {
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, chosenAvatarSet, ...request } = input;
+        if (
+          input.modelProvider !== undefined ||
+          input.modelId !== undefined ||
+          input.modelCredentialId !== undefined ||
+          input.thinkingLevel !== undefined
+        ) {
+          await assertBotModelChange(botModelValidation(context.actor), context.actor, {
+            provider: input.modelProvider ?? null,
+            model: input.modelId ?? null,
+            thinkingLevel: input.thinkingLevel,
+            credentialId: input.modelCredentialId ?? null,
+            current: { provider: null, model: null, credentialId: null },
+          });
+        }
         const bot = await repos.createBot(context.actor, {
           ...request,
           avatarSet: chosenAvatarSet,
@@ -455,9 +469,7 @@ export function botsRoutes(ctx: RouterContext) {
           { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
           { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
         );
-        const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
+        await assertBotModelChange(botModelValidation(context.actor), context.actor, {
           provider,
           model,
           thinkingLevel: input.thinkingLevel,
@@ -468,7 +480,6 @@ export function botsRoutes(ctx: RouterContext) {
             credentialId: existing.modelCredentialId,
           },
         });
-        if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         const thinkingLevel = input.thinkingLevel;
         if (!existing.thread) throw new IsolationError();
         // Picking a set on one bot pins it unless it is the owner's default, which unpins it.

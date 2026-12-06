@@ -95,7 +95,11 @@ export function ShellDialogs({
   setPanel: (panel: Panel) => void;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   closeMobileSidebar: () => void;
-  createBot: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
+  createBot: (
+    inputs: CreateBotDialogInput[],
+    client: RpcClient,
+    onItemCreated?: (index: number) => void,
+  ) => Promise<void>;
   /** The account's set, which a new bot takes. */
   botAvatarSet: BotAvatarSet;
   /** Offers a VPN for the new bot where the server has one. */

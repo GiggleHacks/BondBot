@@ -14,7 +14,7 @@ type SelectOption<T extends string> = {
   readonly value: T;
   readonly label: string;
   readonly disabled?: boolean;
-  /** Drawn before the label in the menu only. */
+  /** Drawn before the label in the menu (and in the trigger when `showSelectedIcon` is set). */
   readonly icon?: ReactNode;
 };
 
@@ -31,6 +31,7 @@ function OptionSelect<T extends string>({
   disabled = false,
   required = false,
   size = "default",
+  showSelectedIcon = false,
   className,
   "aria-label": ariaLabel,
   "aria-labelledby": labelledBy,
@@ -45,11 +46,15 @@ function OptionSelect<T extends string>({
   disabled?: boolean;
   required?: boolean;
   size?: FieldSize;
+  /** Render the selected option's `icon` inside the closed trigger as well as in the menu. */
+  showSelectedIcon?: boolean;
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "data-testid"?: string;
 }) {
+  const selectedOption =
+    value === null ? undefined : options.find((entry) => entry.value === value);
   return (
     <Select
       value={value}
@@ -69,7 +74,12 @@ function OptionSelect<T extends string>({
         data-testid={testId}
         className={cn("w-full", className)}
       >
-        <SelectValue placeholder={placeholder} />
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          {showSelectedIcon && selectedOption?.icon ? (
+            <span className="inline-flex shrink-0 items-center">{selectedOption.icon}</span>
+          ) : null}
+          <SelectValue placeholder={placeholder} />
+        </span>
       </SelectTrigger>
       {/* As wide as its longest option, never narrower than the button. */}
       <SelectContent className="w-max max-w-(--available-width) min-w-(--anchor-width)">
