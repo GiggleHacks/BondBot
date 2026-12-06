@@ -6,11 +6,11 @@ import type { DesktopServerTransition } from "@rakazo/contracts";
  * underneath moves, so the sidebar and its stats stay exactly where they are.
  */
 
-const DURATION_MS = 680;
-const CELL_PX = 14;
+const DURATION_MS = 520;
+const CELL_PX = 10;
 /** How far behind the burning front a pixel stays lit before it clears. */
-const EDGE = 0.085;
-const NOISE = 0.2;
+const EDGE = 0.05;
+const NOISE = 0.1;
 /** A window that is never shown never paints, so the picture is taken down regardless. */
 const NEVER_SHOWN_MS = 5000;
 const Z_INDEX = "2147483000";
@@ -75,7 +75,7 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
   const height = window.innerHeight || 840;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const accent = hexToRgb(transition.accentColor || "#3B82F6");
-  const palette = [mix(accent, 0, 0), mix(accent, 255, 0.45), mix(accent, 0, 0.5), "#ffffff"];
+  const palette = [mix(accent, 0, 0), mix(accent, 255, 0.45), mix(accent, 0, 0.5)];
 
   const overlay = createEl("div", {
     position: "fixed",
@@ -112,23 +112,7 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
   const ctx = canvas.getContext("2d");
 
   const origin = avatarCenter();
-  const label = createEl("div", {
-    position: "absolute",
-    left: `${Math.max(8, origin.x - 19)}px`,
-    bottom: `${Math.max(8, height - origin.y + 30)}px`,
-    padding: "3px 6px",
-    background: mix(accent, 0, 0.75),
-    boxShadow: `inset 0 0 0 1px ${palette[0]}`,
-    color: palette[1] ?? "#fff",
-    font: "700 11px/1 'JetBrains Mono Variable','JetBrains Mono',ui-monospace,Menlo,Consolas,monospace",
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
-    whiteSpace: "nowrap",
-    opacity: "0",
-  });
-  label.textContent = `> ${transition.toLabel}`;
-
-  overlay.append(picture, canvas, label);
+  overlay.append(picture, canvas);
   document.body.append(overlay);
 
   const cols = Math.ceil(width / CELL_PX);
@@ -200,19 +184,6 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
         ),
       );
     }
-    if (typeof label.animate === "function") {
-      animations.push(
-        label.animate(
-          [
-            { opacity: 0, clipPath: "inset(0 100% 0 0)" },
-            { opacity: 1, clipPath: "inset(0 0 0 0)", offset: 0.3 },
-            { opacity: 1, clipPath: "inset(0 0 0 0)", offset: 0.75 },
-            { opacity: 0, clipPath: "inset(0 0 0 0)" },
-          ],
-          { duration: DURATION_MS, easing: "steps(12, end)", fill: "forwards" },
-        ),
-      );
-    }
   };
 
   const frame = (now: number) => {
@@ -241,12 +212,9 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
           continue;
         }
         states[index] = 1;
-        // Cells near the front flicker between the server's shades; the hottest edge goes white.
-        const heat = (front - threshold) / EDGE;
+        // Cells at the front flicker between the server's shades.
         const pick = hash(index, frameIndex >> 1, 7);
-        const color =
-          heat < 0.25 && pick > 0.7 ? palette[3] : (palette[Math.floor(pick * 3)] ?? palette[0]);
-        ctx.fillStyle = color ?? "#fff";
+        ctx.fillStyle = palette[Math.floor(pick * 3)] ?? palette[0] ?? "#fff";
         ctx.fillRect(x, y, w, h);
       }
     }
