@@ -295,6 +295,7 @@ export function VoiceNotePlayer({
       ref={root}
       title={name}
       data-testid="voice-note"
+      data-from-user={fromUser ? "true" : "false"}
       className={`flex w-[188px] max-w-full select-none items-center gap-1.5 rounded-full px-1.5 py-0.5 ${colors}`}
     >
       <button

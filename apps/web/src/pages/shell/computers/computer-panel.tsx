@@ -268,13 +268,50 @@ function ComputerPreview({
             data-testid="computer-preview-control"
             aria-label="Take control of computer"
             onClick={onTakeControl}
-            className="group/preview absolute inset-0 z-[5] flex cursor-pointer items-end justify-center p-2.5 outline-none transition-all hover:bg-black/15 hover:ring-2 hover:ring-inset hover:ring-emerald-400/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="group/preview absolute inset-0 z-[5] flex cursor-pointer items-end justify-start p-2 outline-none transition-all hover:bg-black/15 hover:ring-2 hover:ring-inset hover:ring-emerald-400/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {/* off-scale: hint over the screen preview. */}
             <span className="pointer-events-none rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm ring-1 ring-emerald-400/50 transition-opacity group-hover/preview:opacity-100 group-focus-visible/preview:opacity-100">
               Click to take control
             </span>
           </button>
+        ) : null}
+        {showingScreen && (onTakeControl || (controlling && onRelease)) ? (
+          <div className="absolute bottom-2 end-2 z-10">
+            {controlling ? (
+              onRelease ? (
+                <button
+                  type="button"
+                  data-testid="computer-preview-release-button"
+                  onClick={onRelease}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90"
+                >
+                  <Trans>Release control</Trans>
+                </button>
+              ) : null
+            ) : onTakeControl ? (
+              <button
+                type="button"
+                data-testid="computer-preview-take-control-button"
+                disabled={taking}
+                onClick={onTakeControl}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-[11px] font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90 disabled:opacity-60"
+              >
+                {taking ? (
+                  <>
+                    <Loader2
+                      size={12}
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden
+                    />
+                    <Trans>Taking control…</Trans>
+                  </>
+                ) : (
+                  <Trans>Take control</Trans>
+                )}
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {canOpen ? (
           <Button
@@ -290,59 +327,6 @@ function ComputerPreview({
           </Button>
         ) : null}
       </div>
-      {showingScreen && (onTakeControl || (controlling && onRelease)) ? (
-        <div className="mt-2 flex items-center gap-2">
-          {controlling ? (
-            onRelease ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="computer-preview-release-button"
-                className="flex-1"
-                onClick={onRelease}
-              >
-                <Trans>Release control</Trans>
-              </Button>
-            ) : null
-          ) : onTakeControl ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="computer-preview-take-control-button"
-              className="flex-1"
-              disabled={taking}
-              onClick={onTakeControl}
-            >
-              {taking ? (
-                <>
-                  <Loader2
-                    size={14}
-                    className="animate-spin motion-reduce:animate-none"
-                    aria-hidden
-                  />
-                  <Trans>Taking control…</Trans>
-                </>
-              ) : (
-                <Trans>Take control</Trans>
-              )}
-            </Button>
-          ) : null}
-          {canOpen ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="computer-preview-fullscreen-button"
-              onClick={onOpen}
-            >
-              <Maximize2 size={14} strokeWidth={1.9} aria-hidden />
-              <Trans>Full screen</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }

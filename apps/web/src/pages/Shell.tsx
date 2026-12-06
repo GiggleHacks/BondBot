@@ -246,8 +246,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     () => allSidebarBots.filter((bot) => bulk.selectedIds.has(bot.id)),
     [allSidebarBots, bulk.selectedIds],
   );
-  const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
-    useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
+  const {
+    inGroup,
+    routeChat,
+    active,
+    activeGroup,
+    activeBotId,
+    activeGroupId,
+    userBubble,
+    botBubble,
+    chatBackground,
+  } = useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
   const { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot } =
     useShellViewModes({ inGroup, hasActiveBot: Boolean(active), navigate, setMobileSidebarOpen });
   const multiview = useMultiviewTiles({
@@ -823,6 +832,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         chatPreferences={chatPreferences}
         multiview={multiview}
         userBubble={userBubble}
+        botBubble={botBubble}
+        chatBackground={chatBackground}
         active={active}
         activeGroup={activeGroup}
         inGroup={inGroup}

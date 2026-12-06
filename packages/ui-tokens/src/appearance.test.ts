@@ -130,6 +130,26 @@ describe("appearance preference", () => {
     expect(light.sidebar).not.toBe(light.background);
   });
 
+  it("keeps the user bubble one constant colour across every theme and distinct from bot bubbles", () => {
+    for (const { base, palette } of Object.values(NAMED_THEMES)) {
+      const mobile = tokensForAppearance(base, palette);
+      const web = webTokensForAppearance(base, palette);
+      expect(mobile.chatUser, `${palette} mobile chatUser`).toBe(darkTokens.chatUser);
+      expect(mobile.chatUserForeground, `${palette} mobile chatUserForeground`).toBe(
+        darkTokens.chatUserForeground,
+      );
+      expect(web.chatUser, `${palette} web chatUser`).toBe(webDarkTokens.chatUser);
+      expect(web.chatUserForeground, `${palette} web chatUserForeground`).toBe(
+        webDarkTokens.chatUserForeground,
+      );
+      expect(web.chatUser, `${palette} web chatUser vs muted`).not.toBe(web.muted);
+      expect(
+        contrastRatio(web.chatUser, web.muted),
+        `${palette} web chatUser contrast against bot muted bubble`,
+      ).toBeGreaterThanOrEqual(1.3);
+    }
+  });
+
   it("tolerates a throwing localStorage getter", () => {
     const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     Object.defineProperty(globalThis, "localStorage", {
