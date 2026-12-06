@@ -282,7 +282,9 @@ export async function resolveFleetInboxItems(
 export async function fetchComputerPreviewImage(
   botId: string,
   signal?: AbortSignal,
-): Promise<{ status: "ok"; imageUrl: string; revoke: boolean } | { status: "idle" } | { status: "error" }> {
+): Promise<
+  { status: "ok"; imageUrl: string; revoke: boolean } | { status: "idle" } | { status: "error" }
+> {
   const response = await fetch(`/api/fleet/computers/${encodeURIComponent(botId)}/preview`, {
     method: "GET",
     credentials: "include",
@@ -306,15 +308,12 @@ export async function fetchCompiledSkills(
   botId: string,
   signal?: AbortSignal,
 ): Promise<CompiledSkill[]> {
-  const response = await fetch(
-    `/api/fleet/skills/compiled?botId=${encodeURIComponent(botId)}`,
-    {
-      method: "GET",
-      credentials: "include",
-      headers: withSpaceHeaders(),
-      signal,
-    },
-  );
+  const response = await fetch(`/api/fleet/skills/compiled?botId=${encodeURIComponent(botId)}`, {
+    method: "GET",
+    credentials: "include",
+    headers: withSpaceHeaders(),
+    signal,
+  });
   if (!response.ok) return [];
   const payload = await response.json();
   const rec = asRecord(payload);
@@ -386,15 +385,12 @@ export async function runCompiledSkill(
   botId: string,
 ): Promise<CompiledSkillRunResult> {
   const startedAt = performance.now();
-  const response = await fetch(
-    `/api/fleet/skills/compiled/${encodeURIComponent(skillId)}/run`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: withSpaceHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ botId }),
-    },
-  );
+  const response = await fetch(`/api/fleet/skills/compiled/${encodeURIComponent(skillId)}/run`, {
+    method: "POST",
+    credentials: "include",
+    headers: withSpaceHeaders({ "content-type": "application/json" }),
+    body: JSON.stringify({ botId }),
+  });
   const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
   if (!response.ok) {
     const text = await response.text().catch(() => "");

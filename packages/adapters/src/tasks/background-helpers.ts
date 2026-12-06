@@ -17,6 +17,7 @@ import {
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { withoutDeclinedModels } from "../models/model-ai-recipient.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import {
@@ -547,13 +548,16 @@ export async function returnHelperOutcome(
     if (!pendingBatchTimers.has(batchId)) {
       const timer = setTimeout(() => {
         pendingBatchTimers.delete(batchId);
-        void flushDeferredHelperBatch(deps, {
-          spaceId: run.spaceId,
-          botId: run.botId,
-          userId: run.userId,
-          threadId: committed.threadId,
-          batchId,
-        }).catch(() => undefined);
+        void bestEffort(
+          "flush deferred helper batch",
+          flushDeferredHelperBatch(deps, {
+            spaceId: run.spaceId,
+            botId: run.botId,
+            userId: run.userId,
+            threadId: committed.threadId,
+            batchId,
+          }),
+        );
       }, remainingMs);
       timer.unref?.();
       pendingBatchTimers.set(batchId, timer);

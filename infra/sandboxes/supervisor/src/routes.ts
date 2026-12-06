@@ -66,11 +66,7 @@ import {
   supervisorToken,
 } from "./context.js";
 import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "./egress.js";
-import {
-  applyContainerActions,
-  observeContainer,
-  runContainerCommand,
-} from "./exec.js";
+import { applyContainerActions, observeContainer, runContainerCommand } from "./exec.js";
 import { registerFileRoutes } from "./file-routes.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
 import { registerHomeSnapshotRoutes } from "./home-snapshot-routes.js";
@@ -105,10 +101,10 @@ import {
 import {
   assertRequestIdentity,
   attemptComputerControl,
+  ComputerControlUnavailableError,
   clearComputerScreenRegistry,
   computerActionSchema,
   computerCommandEnv,
-  ComputerControlUnavailableError,
   controlHandlesActions,
   createComputerWithNameRetry,
   hasValidBearerToken,
@@ -289,7 +285,11 @@ app.post("/computers", async (c) => {
           // And the bot browser's proxy auto-config.
           computerBrowserProxyPacMatches(info.Config.Env, computerBrowserProxyPacUrl) &&
           // Display lifecycle mode, botvault URL, per-bot screen geometry, and IPv6 sysctls.
-          computerDisplayModeMatches(info.Config.Env, computerDisplayMode, computerDisplayIdleSec) &&
+          computerDisplayModeMatches(
+            info.Config.Env,
+            computerDisplayMode,
+            computerDisplayIdleSec,
+          ) &&
           computerBotvaultUrlMatches(info.Config.Env, computerBotvaultUrl) &&
           computerScreenGeometryMatches(info.Config.Env, screenGeometry) &&
           computerIpv6SysctlsMatch(info.HostConfig.Sysctls, disableIpv6) &&

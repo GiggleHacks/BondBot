@@ -234,7 +234,9 @@ export function registerScreenRoutes(app: Hono): void {
           id,
           info.State?.StartedAt,
         );
-        const index = assigned ? releaseAssignedScreen(assigned, screenId, screenLeaseId) : undefined;
+        const index = assigned
+          ? releaseAssignedScreen(assigned, screenId, screenLeaseId)
+          : undefined;
         if (keepScreenWarm) {
           if (assigned && index !== undefined) {
             let controlReleased = false;

@@ -87,7 +87,9 @@ async function readTextFromBot(
   if (bot.computer.state === "running" && bot.computer.providerRef) {
     try {
       const ref = await wakeableComputerRef(deps.prisma, bot.computer);
-      const bytes = await deps.sandbox.readFile(ref, storedPath, ctx, { maxBytes: 2 * 1024 * 1024 });
+      const bytes = await deps.sandbox.readFile(ref, storedPath, ctx, {
+        maxBytes: 2 * 1024 * 1024,
+      });
       return new TextDecoder("utf-8").decode(bytes);
     } catch {
       // Fall back to agent home store if not yet synced to running container.

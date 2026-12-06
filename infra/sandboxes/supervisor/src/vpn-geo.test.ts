@@ -46,11 +46,13 @@ describe("geoProfileForVpnServer (city/region personas)", () => {
       timezone: "America/New_York",
       city: "New York",
     });
-    expect(geoProfileForVpnServer({ countryCode: "US", profileName: "wg-US-WA-19" })).toMatchObject({
-      countryCode: "US",
-      timezone: "America/Los_Angeles",
-      city: "Seattle",
-    });
+    expect(geoProfileForVpnServer({ countryCode: "US", profileName: "wg-US-WA-19" })).toMatchObject(
+      {
+        countryCode: "US",
+        timezone: "America/Los_Angeles",
+        city: "Seattle",
+      },
+    );
     expect(geoProfileForVpnServer({ countryCode: "CA", serverLabel: "CA-BC#12" })).toMatchObject({
       countryCode: "CA",
       timezone: "America/Vancouver",
@@ -95,6 +97,8 @@ describe("geoProfileForVpnServer (city/region personas)", () => {
     expect(SCREEN_GEOMETRY_PROFILES).toContain(a1);
     // Explicit override takes precedence and rejects invalid values.
     expect(screenGeometryForBot("bot-alpha", "1600x900")).toBe("1600x900");
-    expect(() => screenGeometryForBot("bot-alpha", "bad")).toThrow(/SANDBOX_COMPUTER_SCREEN_GEOMETRY/);
+    expect(() => screenGeometryForBot("bot-alpha", "bad")).toThrow(
+      /SANDBOX_COMPUTER_SCREEN_GEOMETRY/,
+    );
   });
 });

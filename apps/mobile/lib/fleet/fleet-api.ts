@@ -152,7 +152,10 @@ async function fetchFleetEndpoint(
   const cancel = () => controller.abort(signal?.reason);
   if (signal?.aborted) cancel();
   else signal?.addEventListener("abort", cancel, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error("Request timed out")), FLEET_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(new Error("Request timed out")),
+    FLEET_TIMEOUT_MS,
+  );
   try {
     const extraHeaders = Object.fromEntries(new Headers(init.headers));
     return await fetchServer(
@@ -177,11 +180,7 @@ async function fetchFleetEndpoint(
 export function parseFleetOverviewPayload(payload: unknown): FleetOverview | null {
   const rec = asRecord(payload);
   if (!rec) return null;
-  const rawBots = Array.isArray(rec.bots)
-    ? rec.bots
-    : Array.isArray(rec.items)
-      ? rec.items
-      : [];
+  const rawBots = Array.isArray(rec.bots) ? rec.bots : Array.isArray(rec.items) ? rec.items : [];
   const bots = rawBots
     .map(normalizeBotSummary)
     .filter((entry): entry is FleetBotSummary => entry !== null);
@@ -258,7 +257,8 @@ export async function fetchMobileFleetOverview(signal?: AbortSignal): Promise<Fl
     name: bot.name,
     spaceId: bot.spaceId,
     color: bot.color,
-    status: bot.status === "waiting_input" ? "needs_you" : bot.status === "working" ? "working" : "idle",
+    status:
+      bot.status === "waiting_input" ? "needs_you" : bot.status === "working" ? "working" : "idle",
     activeToolStep: null,
     model: bot.modelId ?? null,
     unreadCount: bot.unread ? 1 : 0,

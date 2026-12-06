@@ -736,9 +736,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     routerDeps,
     router,
     spaceDeletionDeps,
-    composio: stack.composio,
-    pipedream,
-    digitalocean: connectors.digitalocean,
+    integrationProviders: [stack.composio, pipedream, connectors.digitalocean],
   });
 
   let stopped: Promise<void> | undefined;

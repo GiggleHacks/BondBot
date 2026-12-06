@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import {
   normalizeServerUrl,
   parseStoredServers,
@@ -92,7 +93,7 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   } catch {
     return null;
   } finally {
-    await handle?.close().catch(() => undefined);
+    await bestEffort("close private file handle", handle?.close());
   }
 }
 
@@ -182,8 +183,8 @@ export async function writePrivateFile(destination: string, contents: string): P
     file = undefined;
     await rename(temporary, destination);
   } finally {
-    await file?.close().catch(() => undefined);
-    await rm(temporary, { force: true }).catch(() => undefined);
+    await bestEffort("close temp setup file", file?.close());
+    await bestEffort("remove temp setup file", rm(temporary, { force: true }));
   }
 }
 
@@ -229,6 +230,25 @@ export async function clearSetup(
 ): Promise<void> {
   await rm(setupFilePath(userDataDir), { force: true });
   if (persistentDir && persistentDir !== userDataDir) {
-    await rm(setupFilePath(persistentDir), { force: true }).catch(() => undefined);
+    await bestEffort(
+      "remove persistent setup file",
+      rm(setupFilePath(persistentDir), { force: true }),
+    );
+  }
+}
+
+/** Best-effort restore of setup.json after a failed save that already wrote disk. */
+export async function rollbackSetupFile(
+  userDataDir: string,
+  previousSetup: DesktopSetup | null,
+  savedServers: readonly DesktopSetup[],
+  persistentDir?: string | null,
+): Promise<void> {
+  try {
+    if (previousSetup !== null)
+      await writeSetup(userDataDir, previousSetup, savedServers, persistentDir);
+    else await clearSetup(userDataDir, persistentDir);
+  } catch {
+    // Disk rollback is best-effort; callers already restored in-memory state when possible.
   }
 }

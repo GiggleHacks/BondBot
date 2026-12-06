@@ -63,8 +63,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     status: () => ipcRenderer.invoke("desktop.hostBridge.status"),
     enable: () => ipcRenderer.invoke("desktop.hostBridge.enable"),
     revoke: () => ipcRenderer.invoke("desktop.hostBridge.revoke"),
-    authorizePath: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.authorizePath", targetPath),
-    listDirectory: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.listDirectory", targetPath),
+    authorizePath: (targetPath) =>
+      ipcRenderer.invoke("desktop.hostBridge.authorizePath", targetPath),
+    listDirectory: (targetPath) =>
+      ipcRenderer.invoke("desktop.hostBridge.listDirectory", targetPath),
     readFile: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.readFile", targetPath),
     runCommand: (request) => ipcRenderer.invoke("desktop.hostBridge.runCommand", request),
     auditLog: () => ipcRenderer.invoke("desktop.hostBridge.auditLog"),

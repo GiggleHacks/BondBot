@@ -104,7 +104,8 @@ export function registerFileRoutes(app: Hono): void {
   app.put("/computers/:id/files/parts", async (c) => {
     const headers = identityHeaders(c);
     const offset = Number(c.req.query("offset") ?? "");
-    if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: "invalid offset" }, 400);
+    if (!Number.isSafeInteger(offset) || offset < 0)
+      return c.json({ error: "invalid offset" }, 400);
     const content = Buffer.from(await c.req.arrayBuffer());
     try {
       const { container } = await managedContainer(

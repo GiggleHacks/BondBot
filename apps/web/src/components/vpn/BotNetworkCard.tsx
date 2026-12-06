@@ -1,13 +1,6 @@
 // Local addition (BondBot): the bot panel's Network card. Where the bot's traffic comes out, how
 // it gets there, and any privacy warning about it.
-import {
-  Button,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-  useCopyText,
-} from "@rakazo/ui-web";
+import { Button, cn, Tooltip, TooltipContent, TooltipTrigger, useCopyText } from "@rakazo/ui-web";
 import { Check, Copy, Monitor, RefreshCw, ShieldCheck, ShieldOff, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
@@ -43,14 +36,14 @@ function StatusBadge({
     </button>
   ) : (
     <span
-      tabIndex={0}
-      aria-label={label}
+      title={label}
       className={cn(
-        "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-label font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-label font-medium outline-none",
         className,
       )}
     >
       {children}
+      <span className="sr-only">{label}</span>
     </span>
   );
 
@@ -139,9 +132,11 @@ export function BotNetworkCard({
                 <span>{countryNameFor(country)}</span>
               </span>
             ) : null}
-            {country && exitIp ? <span className="text-muted-foreground">·</span> : null}
             {exitIp ? (
-              <span className="truncate font-mono tabular-nums text-foreground" data-testid="bot-network-ip">
+              <span
+                className="truncate font-mono tabular-nums text-foreground"
+                data-testid="bot-network-ip"
+              >
                 {exitIp}
               </span>
             ) : (
@@ -170,7 +165,7 @@ export function BotNetworkCard({
                 "shrink-0 font-medium",
                 status.state === "vpn" && "text-success",
                 (status.state === "fallback" || status.state === "direct") && "text-warning",
-                status.state === "blocked" && "text-destructive",
+                status.state === "blocked" && "text-foreground",
               )}
             >
               {route}
@@ -180,7 +175,7 @@ export function BotNetworkCard({
             ) : null}
             {profile?.latencyMs != null ? (
               <span className="shrink-0 text-label text-muted-foreground tabular-nums">
-                · {profile.latencyMs}ms
+                {profile.latencyMs}ms
               </span>
             ) : null}
           </div>
@@ -221,7 +216,10 @@ export function BotNetworkCard({
               </StatusBadge>
             ) : null}
 
-            <StatusBadge label={computerModeLabel} className="bg-background/60 text-muted-foreground">
+            <StatusBadge
+              label={computerModeLabel}
+              className="bg-background/60 text-muted-foreground"
+            >
               {status.computerMode === "team" ? (
                 <Users className="size-3.5" aria-hidden />
               ) : (
@@ -231,7 +229,7 @@ export function BotNetworkCard({
 
             {changeVpn
               ? changeVpn(
-                  <Button variant="outline" size="sm" className="ms-0.5 h-7 px-2.5 text-label">
+                  <Button variant="outline" size="xs" className="ms-0.5 text-label">
                     Change VPN
                   </Button>,
                 )

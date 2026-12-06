@@ -32,7 +32,9 @@ describe("persistentProfileDir", () => {
   });
 
   it("falls back to ~/.bondbot on POSIX", () => {
-    expect(persistentProfileDir({}, "linux", "/home/alice")).toBe(path.join("/home/alice", ".bondbot"));
+    expect(persistentProfileDir({}, "linux", "/home/alice")).toBe(
+      path.join("/home/alice", ".bondbot"),
+    );
   });
 });
 
@@ -69,7 +71,9 @@ describe("persistent login store", () => {
       rememberMe: true,
     });
 
-    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ token: "ok" }), { status: 200 }));
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ token: "ok" }), { status: 200 }),
+    );
     await expect(
       reloaded.signInWithSaved("https://server.example:5173", {
         fetchFn,

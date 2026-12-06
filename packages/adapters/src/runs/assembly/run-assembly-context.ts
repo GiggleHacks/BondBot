@@ -384,9 +384,10 @@ export async function buildTurnPrompt(
   const lateSince = current.lateSince ?? firstLateSince;
   const [replyCtxRow, userRow, routineRow, sharedSpaceNote, groupDirectory] = await Promise.all([
     loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
-    deps.prisma.user
-      .findUnique({ where: { id: run.userId }, select: { timezone: true } })
-      .catch(() => null),
+    bestEffort(
+      "load the user's timezone for its run's prompt",
+      deps.prisma.user.findUnique({ where: { id: run.userId }, select: { timezone: true } }),
+    ),
     run.trigger === "routine" && run.routineId
       ? bestEffort(
           "load the routine for its run's prompt",

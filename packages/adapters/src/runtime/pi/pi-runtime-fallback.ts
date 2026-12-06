@@ -483,7 +483,9 @@ export function fallbackAwareModelStream(
     // timeout: a post-header idle watchdog can already exceed that timeout.
     let startedAt = Date.now();
     const hasFallbacks = (state.request.fallbackModels?.length ?? 0) > 0;
-    const timeoutMs = options?.timeoutMs ?? (hasFallbacks ? modelFailoverStreamTimeoutMs() : modelStreamTimeoutMs());
+    const timeoutMs =
+      options?.timeoutMs ??
+      (hasFallbacks ? modelFailoverStreamTimeoutMs() : modelStreamTimeoutMs());
     let firstRetryableError: Extract<AssistantMessageEvent, { type: "error" }> | undefined;
     // Set once this call has been repeated after spending its output budget on nothing visible.
     let lengthRecovered = false;
@@ -524,7 +526,11 @@ export function fallbackAwareModelStream(
       const outputCap = state.outputCaps?.get(targetKey);
       const attemptOptions = {
         ...options,
-        ...(retries > 0 || sizingFailure ? { timeoutMs: remainingMs } : hasFallbacks && options?.timeoutMs === undefined ? { timeoutMs } : {}),
+        ...(retries > 0 || sizingFailure
+          ? { timeoutMs: remainingMs }
+          : hasFallbacks && options?.timeoutMs === undefined
+            ? { timeoutMs }
+            : {}),
         ...(outputCap !== undefined
           ? { maxTokens: Math.min(outputCap, options?.maxTokens ?? outputCap) }
           : {}),
@@ -969,13 +975,10 @@ export function fallbackAwareModelStream(
           if (eventHasVisibleText(event, blankIsEmpty)) {
             sawVisibleOutput = true;
             for (const pending of buffered) output.push(pending);
+            output.push(event);
             buffered = [];
-            output.push(event);
-          } else if (sawVisibleOutput) {
-            output.push(event);
-          } else {
-            buffered.push(event);
-          }
+          } else if (sawVisibleOutput) output.push(event);
+          else buffered.push(event);
         }
       } catch (error) {
         for (const pending of buffered) output.push(pending);

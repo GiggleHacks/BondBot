@@ -15,11 +15,9 @@ describe("partial-parallel tool batch execution", () => {
       ],
       (name) => sequential.has(name),
     );
-    expect(segments.map((s) => (s.mode === "parallel" ? s.calls.map((c) => c.id) : s.call.id))).toEqual([
-      ["1", "2"],
-      "3",
-      ["4", "5"],
-    ]);
+    expect(
+      segments.map((s) => (s.mode === "parallel" ? s.calls.map((c) => c.id) : s.call.id)),
+    ).toEqual([["1", "2"], "3", ["4", "5"]]);
   });
 
   it("runs parallel-safe calls concurrently while keeping sequential calls ordered", async () => {

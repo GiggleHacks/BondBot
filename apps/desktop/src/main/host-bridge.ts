@@ -113,15 +113,13 @@ export interface HostBridgeConfirmPrompt {
   allowSession?: boolean;
 }
 
-export interface HostBridgeCommandExec {
-  (input: {
-    command: string;
-    args: string[];
-    cwd: string;
-    timeoutMs: number;
-    signal: AbortSignal;
-  }): Promise<HostBridgeCommandResult>;
-}
+export type HostBridgeCommandExec = (input: {
+  command: string;
+  args: string[];
+  cwd: string;
+  timeoutMs: number;
+  signal: AbortSignal;
+}) => Promise<HostBridgeCommandResult>;
 
 export interface LocalHostBridgeDeps {
   userDataDir?: string;
@@ -242,6 +240,7 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
   const auditEntries: HostBridgeAuditEntry[] = [];
   const activeRuns = new Set<AbortController>();
   const execCommand = deps.execCommand ?? defaultExecCommand;
+  let auditWriteChain: Promise<void> = Promise.resolve();
 
   function recordAudit(
     action: string,
@@ -262,12 +261,15 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
       auditEntries.length = MAX_AUDIT_ENTRIES;
     }
     if (deps.userDataDir) {
-      const logPath = path.join(deps.userDataDir, "host-bridge-audit.jsonl");
-      void bestEffort(
-        "write local host bridge audit entry",
-        mkdir(deps.userDataDir, { recursive: true }).then(() =>
-          appendFile(logPath, `${JSON.stringify(entry)}\n`, "utf8"),
-        ),
+      const userDataDir = deps.userDataDir;
+      const logPath = path.join(userDataDir, "host-bridge-audit.jsonl");
+      auditWriteChain = auditWriteChain.then(() =>
+        bestEffort(
+          "write local host bridge audit entry",
+          mkdir(userDataDir, { recursive: true }).then(() =>
+            appendFile(logPath, `${JSON.stringify(entry)}\n`, "utf8"),
+          ),
+        ).then(() => undefined),
       );
     }
   }
@@ -533,6 +535,10 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     return [...auditEntries];
   }
 
+  function flushAudit(): Promise<void> {
+    return auditWriteChain;
+  }
+
   return {
     status,
     enable,
@@ -542,6 +548,7 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     readFile: readWorkspaceFile,
     runCommand,
     auditLog,
+    flushAudit,
   };
 }
 

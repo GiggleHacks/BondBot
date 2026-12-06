@@ -127,7 +127,11 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
             aria-label="Refresh compiled skills"
             onClick={() => void loadSkills()}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : undefined} aria-hidden="true" />
+            <RefreshCw
+              size={12}
+              className={loading ? "animate-spin" : undefined}
+              aria-hidden="true"
+            />
           </Button>
           <Button
             type="button"
@@ -198,7 +202,8 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
           </div>
         ) : skills.length === 0 ? (
           <p className="py-2 text-xs text-muted-foreground">
-            No compiled Playwright/CDP skills yet. Compile a repeatable browser flow to run it in milliseconds with zero LLM tokens.
+            No compiled Playwright/CDP skills yet. Compile a repeatable browser flow to run it in
+            milliseconds with zero LLM tokens.
           </p>
         ) : (
           skills.map((skill) => {
@@ -244,18 +249,24 @@ export function CompiledSkillsPanel({ botId, botName }: { botId: string; botName
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-500">
                         <Zap size={10} aria-hidden="true" />
                         <span>Zero-Token OK</span>
-                        {duration != null ? <span className="tabular-nums opacity-85">{duration}ms</span> : null}
+                        {duration != null ? (
+                          <span className="tabular-nums opacity-85">{duration}ms</span>
+                        ) : null}
                       </span>
                     ) : status === "self_healed" ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-500">
                         <Wrench size={10} aria-hidden="true" />
                         <span>Self-Healed Fallback</span>
-                        {duration != null ? <span className="tabular-nums opacity-85">{duration}ms</span> : null}
+                        {duration != null ? (
+                          <span className="tabular-nums opacity-85">{duration}ms</span>
+                        ) : null}
                       </span>
                     ) : status === "failed" ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2 py-0.5 font-medium text-rose-500">
                         <span>Failed</span>
-                        {duration != null ? <span className="tabular-nums opacity-85">{duration}ms</span> : null}
+                        {duration != null ? (
+                          <span className="tabular-nums opacity-85">{duration}ms</span>
+                        ) : null}
                       </span>
                     ) : null}
                     {latest?.healedReason ? (

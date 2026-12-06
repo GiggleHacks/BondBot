@@ -690,7 +690,7 @@ export async function publishTransientEvent(
 ): Promise<ProductEvent> {
   if (realtime && EPHEMERAL_STREAM_TYPES.has(input.type)) {
     isActivityEvent(input);
-    const payload = sanitizeJsonValue(input.payload) as Record<string, unknown>;
+    const payload = sanitizeJsonValue(input.payload);
     const event: ProductEvent = {
       id: createRowId(),
       spaceId: input.spaceId,
@@ -749,7 +749,7 @@ async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
   const { runId, lease } = input;
   if (input.type === "run.cancelled" && !runId) throw new RunHistoryWriteError();
   // Unpaired UTF-16 surrogates (e.g. a split emoji high half) are invalid JSON for Postgres.
-  const payload = sanitizeJsonValue(input.payload) as Record<string, unknown>;
+  const payload = sanitizeJsonValue(input.payload);
   const row = {
     id: createRowId(),
     spaceId: input.spaceId,

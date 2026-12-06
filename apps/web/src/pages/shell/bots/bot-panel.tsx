@@ -18,19 +18,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Input,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  X,
-} from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
@@ -60,6 +51,7 @@ import {
   SwitchRow,
   ToolsGroup,
 } from "./bot-settings-sections";
+import { InlineProfileField } from "./InlineProfileField";
 import { InstructionSettings } from "./instruction-settings";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -546,6 +538,8 @@ export function BotSettings({
   const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
   const activeThinking = (thinkingLevel || defaultThinkingLevel) as ThinkingLevel | undefined;
   const activeThinkingLabel = activeThinking ? thinkingLevelLabel(activeThinking) : null;
+  const selectedModelChoice = modelChoices.find((choice) => choice.key === shownKey);
+  const selectedModelLabel = selectedModelChoice?.label ?? selectedModel?.modelId ?? null;
   const activeVpnProfile = botVpn?.vpnProfile
     ? vpn?.overview?.profiles.find((entry) => entry.id === botVpn.vpnProfile)
     : undefined;
@@ -752,7 +746,7 @@ export function BotSettings({
                   <Trans>Model</Trans>
                 </div>
                 <div className="mt-0.5 truncate text-body-sm font-medium text-foreground">
-                  {selectedModel?.label ?? t`Default`}
+                  {selectedModelLabel ?? t`Default`}
                 </div>
                 {activeThinkingLabel ? (
                   <div className="truncate text-label text-muted-foreground">
@@ -803,7 +797,7 @@ export function BotSettings({
                     ? t`used`
                     : activeVpnProfile?.handshakeAgeSec != null
                       ? t`hs ${activeVpnProfile.handshakeAgeSec}s`
-                      : computerStatus?.state ?? t`ready`}
+                      : (computerStatus?.state ?? t`ready`)}
                 </div>
               </div>
             </div>
@@ -991,73 +985,4 @@ const NO_CATALOG: ModelCatalogEntry[] = [];
 
 function sameStringList(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
-
-function InlineProfileField({
-  label,
-  editLabel,
-  value,
-  maxLength,
-  className,
-  onCommit,
-}: {
-  label: string;
-  editLabel: string;
-  value: string;
-  maxLength: number;
-  className: string;
-  onCommit: (value: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
-  function commit() {
-    if (cancelled.current) return;
-    setEditing(false);
-    if (draft.trim() !== value.trim()) onCommit(draft);
-  }
-  return editing ? (
-    <Input
-      autoFocus
-      aria-label={label}
-      value={draft}
-      maxLength={maxLength}
-      className={`h-auto rounded-lg border-ring bg-background px-2 py-0.5 text-left shadow-none ring-2 ring-ring/30 ${className}`}
-      onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) {
-          if (event.key === "Escape") event.stopPropagation();
-          return;
-        }
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") {
-          cancelled.current = true;
-          setEditing(false);
-        }
-      }}
-    />
-  ) : (
-    <button
-      type="button"
-      aria-label={editLabel}
-      title={editLabel}
-      className={`group -ms-1.5 inline-flex min-w-0 max-w-full cursor-pointer items-center justify-start gap-1.5 break-words rounded-lg px-1.5 py-0.5 outline-none transition-colors hover:bg-accent/70 hover:ring-1 hover:ring-border focus-visible:ring-2 focus-visible:ring-ring ${className}`}
-      onClick={() => {
-        cancelled.current = false;
-        setDraft(value);
-        setEditing(true);
-      }}
-    >
-      <span className="min-w-0 break-words">{value}</span>
-      <Pencil
-        className="size-3.5 shrink-0 text-muted-foreground opacity-70 transition-opacity group-hover:opacity-100"
-        aria-hidden="true"
-      />
-    </button>
-  );
 }

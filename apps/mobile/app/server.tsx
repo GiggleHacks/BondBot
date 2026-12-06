@@ -162,7 +162,7 @@ export default function ServerScreen() {
     if (headerCount > 0) {
       parts.push(`${headerCount} ${headerCount === 1 ? "header" : "headers"} saved`);
     }
-    return parts.join(" · ");
+    return parts.join(", ");
   }
 
   const activeProfile = profiles.find((entry) => entry.isCurrent) ?? null;

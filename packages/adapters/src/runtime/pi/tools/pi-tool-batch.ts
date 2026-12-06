@@ -1,4 +1,5 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import { bestEffort } from "@rakazo/logging";
 
 export interface BatchToolCall {
   id: string;
@@ -76,7 +77,11 @@ export async function executePartialParallelBatch<T extends BatchToolCall, R>(
 export class PartialParallelToolBatchCoordinator {
   private readonly segmentByCallId = new Map<
     string,
-    { calls: BatchToolCall[]; started: boolean; promises: Map<string, Promise<AgentToolResult<unknown>>> }
+    {
+      calls: BatchToolCall[];
+      started: boolean;
+      promises: Map<string, Promise<AgentToolResult<unknown>>>;
+    }
   >();
   private readonly executors = new Map<
     string,
@@ -106,7 +111,9 @@ export class PartialParallelToolBatchCoordinator {
           const tool = byName.get(call.name);
           return {
             ...call,
-            arguments: tool?.prepareArguments ? tool.prepareArguments(call.arguments) : call.arguments,
+            arguments: tool?.prepareArguments
+              ? tool.prepareArguments(call.arguments)
+              : call.arguments,
           };
         }),
         started: false,
@@ -132,9 +139,9 @@ export class PartialParallelToolBatchCoordinator {
         if (!exec) continue;
         const callParams = sibling.id === toolCallId ? params : sibling.arguments;
         const promise = exec(sibling.id, callParams);
-        // Attach a no-op rejection handler so an earlier sibling throwing does not surface an
+        // Attach a rejection observer so an earlier sibling throwing does not surface an
         // unhandled rejection before Pi awaits that sibling's turn.
-        promise.catch(() => undefined);
+        void bestEffort("observe batched tool execution", promise);
         group.promises.set(sibling.id, promise);
       }
     }

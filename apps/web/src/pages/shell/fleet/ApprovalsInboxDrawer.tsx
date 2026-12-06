@@ -28,7 +28,11 @@ import { fetchFleetInbox, resolveFleetInboxItems } from "./fleet-api";
 
 const POLL_MS = 5_000;
 
-function kindBadge(kind: FleetInboxKind): { label: string; icon: typeof ShieldCheck; tone: string } {
+function kindBadge(kind: FleetInboxKind): {
+  label: string;
+  icon: typeof ShieldCheck;
+  tone: string;
+} {
   switch (kind) {
     case "captcha_takeover":
       return {
@@ -205,7 +209,8 @@ export function ApprovalsInboxDrawer({
                 ) : null}
               </DialogTitle>
               <DialogDescription>
-                Triage pending approvals, tool questions, CAPTCHA takeovers, and VPN prompts across all bots.
+                Triage pending approvals, tool questions, CAPTCHA takeovers, and VPN prompts across
+                all bots.
               </DialogDescription>
             </div>
             <div className="flex items-center gap-1.5">
@@ -229,7 +234,11 @@ export function ApprovalsInboxDrawer({
                 aria-label="Refresh inbox"
                 onClick={() => void onRefresh()}
               >
-                <RefreshCw size={14} className={loading ? "animate-spin" : undefined} aria-hidden="true" />
+                <RefreshCw
+                  size={14}
+                  className={loading ? "animate-spin" : undefined}
+                  aria-hidden="true"
+                />
               </Button>
             </div>
           </div>
@@ -274,15 +283,18 @@ export function ApprovalsInboxDrawer({
                 <div
                   key={item.id}
                   data-testid={`inbox-item-${item.id}`}
-                  onClick={() => setSelectedIndex(index)}
-                  className={`cursor-pointer rounded-xl border p-3 transition-colors ${
+                  className={`rounded-xl border p-3 transition-colors ${
                     selected
                       ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                       : "border-border bg-card hover:border-border/90 hover:bg-muted/30"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIndex(index)}
+                      className="min-w-0 flex-1 space-y-1 text-left outline-none"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.tone}`}
@@ -295,7 +307,9 @@ export function ApprovalsInboxDrawer({
                         >
                           {item.risk} risk
                         </span>
-                        <span className="text-xs font-semibold text-foreground">{item.botName}</span>
+                        <span className="text-xs font-semibold text-foreground">
+                          {item.botName}
+                        </span>
                         {item.spaceName ? (
                           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                             {item.spaceName}
@@ -308,7 +322,7 @@ export function ApprovalsInboxDrawer({
                           {item.detail}
                         </p>
                       ) : null}
-                    </div>
+                    </button>
                     <div className="flex shrink-0 items-center gap-1">
                       <Button
                         type="button"

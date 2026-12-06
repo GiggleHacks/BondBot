@@ -5,19 +5,13 @@ import type {
   BillingProvider,
   JobPublisher,
   JobQueueOrder,
-  ManagedConnectorProvider,
   MessagingSurface,
   RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
-import type {
-  ComposioProvider,
-  createMeetingServices,
-  UserDeviceHub,
-  UserDevices,
-} from "@rakazo/adapters";
+import type { createMeetingServices, UserDeviceHub, UserDevices } from "@rakazo/adapters";
 import type { createAuth } from "@rakazo/auth";
 import { isBlockedAuthPath } from "@rakazo/auth";
 import { SERVER_BUILD_HEADER } from "@rakazo/contracts";
@@ -119,9 +113,7 @@ export interface MountAppHttpParams {
   routerDeps: RouterDeps;
   router: ReturnType<typeof createRouter>;
   spaceDeletionDeps: SpaceDeletionDeps;
-  composio?: ComposioProvider;
-  pipedream?: ManagedConnectorProvider;
-  digitalocean?: { describe(): { id: string } };
+  integrationProviders?: ReadonlyArray<{ describe(): { id: string } } | undefined>;
 }
 
 export async function mountAppHttp(params: MountAppHttpParams) {
@@ -161,9 +153,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     routerDeps,
     router,
     spaceDeletionDeps,
-    composio,
-    pipedream,
-    digitalocean,
+    integrationProviders = [],
   } = params;
 
   const app = new Hono();
@@ -357,7 +347,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
       () => ({
         runtime: env.agentRuntime,
         sandbox: env.sandboxProvider,
-        integrations: [composio, pipedream, digitalocean].flatMap((provider) =>
+        integrations: integrationProviders.flatMap((provider) =>
           provider ? [provider.describe().id] : [],
         ),
         messaging: Boolean(messaging),

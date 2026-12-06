@@ -4,8 +4,8 @@ import { BotAvatar, Button, cn } from "@rakazo/ui-web";
 import { ExternalLink, Maximize2, ShieldAlert } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { usePageVisible } from "../../../lib/use-page-visible";
-import { isBotVpnBroken } from "../use-computer-vpn";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { isBotVpnBroken } from "../use-computer-vpn";
 import { fetchComputerPreviewImage } from "./fleet-api";
 
 export type FleetWallGridCount = 9 | 16 | 25;

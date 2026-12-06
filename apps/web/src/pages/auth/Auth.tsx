@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RakazoDesktopSavedLogin } from "@rakazo/contracts";
 import { signInProviders } from "@rakazo/contracts";
 import {
   credentialIssue,
@@ -27,15 +26,10 @@ import {
   storeFirstAccountSetupToken,
 } from "../../lib/auth/first-account-token";
 import {
-  clearLastLoginEmail,
-  clearManualSignOut,
-  hasManualSignOut,
   readLastLoginEmail,
   readRememberMePreference,
-  writeLastLoginEmail,
   writeRememberMePreference,
 } from "../../lib/auth/remember-login";
-import { rememberSignedIn } from "../../lib/auth/returning-user";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
@@ -45,6 +39,9 @@ import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
 import "./landing/landing.css";
 import { CodeBackdrop } from "./landing/CodeBackdrop";
 import { RobotBackdrop } from "./landing/RobotBackdrop";
+import { useDesktopSavedLogin } from "./use-desktop-saved-login";
+
+export { PasswordResetPage } from "./PasswordResetPage";
 
 type AuthMode = "in" | "up" | "forgot";
 
@@ -76,9 +73,7 @@ export function AuthPage({
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [rememberMe, setRememberMe] = useState(() => readRememberMePreference());
-  const [savedLogin, setSavedLogin] = useState<RakazoDesktopSavedLogin | null>(null);
   const emailEditedRef = useRef(false);
-  const autoSignInStartedRef = useRef(false);
   // A 6-digit PIN in place of the password. It is sent and stored as the password.
   const [usePin, setUsePin] = useState(false);
   const setupPage = mode !== "forgot" && !at;
@@ -214,97 +209,20 @@ export function AuthPage({
     writeRememberMePreference(checked);
   }
 
-  async function persistRememberedLogin(signedEmail: string, signedPassword?: string) {
-    clearManualSignOut();
-    writeRememberMePreference(rememberMe);
-    const cleanEmail = signedEmail.trim();
-    const desktopAuth = desktopBridge()?.auth;
-    if (rememberMe) {
-      rememberSignedIn();
-      writeLastLoginEmail(cleanEmail);
-      if (signedPassword !== undefined) {
-        await desktopAuth
-          ?.saveLogin?.({ email: cleanEmail, password: signedPassword, rememberMe: true })
-          .catch(() => undefined);
-      } else {
-        await desktopAuth?.rememberEmail?.(cleanEmail).catch(() => undefined);
-      }
-    } else {
-      clearLastLoginEmail();
-      await desktopAuth?.clearLogin?.().catch(() => undefined);
-    }
-  }
-
-  async function signInWithSavedCredentials() {
-    const desktopAuth = desktopBridge()?.auth;
-    if (!desktopAuth || entering.current) return;
-    setPending(true);
-    setError(null);
-    try {
-      const result = await desktopAuth.signInWithSaved();
-      if (result.ok) {
-        clearManualSignOut();
-        enterApp();
-        window.location.assign(next ?? "/app");
-        return;
-      }
-      if (result.invalidCredentials) {
-        setSavedLogin((current) =>
-          current ? { ...current, hasPassword: false, autoSignIn: false } : null,
-        );
-        setError(
-          result.error ?? t`Saved email or password was rejected. Please sign in again.`,
-        );
-      } else if (result.error) {
-        setError(result.error);
-      }
-    } catch {
-      setError(t`Could not reach the server`);
-    } finally {
-      if (!entering.current) setPending(false);
-    }
-  }
-
-  useEffect(() => {
-    const desktopAuth = desktopBridge()?.auth;
-    if (!desktopAuth || (mode !== "in" && mode !== "forgot")) return;
-    let active = true;
-    void desktopAuth
-      .getSavedLogin()
-      .then((saved) => {
-        if (!active || !saved) return;
-        setSavedLogin(saved);
-        rememberSignedIn();
-        if (!emailEditedRef.current && saved.email) {
-          setEmail(saved.email);
-          writeLastLoginEmail(saved.email);
-        }
-        setRememberMe(saved.rememberMe);
-        writeRememberMePreference(saved.rememberMe);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [mode]);
-
-  useEffect(() => {
-    const desktopAuth = desktopBridge()?.auth;
-    if (
-      !desktopAuth ||
-      mode !== "in" ||
-      firstAccountSetup ||
-      !reset?.passwordAuth ||
-      !savedLogin?.hasPassword ||
-      !savedLogin.autoSignIn ||
-      hasManualSignOut() ||
-      autoSignInStartedRef.current
-    ) {
-      return;
-    }
-    autoSignInStartedRef.current = true;
-    void signInWithSavedCredentials();
-  }, [firstAccountSetup, mode, reset?.passwordAuth, savedLogin]);
+  const { savedLogin, persistRememberedLogin, signInWithSavedCredentials } = useDesktopSavedLogin({
+    mode,
+    next,
+    firstAccountSetup,
+    passwordAuth: reset?.passwordAuth,
+    rememberMe,
+    setRememberMe,
+    setEmail,
+    emailEditedRef,
+    entering,
+    enterApp,
+    setPending,
+    setError,
+  });
 
   function clearSetupToken() {
     storeFirstAccountSetupToken(null);
@@ -974,89 +892,6 @@ export function AuthPage({
   );
 }
 
-export function PasswordResetPage() {
-  const { t } = useLingui();
-  const [params] = useSearchParams();
-  const [password, setPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [pending, setPending] = useState(false);
-  const [complete, setComplete] = useState(false);
-  const [error, setError] = useState<string | null>(
-    params.get("error") || !params.get("token") ? t`This reset link is invalid or expired` : null,
-  );
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const token = params.get("token");
-    if (!token) return;
-    if (password !== confirmation) {
-      setError(t`Passwords do not match`);
-      return;
-    }
-    setPending(true);
-    setError(null);
-    try {
-      const result = await authClient.resetPassword({ newPassword: password, token });
-      if (result.error) {
-        setError(authErrorText(result.error, t`Could not reset password`));
-        return;
-      }
-      setComplete(true);
-    } catch {
-      setError(t`Could not reach the server`);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <AuthFrame onSubmit={submit} title={<Trans>Choose a new password</Trans>}>
-      {complete ? (
-        <div role="status" className="w-full text-center">
-          <p className="text-heading3">
-            <Trans>Password updated</Trans>
-          </p>
-          <Link to="/sign-in" className="mt-6 inline-block font-medium">
-            <Trans>Sign in</Trans>
-          </Link>
-        </div>
-      ) : (
-        <>
-          <PasswordField
-            id="new-password"
-            label={t`New password`}
-            value={password}
-            onChange={setPassword}
-          />
-          <PasswordField
-            id="confirm-password"
-            label={t`Confirm password`}
-            value={confirmation}
-            onChange={setConfirmation}
-            className="mt-4"
-          />
-          {error ? (
-            <p role="alert" className="mt-3 w-full text-body text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <Button
-            type="submit"
-            size="xl"
-            disabled={pending || !params.get("token")}
-            className={submitClass}
-          >
-            {pending ? <Trans>Working…</Trans> : <Trans>Reset password</Trans>}
-          </Button>
-          <Link to="/sign-in" className="mt-6 font-medium">
-            <Trans>Back to sign in</Trans>
-          </Link>
-        </>
-      )}
-    </AuthFrame>
-  );
-}
-
 export function AuthFrame({
   title,
   surface = false,
@@ -1119,41 +954,6 @@ export function AuthFrame({
           </Button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function PasswordField({
-  id,
-  label,
-  value,
-  onChange,
-  className = "",
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  className?: string;
-}) {
-  return (
-    <div className={`w-full ${className}`}>
-      <Label htmlFor={id} className="text-muted-foreground">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        name={id}
-        autoComplete="new-password"
-        type="password"
-        required
-        minLength={PIN_LENGTH}
-        maxLength={MAX_PASSWORD_LENGTH}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        size="xl"
-        className={fieldClass}
-      />
     </div>
   );
 }

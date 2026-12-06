@@ -792,8 +792,14 @@ export function createRuntimeContextPolicy(
         const deltaTokens =
           deltaMessages.length === 0
             ? 0
-            : estimateContextTokens(providerContextPrefix("", [], deltaMessages), options.imageTokens);
-        const deltaImages = deltaMessages.reduce((count, message) => count + imagePartCount(message), 0);
+            : estimateContextTokens(
+                providerContextPrefix("", [], deltaMessages),
+                options.imageTokens,
+              );
+        const deltaImages = deltaMessages.reduce(
+          (count, message) => count + imagePartCount(message),
+          0,
+        );
         const keptTokens = previous.keptTokens + deltaTokens;
         const keptImages = previous.keptImages + deltaImages;
         const available =
@@ -828,7 +834,10 @@ export function createRuntimeContextPolicy(
             keptImages,
             appends: previous.appends + 1,
           };
-          const fastBuilt: Prepared = { ...previous.lastBuilt, cacheRequest: cache.stamp({ ...previous.lastBuilt.cacheRequest }) };
+          const fastBuilt: Prepared = {
+            ...previous.lastBuilt,
+            cacheRequest: cache.stamp({ ...previous.lastBuilt.cacheRequest }),
+          };
           return commit({ ...ctx, messages: appended }, fastBuilt, projection, model, {
             droppedMessages: Math.max(0, ctx.messages.length - appended.length),
             truncatedToolResults: previous.truncatedToolResults,
@@ -961,16 +970,14 @@ export function createRuntimeContextPolicy(
     },
     onUsage(usage: AgentUsage | null | undefined) {
       if (!pending) return;
-      const reported =
-        usage &&
-        [
-          usage.inputTokens,
-          usage.outputTokens,
-          usage.cacheReadTokens,
-          usage.cacheWriteTokens,
-          usage.totalTokens,
-        ].some((value) => typeof value === "number" && Number.isFinite(value));
-      if (!reported) {
+      const values = [
+        usage?.inputTokens,
+        usage?.outputTokens,
+        usage?.cacheReadTokens,
+        usage?.cacheWriteTokens,
+        usage?.totalTokens,
+      ];
+      if (!values.some((value) => typeof value === "number" && Number.isFinite(value))) {
         pending = undefined;
         pendingProjection = undefined;
         return;

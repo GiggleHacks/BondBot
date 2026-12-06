@@ -92,14 +92,10 @@ const browserRequestSchema = z.discriminatedUnion("command", [
             // The field decides which input types the helper accepts for a saved login or card.
             .refine((step) => !step.origin || step.field, "A saved login fill needs its field")
             // A card detail is hidden and checked only when bound to the merchant's origin.
-            .refine(
-              (step) => step.field !== "card" || step.origin,
-              "A card fill needs its origin",
-            )
+            .refine((step) => step.field !== "card" || step.origin, "A card fill needs its origin")
             // A one-time code goes into one field of the site that asked for it.
             .refine(
-              (step) =>
-                step.field !== "code" || (step.kind === "fill" && step.ref && step.origin),
+              (step) => step.field !== "code" || (step.kind === "fill" && step.ref && step.origin),
               "A code fill needs its ref and origin",
             )
             .refine(

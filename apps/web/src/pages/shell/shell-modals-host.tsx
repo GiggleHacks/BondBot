@@ -3,8 +3,8 @@ import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
-import { ComputerUpdateProgress } from "../../components/computers/ComputerUpdateProgress";
 import { IncomingCall } from "../../components/call/IncomingCall";
+import { ComputerUpdateProgress } from "../../components/computers/ComputerUpdateProgress";
 import { PageViewHost } from "../../components/pages/PageViewHost";
 import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -24,7 +24,10 @@ import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
 import type { Panel } from "./right-panel-state";
 import type { useShellDialogs } from "./shell-dialogs";
 import { ShellDialogs } from "./shell-dialogs";
-import type { AppOverlays as AppOverlaysType, SettingsOverlays as SettingsOverlaysType } from "./shell-overlays";
+import type {
+  AppOverlays as AppOverlaysType,
+  SettingsOverlays as SettingsOverlaysType,
+} from "./shell-overlays";
 import { AppOverlays, SettingsOverlays } from "./shell-overlays";
 import { isApplePlatform } from "./shell-shortcuts";
 import type { BulkDialogState } from "./sidebar/bulk-bot-dialogs";
@@ -109,7 +112,7 @@ export function ShellModalsHost({
   navigate: (path: string, options?: { replace?: boolean }) => void;
   setPanel: (panel: Panel) => void;
   closeMobileSidebar: () => void;
-  createBot: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
+  createBot: (inputs: CreateBotDialogInput[], client: RpcClient) => Promise<void>;
   openCreatedBot: (bot: Bot) => void;
   openBot: (botId: string) => void;
   vpn: ComputerVpnController;
@@ -181,11 +184,7 @@ export function ShellModalsHost({
         transcribe={false}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
-      <TeamComputerVpnChoice
-        vpn={vpn}
-        choice={teamVpnChoice}
-        onClose={onCloseTeamVpnChoice}
-      />
+      <TeamComputerVpnChoice vpn={vpn} choice={teamVpnChoice} onClose={onCloseTeamVpnChoice} />
       <Suspense fallback={null}>
         <ShellDialogs
           dialogs={dialogs}

@@ -4,11 +4,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { SERVICE_NAMES } from "@rakazo/logging";
 import { createRootLogger } from "@rakazo/logging/axiom";
-import {
-  COMPUTER_IMAGE,
-  computerResourceLimits,
-  containerCreateOptions,
-} from "./computer-spec.js";
+import { COMPUTER_IMAGE, computerResourceLimits, containerCreateOptions } from "./computer-spec.js";
 import {
   computerBotvaultUrl,
   computerDisplayIdleSec,
@@ -24,11 +20,7 @@ import {
 import { ensureComputerEgress } from "./egress.js";
 import { reclaimIdleComputerNetworks } from "./networks.js";
 import { supervisorApp } from "./routes.js";
-import {
-  cleanupOrphanWarmContainers,
-  WARM_POOL_LABEL,
-  WarmContainerPool,
-} from "./warm-pool.js";
+import { cleanupOrphanWarmContainers, WARM_POOL_LABEL, WarmContainerPool } from "./warm-pool.js";
 
 export { supervisorApp };
 

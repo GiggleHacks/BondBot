@@ -1,4 +1,5 @@
 import type { BotVpnStatus, ComputerVpnOverview, VpnProfileInfo } from "@rakazo/contracts";
+import type { ColorTokens } from "@rakazo/ui-tokens";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -12,6 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { errorText } from "../../lib/api/user-error";
 import type { FleetBotSummary, FleetInboxItem, FleetOverview } from "../../lib/fleet/fleet-api";
 import {
   fetchMobileFleetInbox,
@@ -24,7 +26,6 @@ import {
   stopAllFleetBots,
   switchBotVpnProfile,
 } from "../../lib/fleet/fleet-api";
-import { errorText } from "../../lib/api/user-error";
 import { hapticImpact, hapticSelection } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
 
@@ -35,17 +36,17 @@ export interface MobileFleetSheetProps {
   onClose?: () => void;
 }
 
-function riskColor(risk: FleetInboxItem["risk"], destructive: string): string {
-  if (risk === "high") return destructive;
-  if (risk === "medium") return "#F59E0B";
-  return "#22C55E";
+function riskColor(risk: FleetInboxItem["risk"], tokens: ColorTokens): string {
+  if (risk === "high") return tokens.destructive;
+  if (risk === "medium") return tokens.warning;
+  return tokens.success;
 }
 
-function statusDotColor(status: FleetBotSummary["status"], destructive: string): string {
-  if (status === "working") return "#3B82F6";
-  if (status === "needs_you") return "#F59E0B";
-  if (status === "vpn_alert" || status === "error") return destructive;
-  return "#6B7280";
+function statusDotColor(status: FleetBotSummary["status"], tokens: ColorTokens): string {
+  if (status === "working") return tokens.statusWorking;
+  if (status === "needs_you") return tokens.warning;
+  if (status === "vpn_alert" || status === "error") return tokens.destructive;
+  return tokens.mutedForeground;
 }
 
 function kindLabel(kind: FleetInboxItem["kind"]): string {
@@ -71,7 +72,7 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
   const [selectedBotIds, setSelectedBotIds] = useState<Set<string>>(() => new Set());
   const [sendingBulk, setSendingBulk] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<string | null>(null);
-  const [busyVpnBots, setBusyVpnBots] = useState<Set<string>>(() => new Set());
+  const [switchingVpnBots, setSwitchingVpnBots] = useState<Set<string>>(() => new Set());
 
   const loadAll = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -237,7 +238,7 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
 
   async function applyBotVpn(botId: string, profile: string | null, locked: boolean) {
     hapticSelection();
-    setBusyVpnBots((prev) => new Set(prev).add(botId));
+    setSwitchingVpnBots((prev) => new Set(prev).add(botId));
     try {
       const updated: BotVpnStatus = await switchBotVpnProfile(botId, profile, locked);
       setVpn((prev) =>
@@ -255,7 +256,7 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
     } catch (err) {
       Alert.alert("VPN switch failed", errorText(err, "Try again."));
     } finally {
-      setBusyVpnBots((prev) => {
+      setSwitchingVpnBots((prev) => {
         const next = new Set(prev);
         next.delete(botId);
         return next;
@@ -265,7 +266,7 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
 
   async function handleRotateVpn(botId: string) {
     hapticImpact();
-    setBusyVpnBots((prev) => new Set(prev).add(botId));
+    setSwitchingVpnBots((prev) => new Set(prev).add(botId));
     try {
       const rotated = await rotateBotVpn(botId);
       setVpn((prev) =>
@@ -283,7 +284,7 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
     } catch (err) {
       Alert.alert("VPN rotate failed", errorText(err, "Try again."));
     } finally {
-      setBusyVpnBots((prev) => {
+      setSwitchingVpnBots((prev) => {
         const next = new Set(prev);
         next.delete(botId);
         return next;
@@ -295,7 +296,7 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
     const profiles = (vpn?.profiles ?? []).filter((p) => p.up);
     const buttons: Array<{ text: string; style?: "cancel" | "destructive"; onPress?: () => void }> =
       profiles.slice(0, 6).map((profile) => ({
-        text: `${profile.countryCode || "VPN"} · ${profile.name}${
+        text: `${profile.countryCode || "VPN"}: ${profile.name}${
           botVpn?.vpnProfile === profile.id ? " (Current)" : ""
         }`,
         onPress: () => void applyBotVpn(bot.botId, profile.id, botVpn?.vpnLocked ?? false),
@@ -393,7 +394,9 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
             ) : null}
 
             {inbox.length === 0 ? (
-              <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
+              <View
+                style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+              >
                 <Text style={[styles.cardTitle, { color: tokens.foreground }]}>All clear</Text>
                 <Text style={[styles.mutedText, { color: tokens.mutedForeground }]}>
                   No bots are waiting for your approval, question response, or takeover.
@@ -405,7 +408,10 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
                 return (
                   <View
                     key={item.id}
-                    style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+                    style={[
+                      styles.card,
+                      { backgroundColor: tokens.card, borderColor: tokens.border },
+                    ]}
                   >
                     <View style={styles.rowBetween}>
                       <Pressable onPress={() => openBotChat(item.botId)}>
@@ -420,12 +426,13 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
                           </Text>
                         </View>
                         <View
-                          style={[
-                            styles.pill,
-                            { backgroundColor: riskColor(item.risk, tokens.destructive) },
-                          ]}
+                          style={[styles.pill, { backgroundColor: riskColor(item.risk, tokens) }]}
                         >
-                          <Text style={styles.riskPillText}>{item.risk.toUpperCase()}</Text>
+                          <Text
+                            style={[styles.riskPillText, { color: tokens.destructiveForeground }]}
+                          >
+                            {item.risk.toUpperCase()}
+                          </Text>
                         </View>
                       </View>
                     </View>
@@ -449,7 +456,9 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
                           { backgroundColor: tokens.primary, opacity: busy ? 0.6 : 1 },
                         ]}
                       >
-                        <Text style={[styles.actionButtonText, { color: tokens.primaryForeground }]}>
+                        <Text
+                          style={[styles.actionButtonText, { color: tokens.primaryForeground }]}
+                        >
                           {busy ? "Working…" : "Approve"}
                         </Text>
                       </Pressable>
@@ -605,15 +614,19 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
                     <View
                       style={[
                         styles.statusDot,
-                        { backgroundColor: statusDotColor(bot.status, tokens.destructive) },
+                        { backgroundColor: statusDotColor(bot.status, tokens) },
                       ]}
                     />
                     <Text style={[styles.botName, { color: tokens.foreground }]}>{bot.name}</Text>
                   </View>
-                  <Text style={[styles.mutedSmall, { color: tokens.mutedForeground }]}>
-                    {bot.vpnCountryCode ? `VPN ${bot.vpnCountryCode}` : "Direct"} ·{" "}
-                    {formatFleetUsd(bot.todayCostUsd)}
-                  </Text>
+                  <View style={styles.rowGap}>
+                    <Text style={[styles.mutedSmall, { color: tokens.mutedForeground }]}>
+                      {bot.vpnCountryCode ? `VPN ${bot.vpnCountryCode}` : "Direct"}
+                    </Text>
+                    <Text style={[styles.mutedSmall, { color: tokens.mutedForeground }]}>
+                      {formatFleetUsd(bot.todayCostUsd)}
+                    </Text>
+                  </View>
                 </View>
                 {bot.activeToolStep || bot.model ? (
                   <Text
@@ -630,7 +643,9 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
           /* Tab 3: Quick VPN Switcher per bot */
           <View style={styles.section}>
             {!vpn?.supported ? (
-              <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
+              <View
+                style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+              >
                 <Text style={[styles.cardTitle, { color: tokens.foreground }]}>
                   VPN not configured on this server
                 </Text>
@@ -643,30 +658,39 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
               bots.map((bot) => {
                 const botVpn = vpn.bots[bot.botId];
                 const profile = botVpn?.vpnProfile ? profilesById.get(botVpn.vpnProfile) : null;
-                const busy = busyVpnBots.has(bot.botId);
+                const busy = switchingVpnBots.has(bot.botId);
                 return (
                   <View
                     key={bot.botId}
-                    style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+                    style={[
+                      styles.card,
+                      { backgroundColor: tokens.card, borderColor: tokens.border },
+                    ]}
                   >
                     <View style={styles.rowBetween}>
                       <Text style={[styles.botName, { color: tokens.foreground }]}>{bot.name}</Text>
                       <View style={[styles.pill, { backgroundColor: tokens.muted }]}>
                         <Text style={[styles.pillText, { color: tokens.foreground }]}>
                           {profile
-                            ? `${profile.countryCode} · ${profile.name}`
+                            ? `${profile.countryCode}: ${profile.name}`
                             : botVpn?.state === "blocked"
                               ? "Blocked (Kill Switch)"
                               : "Direct"}
                         </Text>
                       </View>
                     </View>
-                    <Text style={[styles.mutedSmall, { color: tokens.mutedForeground }]}>
-                      {botVpn?.exitIp
-                        ? `Exit IP: ${botVpn.exitIp}${botVpn.exitCountry ? ` (${botVpn.exitCountry})` : ""}`
-                        : "Using direct host connection"}
-                      {botVpn?.vpnLocked ? " · Kill Switch ON" : ""}
-                    </Text>
+                    <View style={styles.rowGap}>
+                      <Text style={[styles.mutedSmall, { color: tokens.mutedForeground }]}>
+                        {botVpn?.exitIp
+                          ? `Exit IP: ${botVpn.exitIp}${botVpn.exitCountry ? ` (${botVpn.exitCountry})` : ""}`
+                          : "Using direct host connection"}
+                      </Text>
+                      {botVpn?.vpnLocked ? (
+                        <Text style={[styles.mutedSmall, { color: tokens.mutedForeground }]}>
+                          Kill Switch ON
+                        </Text>
+                      ) : null}
+                    </View>
                     <View style={styles.actionRow}>
                       <Pressable
                         disabled={busy}
@@ -676,7 +700,9 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
                           { backgroundColor: tokens.primary, opacity: busy ? 0.6 : 1 },
                         ]}
                       >
-                        <Text style={[styles.actionButtonText, { color: tokens.primaryForeground }]}>
+                        <Text
+                          style={[styles.actionButtonText, { color: tokens.primaryForeground }]}
+                        >
                           {busy ? "Switching…" : "Switch Tunnel"}
                         </Text>
                       </Pressable>
@@ -745,11 +771,17 @@ const styles = StyleSheet.create({
   detailText: { fontSize: 13, lineHeight: 18 },
   mutedText: { fontSize: 13, lineHeight: 18 },
   mutedSmall: { fontSize: 12 },
-  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  rowBetween: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  rowGap: { flexDirection: "row", alignItems: "center", gap: 8 },
   badgeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   pillText: { fontSize: 11, fontWeight: "600" },
-  riskPillText: { fontSize: 10, fontWeight: "700", color: "#FFFFFF" },
+  riskPillText: { fontSize: 10, fontWeight: "700" },
   actionRow: { flexDirection: "row", gap: 10, marginTop: 4 },
   actionButton: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center" },
   actionButtonText: { fontSize: 14, fontWeight: "600" },

@@ -88,6 +88,7 @@ from rakazo_vpn_profiles import (  # noqa: E402,F401
 )
 
 from rakazo_vpn_tunnels import (  # noqa: E402,F401
+    bootstrap,
     build_policy_payloads,
     cleanup_legacy_single_tunnel,
     clear_rules,
@@ -95,8 +96,10 @@ from rakazo_vpn_tunnels import (  # noqa: E402,F401
     ensure_forward_hook_position,
     ensure_jump,
     ensure_tunnel_up,
+    monitor_loop,
     remove_orphan_tunnels,
     restore_table,
+    retry_missing_tunnels,
     teardown_tunnel,
 )
 
@@ -843,6 +846,27 @@ def _probe_bridge_async(bridge: str) -> None:
         log(f"async probe for {bridge} failed: {exc}")
 
 
+def _commit_bridge_state(previous: dict[str, dict], prev_corrupt: bool) -> None:
+    global STATE_CORRUPT
+    try:
+        save_state()
+        apply_iptables_policies()
+    except Exception:
+        # Not applied: keep the old policy (rules and state) and let the caller see the error.
+        STATE["bridges"] = previous
+        STATE_CORRUPT = prev_corrupt
+        try:
+            save_state()
+        except Exception as exc:
+            log(f"state rollback save failed: {exc}")
+        try:
+            # A partially applied change (one table restored) must not outlive the rolled-back state.
+            apply_iptables_policies()
+        except Exception as exc:
+            log(f"rules rollback apply failed: {exc}")
+        raise
+
+
 def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict:
     global STATE_CORRUPT
     if not BRIDGE_RE.fullmatch(bridge):
@@ -859,23 +883,7 @@ def set_bridge_policy(bridge: str, profile_id: str | None, locked: bool) -> dict
         else:
             STATE["bridges"][bridge] = {"profile": profile_id, "locked": locked}
         STATE_CORRUPT = False
-        try:
-            save_state()
-            apply_iptables_policies()
-        except Exception:
-            # Not applied: keep the old policy (rules and state) and let the caller see the error.
-            STATE["bridges"] = previous
-            STATE_CORRUPT = prev_corrupt
-            try:
-                save_state()
-            except Exception as exc:
-                log(f"state rollback save failed: {exc}")
-            try:
-                # A partially applied change (one table restored) must not outlive the rolled-back state.
-                apply_iptables_policies()
-            except Exception as exc:
-                log(f"rules rollback apply failed: {exc}")
-            raise
+        _commit_bridge_state(previous, prev_corrupt)
         # Clear cached reachability immediately even if the container is currently stopped.
         LAST_GOOD.pop(bridge, None)
         PROBE_FAILS.pop(bridge, None)
@@ -919,22 +927,7 @@ def reconcile_bridges(desired: dict[str, dict]) -> dict:
         )
         STATE["bridges"] = next_bridges
         STATE_CORRUPT = False
-        try:
-            save_state()
-            apply_iptables_policies()
-        except Exception:
-            STATE["bridges"] = previous
-            STATE_CORRUPT = prev_corrupt
-            try:
-                save_state()
-            except Exception as exc:
-                log(f"state rollback save failed: {exc}")
-            try:
-                # A partially applied change (one table restored) must not outlive the rolled-back state.
-                apply_iptables_policies()
-            except Exception as exc:
-                log(f"rules rollback apply failed: {exc}")
-            raise
+        _commit_bridge_state(previous, prev_corrupt)
     for bridge in changed_bridges:
         flush_bridge_conntrack(bridge)
     with LOCK:
@@ -958,88 +951,6 @@ rakazo_vpn_http.manager = rakazo_vpn_tunnels.manager = rakazo_vpn_rotation.manag
 
 
 TUNNEL_RETRY: dict[str, tuple[int, float]] = {}  # profile id -> (failures, next attempt)
-
-
-def retry_missing_tunnels(now: float) -> None:
-    """Bring up missing tunnels and rebuild stalled/unhealthy ones, backing off to 5 min."""
-    with LOCK:
-        profiles = [dict(p) for p in PROFILES.values()]
-    for pid in set(TUNNEL_RETRY) - {p["id"] for p in profiles}:
-        del TUNNEL_RETRY[pid]
-    for prof in profiles:
-        pid = prof["id"]
-        fails, next_at = TUNNEL_RETRY.get(pid, (0, 0.0))
-        if now < next_at:
-            continue
-        link_exists = sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0
-        probe_info = tunnel_probe_info(TUNNEL_PROBE_CACHE, pid)
-        probe_failed = tunnel_reachable(TUNNEL_PROBE_CACHE, pid) is False and probe_info["fails"] >= 2
-        if link_exists and not probe_failed:
-            continue
-        try:
-            affected_bridges: list[str] = []
-            with LOCK:
-                if pid in PROFILES:
-                    ensure_tunnel_up(prof)
-                    if probe_failed:
-                        TUNNEL_PROBE_CACHE.pop(pid, None)
-                    affected_bridges = sorted(
-                        b for b, cfg in STATE["bridges"].items() if cfg.get("profile") == pid
-                    )
-            for bridge in affected_bridges:
-                flush_bridge_conntrack(bridge)
-            TUNNEL_RETRY[pid] = (0, now + 30) if probe_failed else (0, 0.0)
-            if not probe_failed:
-                TUNNEL_RETRY.pop(pid, None)
-            else:
-                log(f"rebuilt stalled tunnel for profile {pid}")
-        except Exception as exc:
-            TUNNEL_RETRY[pid] = (fails + 1, now + min(300, 15 * 2**fails))
-            log(f"profile {pid} tunnel retry failed: {exc}")
-
-
-def monitor_loop(stop_event: threading.Event) -> None:
-    while not stop_event.is_set():
-        try:
-            retry_missing_tunnels(time.time())
-            host_ip, _ = refresh_host_ip()
-            with LOCK:
-                profile_list = list(PROFILES.values())
-            probe_tunnels(profile_list, TUNNEL_PROBE_CACHE, host_ip, sh, time.time(), LOCK)
-            apply_iptables_policies()
-        except Exception as exc:
-            print(f"[rakazo-vpn-manager] monitor apply error: {exc}", file=sys.stderr, flush=True)
-        try:
-            probe_bridges(None)
-            events.publish_snapshot(build_snapshot())
-        except Exception as exc:
-            print(f"[rakazo-vpn-manager] monitor error: {exc}", file=sys.stderr, flush=True)
-        stop_event.wait(12)
-
-
-def bootstrap() -> None:
-    global PROFILES, STATE, STARTED_AT
-    STARTED_AT = time.time()
-    cleanup_legacy_single_tunnel()
-    with LOCK:
-        PROFILES = load_profiles()
-        STATE = load_state()
-        remove_orphan_tunnels()
-        # Policy first: locked bridges are dropped (fail closed) before any tunnel exists.
-        # A failure here is retried by the monitor loop and must not stop the manager.
-        try:
-            apply_iptables_policies()
-        except Exception as exc:
-            log(f"initial policy apply failed: {exc}")
-        for prof in PROFILES.values():
-            try:
-                ensure_tunnel_up(prof)
-            except Exception as exc:
-                log(f"profile {prof['id']} skipped, tunnel not brought up: {exc}")
-        try:
-            apply_iptables_policies()
-        except Exception as exc:
-            log(f"policy apply after tunnels failed: {exc}")
 
 
 def main() -> int:

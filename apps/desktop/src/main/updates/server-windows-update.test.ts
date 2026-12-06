@@ -159,9 +159,9 @@ describe("server Windows update download & adapter", () => {
     );
 
     const fetchFn = vi.fn(async () => Response.json({ available: false }));
-    await expect(
-      fetchServerWindowsManifest("http://evil.example.com", fetchFn),
-    ).rejects.toThrow("insecure HTTP update URL");
+    await expect(fetchServerWindowsManifest("http://evil.example.com", fetchFn)).rejects.toThrow(
+      "insecure HTTP update URL",
+    );
     expect(fetchFn).not.toHaveBeenCalled();
 
     const payload = Buffer.from("loopback-installer");

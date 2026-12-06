@@ -373,7 +373,10 @@ function toAgentTool(
     viaUseTool = false,
   }: { deferred?: ConnectorTool[]; listed?: ConnectorTool[]; viaUseTool?: boolean } = {},
 ): AgentTool {
-  const executeDirect = async (toolCallId: string, params: unknown): Promise<AgentToolResult<unknown>> =>
+  const executeDirect = async (
+    toolCallId: string,
+    params: unknown,
+  ): Promise<AgentToolResult<unknown>> =>
     withPiTelemetrySpan(
       "pi.agent.tool",
       {
@@ -399,11 +402,9 @@ function toAgentTool(
         const executionId = JSON.stringify(["pi-tool", host.agentNamespace ?? "main", rawCallId]);
         // A sequential tail cannot start after its preceding call pauses.
         // This makes the saved sequential tail safe to resolve on resume.
-        if (host.pausePending)
-          return { content: [], details: { skipped: true }, terminate: true };
+        if (host.pausePending) return { content: [], details: { skipped: true }, terminate: true };
         await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
-        if (host.pausePending)
-          return { content: [], details: { skipped: true }, terminate: true };
+        if (host.pausePending) return { content: [], details: { skipped: true }, terminate: true };
         if (!beginToolCall(host)) {
           return {
             content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
@@ -475,9 +476,7 @@ function toAgentTool(
                 type: "ask",
                 ...(host.request.onCheckpoint ? { executionId } : {}),
                 text: String(args.question ?? "What should I use?"),
-                ...(typeof args.detail === "string" && args.detail
-                  ? { detail: args.detail }
-                  : {}),
+                ...(typeof args.detail === "string" && args.detail ? { detail: args.detail } : {}),
                 actions: options.map((label, index) => ({
                   id: `choice-${index + 1}`,
                   label,
@@ -627,9 +626,7 @@ function toAgentTool(
             ...(host.pausePending ? { paused: true } : {}),
           };
           try {
-            void Promise.resolve(host.request.onToolCompleted?.(completion)).catch(
-              () => undefined,
-            );
+            void Promise.resolve(host.request.onToolCompleted?.(completion)).catch(() => undefined);
           } catch {
             // Audit hooks are best effort and must never change tool behavior.
           }

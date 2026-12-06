@@ -9,10 +9,7 @@ import { syncContainerGeoProfile } from "./vpn-geo.js";
 import type { HostVpnStatusResponse } from "./vpn-manager.js";
 import { fetchHostVpnStatus, vpnSocketPath } from "./vpn-manager.js";
 
-function geoInputFromStatus(
-  status: HostVpnStatusResponse,
-  homeKey: string,
-): VpnGeoInput | null {
+function geoInputFromStatus(status: HostVpnStatusResponse, homeKey: string): VpnGeoInput | null {
   const bridge = computerBridgeNameFor(homeKey);
   const bridgeState = status.bridges[bridge];
   if (!bridgeState?.profile) return null;
@@ -94,11 +91,8 @@ export async function syncBotVpnGeoOnBoot(
       return;
     }
   }
-  const info = await container.inspect().catch(() => undefined);
-  await bestEffort(
-    "sync container geo profile on boot",
-    syncBotContainerGeo(container, geo, info),
-  );
+  const info = await bestEffort("inspect container before syncing geo", container.inspect());
+  await bestEffort("sync container geo profile on boot", syncBotContainerGeo(container, geo, info));
 }
 
 export async function syncRunningContainersGeoFromStatus(

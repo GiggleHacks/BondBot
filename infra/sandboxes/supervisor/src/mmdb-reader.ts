@@ -40,10 +40,10 @@ function decodeValue(buf: Buffer, offset: number, base: number): { value: unknow
       ptr = (valBits << 8) + buf[pos]!;
       pos += 1;
     } else if (sizeBits === 1) {
-      ptr = ((valBits << 16) + (buf[pos]! << 8) + buf[pos + 1]!) + 2048;
+      ptr = (valBits << 16) + (buf[pos]! << 8) + buf[pos + 1]! + 2048;
       pos += 2;
     } else if (sizeBits === 2) {
-      ptr = ((valBits << 24) + (buf[pos]! << 16) + (buf[pos + 1]! << 8) + buf[pos + 2]!) + 526336;
+      ptr = (valBits << 24) + (buf[pos]! << 16) + (buf[pos + 1]! << 8) + buf[pos + 2]! + 526336;
       pos += 3;
     } else {
       ptr = buf.readUInt32BE(pos);
@@ -211,7 +211,8 @@ export function lookupMmdbCity(dbPath: string, ip: string): MmdbCityLookup | nul
     const country = rec.country as { iso_code?: unknown } | undefined;
     const location = rec.location as { time_zone?: unknown } | undefined;
     const city = rec.city as { names?: { en?: unknown } } | undefined;
-    const countryCode = typeof country?.iso_code === "string" ? country.iso_code.toUpperCase() : undefined;
+    const countryCode =
+      typeof country?.iso_code === "string" ? country.iso_code.toUpperCase() : undefined;
     const timezone = typeof location?.time_zone === "string" ? location.time_zone : undefined;
     const cityName = typeof city?.names?.en === "string" ? city.names.en : undefined;
     if (!countryCode && !timezone) return null;

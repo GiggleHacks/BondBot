@@ -2,8 +2,8 @@ import { Button, Input, Popover, PopoverContent, PopoverTrigger, toast } from "@
 import { Bookmark, Check, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
-import { isEditableTarget } from "../shell-shortcuts";
 import type { MultiviewLayout } from "../multiview/multiview-state";
+import { isEditableTarget } from "../shell-shortcuts";
 import type { FleetGridMode, SquadPreset } from "./fleet-presets";
 import { createSquadPreset, deleteSquadPreset, readSquadPresets } from "./fleet-presets";
 
@@ -140,7 +140,10 @@ export function SquadPresetsMenu({
                       <span className="capitalize">{preset.layout}</span>
                     </div>
                   </div>
-                  <Check size={12} className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
+                  <Check
+                    size={12}
+                    className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100"
+                  />
                 </button>
                 <Button
                   type="button"

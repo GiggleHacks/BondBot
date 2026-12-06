@@ -557,6 +557,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/setupVpn"],
       ["computer/setVpn"],
       ["computer/resolveVpnSwitchPrompt", { promptId: "missing-prompt", action: "decline" }],
+      ["computer/rotateVpn", { botId: "missing-bot" }],
+      ["computer/clearVpnCooldown", { id: "missing-profile" }],
       ["computer/addVpnProfiles", { files: [{ name: "fake.conf", config: "fake" }] }],
       ["computer/removeVpnProfile", { id: "missing-profile" }],
       ["computer/testVpnProfile", { id: "missing-profile" }],

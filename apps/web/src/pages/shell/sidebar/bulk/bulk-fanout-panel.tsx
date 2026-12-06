@@ -108,9 +108,7 @@ export function BulkFanoutPanel({
           <span>
             {parsed.rows.length} data row{parsed.rows.length === 1 ? "" : "s"} parsed
           </span>
-          {parsed.headers.length > 0 ? (
-            <span>Columns: {parsed.headers.join(", ")}</span>
-          ) : null}
+          {parsed.headers.length > 0 ? <span>Columns: {parsed.headers.join(", ")}</span> : null}
         </div>
       </div>
 

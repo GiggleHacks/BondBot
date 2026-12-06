@@ -20,9 +20,9 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import type { SquadPreset } from "../fleet/fleet-presets";
 import type { FleetWallGridCount } from "../fleet/FleetWallView";
 import { FleetWallView } from "../fleet/FleetWallView";
+import type { SquadPreset } from "../fleet/fleet-presets";
 import { SquadPresetsMenu } from "../fleet/SquadPresetsMenu";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
@@ -134,10 +134,7 @@ export function MultiviewWorkspace({
   const clampedMobilePage = mobilePage >= mobilePages ? 0 : mobilePage;
   const visibleIds = isMobile ? visibleMobileTileIds(tileIds, clampedMobilePage) : tileIds;
   const visibleBots = useMemo(
-    () =>
-      visibleIds
-        .map((id) => botsById.get(id))
-        .filter((bot): bot is Bot => Boolean(bot)),
+    () => visibleIds.map((id) => botsById.get(id)).filter((bot): bot is Bot => Boolean(bot)),
     [visibleIds, botsById],
   );
 
@@ -427,7 +424,9 @@ export function MultiviewWorkspace({
             <SquadPresetsMenu
               spaceId={spaceId}
               tileBotIds={tileIds}
-              gridMode={wallGridMode ?? ((Math.min(4, Math.max(2, tileIds.length)) as MultiviewCount))}
+              gridMode={
+                wallGridMode ?? (Math.min(4, Math.max(2, tileIds.length)) as MultiviewCount)
+              }
               layout={config.layout}
               onApplyPreset={handleApplyPreset}
             />
@@ -666,21 +665,13 @@ const MultiviewTileSlot = memo(function MultiviewTileSlot({
     (nextBotId: string) => onSwapBotAtSlot(slotIndex, nextBotId),
     [slotIndex, onSwapBotAtSlot],
   );
-  const onRemoveTile = useCallback(
-    () => onRemoveTileByBot(bot.id),
-    [bot.id, onRemoveTileByBot],
-  );
+  const onRemoveTile = useCallback(() => onRemoveTileByBot(bot.id), [bot.id, onRemoveTileByBot]);
   const onDrop = useCallback(() => {
     if (droppableBotId) onSwapBotAtSlot(slotIndex, droppableBotId);
   }, [droppableBotId, onSwapBotAtSlot, slotIndex]);
 
   return (
-    <div
-      className={cn(
-        "relative flex min-h-0 min-w-0 flex-col",
-        featured && "md:row-span-2",
-      )}
-    >
+    <div className={cn("relative flex min-h-0 min-w-0 flex-col", featured && "md:row-span-2")}>
       <MultiviewTile
         bot={bot}
         bots={bots}

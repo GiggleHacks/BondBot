@@ -590,10 +590,7 @@ export async function resolveRunCapabilities(
   let userComputerConnected: boolean | undefined;
   const [computers, grantedPhoneRows, cloudAgentCleanupRow] = await Promise.all([
     userComputerOwnerId && deps.userDevices && !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
-      ? bestEffort(
-          "list the user's paired computers",
-          deps.userDevices.list(userComputerOwnerId),
-        )
+      ? bestEffort("list the user's paired computers", deps.userDevices.list(userComputerOwnerId))
       : Promise.resolve(undefined),
     userComputerOwnerId && !disabledBuiltinTools.has(PHONE_APP_USAGE_TOOL)
       ? bestEffort(

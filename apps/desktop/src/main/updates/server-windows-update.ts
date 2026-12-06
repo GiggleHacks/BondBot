@@ -62,9 +62,7 @@ function allowsUnverifiedUpdates(): boolean {
 }
 
 function allowsInsecureHttpUpdates(): boolean {
-  return (
-    process.env.BONDBOT_ALLOW_INSECURE_HTTP_UPDATES === "1" || allowsUnverifiedUpdates()
-  );
+  return process.env.BONDBOT_ALLOW_INSECURE_HTTP_UPDATES === "1" || allowsUnverifiedUpdates();
 }
 
 /**

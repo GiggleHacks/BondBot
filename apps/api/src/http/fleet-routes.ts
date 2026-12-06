@@ -18,11 +18,7 @@ import {
   FleetInboxResolveRequestSchema,
   RunCompiledSkillInputSchema,
 } from "@rakazo/contracts";
-import {
-  ACTIVE_RUN_STATUSES,
-  fallbackProfilesAfterSwitch,
-  isApprovalAskBlock,
-} from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, fallbackProfilesAfterSwitch, isApprovalAskBlock } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerToolQuestion,
@@ -31,7 +27,7 @@ import {
   runAsSystem,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import type { SupervisorVpnEnv } from "../computer-vpn.js";
 import {
@@ -473,11 +469,17 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         title: `VPN "${prompt.failedProfile}" disconnected`,
         detail: prompt.suggestedProfile
           ? `Switch to fallback "${prompt.suggestedProfile}"${prompt.failureReason ? ` (${prompt.failureReason})` : ""}`
-          : prompt.failureReason ?? "Choose a working fallback VPN",
+          : (prompt.failureReason ?? "Choose a working fallback VPN"),
         createdAt: prompt.createdAt.toISOString(),
         actions: [
           ...(prompt.suggestedProfile
-            ? [{ id: "switch", label: `Switch to ${prompt.suggestedProfile}`, variant: "primary" as const }]
+            ? [
+                {
+                  id: "switch",
+                  label: `Switch to ${prompt.suggestedProfile}`,
+                  variant: "primary" as const,
+                },
+              ]
             : []),
           { id: "decline", label: "Keep Kill Switch", variant: "default" },
         ],
@@ -496,7 +498,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
   app.post("/api/fleet/inbox/resolve", async (c) => {
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
-    const body = await c.req.json().catch(() => null);
+    const body = await bestEffort("parse fleet inbox resolve request", c.req.json());
     const parsed = FleetInboxResolveRequestSchema.safeParse(body);
     if (!parsed.success) {
       return c.json({ error: "Invalid resolve payload", issues: parsed.error.issues }, 400);
@@ -509,7 +511,8 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     const failed: Array<{ id: string; error: string }> = [];
 
     for (const item of batch) {
-      const itemId = item.id ?? `${item.kind}:${item.messageId ?? item.runId ?? item.promptId ?? "unknown"}`;
+      const itemId =
+        item.id ?? `${item.kind}:${item.messageId ?? item.runId ?? item.promptId ?? "unknown"}`;
       if (!spaces.has(item.spaceId)) {
         failed.push({ id: itemId, error: "Forbidden space" });
         continue;
@@ -544,7 +547,8 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           if (!item.threadId || !item.messageId) {
             throw new Error("threadId and messageId are required");
           }
-          const action = item.action === "approve" || item.action === "answer" ? "accept" : "decline";
+          const action =
+            item.action === "approve" || item.action === "answer" ? "accept" : "decline";
           const committed = await runAsSystem("fleet.inbox.resolve_tool_question", () =>
             answerToolQuestion(deps.prisma, {
               spaceId: spaceActor.spaceId,
@@ -562,13 +566,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           if (!item.botId) throw new Error("botId is required");
           const reason = item.action === "skip" || item.action === "cancel" ? "skipped" : "done";
           const answered = await runAsSystem("fleet.inbox.resolve_takeover", () =>
-            answerComputerRequest(
-              deps.routerDeps,
-              spaceActor,
-              item.botId!,
-              reason,
-              item.runId,
-            ),
+            answerComputerRequest(deps.routerDeps, spaceActor, item.botId!, reason, item.runId),
           );
           if (!answered) throw new Error("Computer takeover is no longer waiting");
           resolved += 1;
@@ -707,7 +705,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             bytes = new Uint8Array(await res.arrayBuffer());
             contentType = ct.split(";")[0] ?? "image/jpeg";
           } else {
-            const json = (await res.json().catch(() => null)) as {
+            const json = (await bestEffort("parse fleet preview json", res.json())) as {
               imageBase64?: string;
               mimeType?: string;
             } | null;
@@ -797,7 +795,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
   app.post("/api/fleet/skills/compiled", async (c) => {
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
-    const body = await c.req.json().catch(() => null);
+    const body = await bestEffort("parse compiled skill request", c.req.json());
     const parsed = CreateCompiledSkillInputSchema.safeParse(body);
     if (!parsed.success) {
       return c.json({ error: "Invalid compiled skill payload", issues: parsed.error.issues }, 400);
@@ -805,7 +803,12 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     const bot = await loadAuthorizedBotForSkills(actor, parsed.data.botId);
     if (!bot) return c.json({ error: "Bot not found" }, 404);
     if (!bot.computer) return c.json({ error: "Bot has no computer" }, 400);
-    const skill = await saveCompiledSkill(deps, bot, { ...actor, spaceId: bot.spaceId }, parsed.data);
+    const skill = await saveCompiledSkill(
+      deps,
+      bot,
+      { ...actor, spaceId: bot.spaceId },
+      parsed.data,
+    );
     return c.json({ skill }, 201);
   });
 

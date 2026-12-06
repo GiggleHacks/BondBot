@@ -99,3 +99,31 @@ export function createComputerAccessHandler(deps: {
     }
   };
 }
+
+/** Shows the macOS Accessibility/Screen Recording setup prompt for host computer access. */
+export async function showMacComputerSetupDialog(
+  readyForRestart: boolean,
+): Promise<"settings" | "restart" | "later"> {
+  const options: Electron.MessageBoxOptions = {
+    type: "info",
+    title: t("Mac app control"),
+    message: readyForRestart ? t("Restart Rakazo to finish setup") : t("Set up Mac app control"),
+    detail: readyForRestart
+      ? undefined
+      : t(
+          "Commands already work. To use apps, allow Accessibility and Screen Recording for Rakazo in System Settings, then restart Rakazo.",
+        ),
+    buttons: readyForRestart
+      ? [t("Restart Rakazo"), t("Not Now")]
+      : [t("Open System Settings"), t("Restart Rakazo"), t("Not Now")],
+    defaultId: 0,
+    cancelId: readyForRestart ? 1 : 2,
+    noLink: true,
+  };
+  const win = desktop.mainWindow;
+  const { response } = await (win && !win.isDestroyed()
+    ? dialog.showMessageBox(win, options)
+    : dialog.showMessageBox(options));
+  if (readyForRestart) return response === 0 ? "restart" : "later";
+  return response === 0 ? "settings" : response === 1 ? "restart" : "later";
+}

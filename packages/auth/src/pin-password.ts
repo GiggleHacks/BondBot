@@ -43,7 +43,11 @@ type GuessAdapter = {
   deleteVerificationByIdentifier?(identifier: string): Promise<unknown>;
 };
 
-async function currentLockoutLevel(adapter: GuessAdapter, email: string, now: number): Promise<number> {
+async function currentLockoutLevel(
+  adapter: GuessAdapter,
+  email: string,
+  now: number,
+): Promise<number> {
   const row = await adapter.findVerificationValue(lockLevelKey(email));
   if (!row) return 0;
   if (row.expiresAt.getTime() <= now) {

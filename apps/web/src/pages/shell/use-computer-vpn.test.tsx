@@ -379,10 +379,10 @@ describe("useComputerVpn opsec ignore", () => {
     const toastOptions = mocks.toastWarning.mock.calls[0]?.[1] as {
       cancel?: { label: string; onClick: () => void };
     };
-    expect(toastOptions.cancel?.label).toBe("Ignore");
+    expect(toastOptions.cancel?.label).toBe("Dismiss");
 
     act(() => {
-      controller.current?.ignoreOpsecWarning?.(warning.id);
+      controller.current?.dismissOpsecWarning?.(warning.id);
     });
 
     expect(controller.current?.opsec).toEqual([]);

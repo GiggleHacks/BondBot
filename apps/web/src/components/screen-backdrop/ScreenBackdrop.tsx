@@ -95,7 +95,8 @@ export function ScreenBackdrop({
       : cachedFramesRef.current.length
         ? cachedFramesRef.current
         : framesIn(canvasRef.current);
-    for (const frame of targets) frame.contentWindow?.postMessage({ rakazoScreenBackdrop: on }, "*");
+    for (const frame of targets)
+      frame.contentWindow?.postMessage({ rakazoScreenBackdrop: on }, "*");
   }, [on, frameRef]);
 
   const tint = defaultBotAvatarValue(botColor);

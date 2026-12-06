@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import tempfile
 import time
 
@@ -255,3 +256,91 @@ def build_policy_payloads(tunnels: dict[str, dict]) -> tuple[str, str]:
         return "\n".join([f"*{name}", f":{chain} - [0:0]", f"-F {chain}", *rules, "COMMIT"]) + "\n"
 
     return table("filter", manager.KS_CHAIN, ks_rules), table("mangle", manager.MANGLE_CHAIN, mangle_rules)
+
+
+def retry_missing_tunnels(now: float) -> None:
+    """Bring up missing tunnels and rebuild stalled/unhealthy ones, backing off to 5 min."""
+    with manager.LOCK:
+        profiles = [dict(p) for p in manager.PROFILES.values()]
+    for pid in set(manager.TUNNEL_RETRY) - {p["id"] for p in profiles}:
+        del manager.TUNNEL_RETRY[pid]
+    for prof in profiles:
+        pid = prof["id"]
+        fails, next_at = manager.TUNNEL_RETRY.get(pid, (0, 0.0))
+        if now < next_at:
+            continue
+        link_exists = manager.sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0
+        probe_info = manager.tunnel_probe_info(manager.TUNNEL_PROBE_CACHE, pid)
+        probe_failed = (
+            manager.tunnel_reachable(manager.TUNNEL_PROBE_CACHE, pid) is False
+            and probe_info["fails"] >= 2
+        )
+        if link_exists and not probe_failed:
+            continue
+        try:
+            affected_bridges: list[str] = []
+            with manager.LOCK:
+                if pid in manager.PROFILES:
+                    manager.ensure_tunnel_up(prof)
+                    if probe_failed:
+                        manager.TUNNEL_PROBE_CACHE.pop(pid, None)
+                    affected_bridges = sorted(
+                        b
+                        for b, cfg in manager.STATE["bridges"].items()
+                        if cfg.get("profile") == pid
+                    )
+            for bridge in affected_bridges:
+                manager.flush_bridge_conntrack(bridge)
+            manager.TUNNEL_RETRY[pid] = (0, now + 30) if probe_failed else (0, 0.0)
+            if not probe_failed:
+                manager.TUNNEL_RETRY.pop(pid, None)
+            else:
+                manager.log(f"rebuilt stalled tunnel for profile {pid}")
+        except Exception as exc:
+            manager.TUNNEL_RETRY[pid] = (fails + 1, now + min(300, 15 * 2**fails))
+            manager.log(f"profile {pid} tunnel retry failed: {exc}")
+
+
+def monitor_loop(stop_event) -> None:
+    while not stop_event.is_set():
+        try:
+            retry_missing_tunnels(time.time())
+            host_ip, _ = manager.refresh_host_ip()
+            with manager.LOCK:
+                profile_list = list(manager.PROFILES.values())
+            manager.probe_tunnels(
+                profile_list, manager.TUNNEL_PROBE_CACHE, host_ip, manager.sh, time.time(), manager.LOCK
+            )
+            manager.apply_iptables_policies()
+        except Exception as exc:
+            print(f"[rakazo-vpn-manager] monitor apply error: {exc}", file=sys.stderr, flush=True)
+        try:
+            manager.probe_bridges(None)
+            manager.events.publish_snapshot(manager.build_snapshot())
+        except Exception as exc:
+            print(f"[rakazo-vpn-manager] monitor error: {exc}", file=sys.stderr, flush=True)
+        stop_event.wait(12)
+
+
+def bootstrap() -> None:
+    manager.STARTED_AT = time.time()
+    manager.cleanup_legacy_single_tunnel()
+    with manager.LOCK:
+        manager.PROFILES = manager.load_profiles()
+        manager.STATE = manager.load_state()
+        manager.remove_orphan_tunnels()
+        # Policy first: locked bridges are dropped (fail closed) before any tunnel exists.
+        # A failure here is retried by the monitor loop and must not stop the manager.
+        try:
+            manager.apply_iptables_policies()
+        except Exception as exc:
+            manager.log(f"initial policy apply failed: {exc}")
+        for prof in manager.PROFILES.values():
+            try:
+                manager.ensure_tunnel_up(prof)
+            except Exception as exc:
+                manager.log(f"profile {prof['id']} skipped, tunnel not brought up: {exc}")
+        try:
+            manager.apply_iptables_policies()
+        except Exception as exc:
+            manager.log(f"policy apply after tunnels failed: {exc}")

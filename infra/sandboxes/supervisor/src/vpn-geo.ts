@@ -209,7 +209,18 @@ const COUNTRY_GEO_TABLE: Readonly<Record<string, Omit<VpnGeoProfile, "countryCod
  * City/region-level timezone & locale overrides parsed from VPN server labels
  * (e.g. `US-CA#759`, `US-LA-01`, `CA-BC#12`, `AU-MEL`, `DE-FRA`, `JP-TYO`).
  */
-const REGION_GEO_TABLE: Readonly<Record<string, { countryCode: string; timezone: string; city?: string; language?: string; acceptLanguage?: string }>> = {
+const REGION_GEO_TABLE: Readonly<
+  Record<
+    string,
+    {
+      countryCode: string;
+      timezone: string;
+      city?: string;
+      language?: string;
+      acceptLanguage?: string;
+    }
+  >
+> = {
   // United States - Pacific
   "US-CA": { countryCode: "US", timezone: "America/Los_Angeles", city: "Los Angeles" },
   "US-LA": { countryCode: "US", timezone: "America/Los_Angeles", city: "Los Angeles" },
@@ -330,7 +341,9 @@ export function geoProfileForCountry(countryCode: string | null | undefined): Vp
   };
 }
 
-function matchRegionFromLabel(text: string | null | undefined): (typeof REGION_GEO_TABLE)[string] | null {
+function matchRegionFromLabel(
+  text: string | null | undefined,
+): (typeof REGION_GEO_TABLE)[string] | null {
   if (!text) return null;
   const tokens = text
     .toUpperCase()

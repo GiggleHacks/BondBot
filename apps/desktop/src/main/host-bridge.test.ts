@@ -7,8 +7,13 @@ import { createLocalHostBridge } from "./host-bridge.js";
 
 describe("local host bridge", () => {
   let tempRoot: string | null = null;
+  let activeBridge: ReturnType<typeof createLocalHostBridge> | null = null;
 
   afterEach(async () => {
+    if (activeBridge) {
+      await activeBridge.flushAudit();
+      activeBridge = null;
+    }
     if (tempRoot) {
       await rm(tempRoot, { recursive: true, force: true });
       tempRoot = null;
@@ -19,6 +24,7 @@ describe("local host bridge", () => {
     tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-host-bridge-"));
     const confirm = vi.fn(async (): Promise<HostBridgeConfirmDecision> => "deny");
     const bridge = createLocalHostBridge({ userDataDir: tempRoot, confirm });
+    activeBridge = bridge;
 
     expect(bridge.status().enabled).toBe(false);
     expect(await bridge.authorizePath(tempRoot)).toMatchObject({ ok: false });
@@ -50,6 +56,7 @@ describe("local host bridge", () => {
     ];
     const confirm = vi.fn(async () => decisions.shift() ?? "deny");
     const bridge = createLocalHostBridge({ userDataDir: tempRoot, confirm });
+    activeBridge = bridge;
 
     expect((await bridge.enable()).enabled).toBe(true);
     const auth = await bridge.authorizePath(workspace);
@@ -82,6 +89,7 @@ describe("local host bridge", () => {
     expect((await bridge.listDirectory(workspace)).ok).toBe(false);
 
     // Audit log captured decisions and persisted JSONL.
+    await bridge.flushAudit();
     const audit = bridge.auditLog();
     expect(audit[0]?.decision).toBe("denied");
     expect(audit.some((entry) => entry.action === "bridge.revoke")).toBe(true);
@@ -103,6 +111,7 @@ describe("local host bridge", () => {
     }));
     const confirm = vi.fn(async (): Promise<HostBridgeConfirmDecision> => "allow-once");
     const bridge = createLocalHostBridge({ userDataDir: tempRoot, confirm, execCommand });
+    activeBridge = bridge;
 
     await bridge.enable();
     await bridge.authorizePath(workspace);

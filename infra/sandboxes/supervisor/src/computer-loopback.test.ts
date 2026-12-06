@@ -7,6 +7,11 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  computerDisplayEnv,
+  IPV6_DISABLE_SYSCTLS,
+  screenGeometryForBot,
+} from "./computer-display.js";
+import {
   COMPUTER_IMAGE,
   computerBridgeNameFor,
   computerNetworkNameFor,
@@ -15,11 +20,6 @@ import {
   hostComputerUser,
   screenPorts,
 } from "./computer-spec.js";
-import {
-  computerDisplayEnv,
-  IPV6_DISABLE_SYSCTLS,
-  screenGeometryForBot,
-} from "./computer-display.js";
 import { computerSudoHostConfig } from "./computer-sudo.js";
 
 function defaultBotEnv(botId: string) {

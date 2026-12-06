@@ -458,47 +458,48 @@ export function createRunReconciler(
       events: deps.events,
       notifications: deps.notifications,
       ...workerHooks,
-    reconcileChatDelivery:
-      messagingDelivery && teamChat
-        ? async () => {
-            await messagingDelivery.sweepStalled();
-            await teamChat.sweepStalled();
-          }
-        : undefined,
-    reconcileModelCredits: createModelCreditReconciler({
-      prisma,
-      lookup: deploymentModelUsageLookup(),
-      lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
-    }),
-    reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
-      prisma,
-      jobs,
-      billingEnabled: deps.billingEnabled,
-    }),
-    reconcileCloudAgents: () =>
-      reconcileCloudAgents({ prisma, jobs, cloudAgent, userCloudAgents: deps.userCloudAgents }),
-    reconcilePurchases: () => reconcilePurchases({ prisma, jobs, paymentWallet }),
-    reconcileMediaVideos: () => reconcileMediaVideos({ prisma, jobs, mediaGeneration }),
-    reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs, events: deps.events }),
-    reconcileSecurityEventRetention: createSecurityEventPruner(
-      prisma,
-      securityEventRetentionDays(),
-    ),
-    reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
-    reconcileChatHistoryRetention:
-      chatHistoryDays === null
-        ? undefined
-        : createChatHistoryPruner(prisma, chatHistoryDays, {
-            onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
-          }),
-    reconcileNativeCalendarRetention: createRetentionPruner(
-      "native_calendar_requests",
-      (now) => pruneExpiredNativeCalendarRequests(prisma, now),
-      { intervalMs: 60_000 },
-    ),
-    reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
-    reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
-  },
-  { skipQueuedRunScan },
+      reconcileChatDelivery:
+        messagingDelivery && teamChat
+          ? async () => {
+              await messagingDelivery.sweepStalled();
+              await teamChat.sweepStalled();
+            }
+          : undefined,
+      reconcileModelCredits: createModelCreditReconciler({
+        prisma,
+        lookup: deploymentModelUsageLookup(),
+        lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
+      }),
+      reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
+        prisma,
+        jobs,
+        billingEnabled: deps.billingEnabled,
+      }),
+      reconcileCloudAgents: () =>
+        reconcileCloudAgents({ prisma, jobs, cloudAgent, userCloudAgents: deps.userCloudAgents }),
+      reconcilePurchases: () => reconcilePurchases({ prisma, jobs, paymentWallet }),
+      reconcileMediaVideos: () => reconcileMediaVideos({ prisma, jobs, mediaGeneration }),
+      reconcileComputerUpdates: () =>
+        reconcileComputerUpdates({ prisma, jobs, events: deps.events }),
+      reconcileSecurityEventRetention: createSecurityEventPruner(
+        prisma,
+        securityEventRetentionDays(),
+      ),
+      reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
+      reconcileChatHistoryRetention:
+        chatHistoryDays === null
+          ? undefined
+          : createChatHistoryPruner(prisma, chatHistoryDays, {
+              onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
+            }),
+      reconcileNativeCalendarRetention: createRetentionPruner(
+        "native_calendar_requests",
+        (now) => pruneExpiredNativeCalendarRequests(prisma, now),
+        { intervalMs: 60_000 },
+      ),
+      reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+      reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
+    },
+    { skipQueuedRunScan },
   );
 }

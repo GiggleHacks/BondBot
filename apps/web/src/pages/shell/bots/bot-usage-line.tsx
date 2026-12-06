@@ -78,7 +78,6 @@ export function BotUsageLine({
         render={
           <span
             data-testid="bot-usage"
-            tabIndex={0}
             title={`This bot's computer. Memory ${usedGb} / ${limitGb} GB, CPU ${data.cpuPercent}%.`}
             className="inline-flex flex-wrap items-center gap-1.5 text-label tabular-nums outline-none"
           />

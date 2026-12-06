@@ -22,7 +22,11 @@ export function registerPersistentLoginIpc(store: PersistentLoginStore) {
     const targetUrl = activeTargetUrl(event);
     if (!targetUrl || typeof rawInput !== "object" || rawInput === null) return false;
     const { email, password, rememberMe } = rawInput as Record<string, unknown>;
-    if (typeof email !== "string" || typeof password !== "string" || typeof rememberMe !== "boolean") {
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      typeof rememberMe !== "boolean"
+    ) {
       return false;
     }
     return store.saveLogin(targetUrl, { email, password, rememberMe });

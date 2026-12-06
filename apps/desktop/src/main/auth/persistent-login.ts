@@ -6,6 +6,7 @@ import type {
   RakazoDesktopSaveLoginInput,
 } from "@rakazo/contracts";
 import { SIGNUP_SURFACE_HEADER } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import { deviceTokenCipher } from "./device-token-cipher.js";
 
@@ -96,8 +97,10 @@ function parseVault(raw: string | null): StoredLoginVault {
         if (origin && entry) byOrigin[origin] = entry;
       }
     }
-    const rawLast = typeof parsed.lastOrigin === "string" ? normalizeOrigin(parsed.lastOrigin) : null;
-    const lastOrigin = rawLast && byOrigin[rawLast] ? rawLast : (Object.keys(byOrigin).at(-1) ?? null);
+    const rawLast =
+      typeof parsed.lastOrigin === "string" ? normalizeOrigin(parsed.lastOrigin) : null;
+    const lastOrigin =
+      rawLast && byOrigin[rawLast] ? rawLast : (Object.keys(byOrigin).at(-1) ?? null);
     return { version: 1, lastOrigin, byOrigin };
   } catch {
     return emptyVault();
@@ -222,7 +225,7 @@ export function createPersistentLoginStore(deps: {
 
   function serialized<T>(work: () => Promise<T>): Promise<T> {
     const run = queue.then(work, work);
-    queue = run.catch(() => undefined);
+    queue = bestEffort("serialize persistent login store", run);
     return run;
   }
 
@@ -415,7 +418,7 @@ export function createPersistentLoginStore(deps: {
           signal: AbortSignal.timeout(15_000),
         });
         if (response.ok) {
-          await response.body?.cancel().catch(() => undefined);
+          await bestEffort("cancel persistent login response body", response.body?.cancel());
           await serialized(async () => {
             const vault = await readVault();
             const entry = vault.byOrigin[origin];
@@ -458,7 +461,7 @@ export function createPersistentLoginStore(deps: {
 async function readErrorMessage(response: Response): Promise<string | null> {
   try {
     if (!response.headers.get("content-type")?.includes("application/json")) {
-      await response.body?.cancel().catch(() => undefined);
+      await bestEffort("cancel persistent login error body", response.body?.cancel());
       return null;
     }
     const data = (await response.json()) as { message?: unknown } | null;

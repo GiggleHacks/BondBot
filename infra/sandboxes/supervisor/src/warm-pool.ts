@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import { seedHomeFromGolden } from "./home-snapshots.js";
 
@@ -85,13 +85,22 @@ export class WarmContainerPool {
             await mkdir(homePath, { recursive: true });
             await seedHomeFromGolden(homePath, this.deps.goldenHome);
             if (this.stopped) {
-              await rm(homePath, { recursive: true, force: true }).catch(() => undefined);
+              await bestEffort(
+                "clean up aborted warm home",
+                rm(homePath, { recursive: true, force: true }),
+              );
               break;
             }
             const container = await this.deps.createStandby(slotId, name, homePath);
             if (this.stopped) {
-              await this.deps.removeStandby(container.id).catch(() => undefined);
-              await rm(homePath, { recursive: true, force: true }).catch(() => undefined);
+              await bestEffort(
+                "remove aborted warm standby container",
+                this.deps.removeStandby(container.id),
+              );
+              await bestEffort(
+                "clean up aborted warm home",
+                rm(homePath, { recursive: true, force: true }),
+              );
               break;
             }
             this.ready.push({
@@ -103,7 +112,10 @@ export class WarmContainerPool {
             });
             created += 1;
           } catch (error) {
-            await rm(homePath, { recursive: true, force: true }).catch(() => undefined);
+            await bestEffort(
+              "clean up failed warm home",
+              rm(homePath, { recursive: true, force: true }),
+            );
             getLogger().warn("warm pool standby creation failed", { error: String(error) });
             break;
           }
@@ -134,13 +146,19 @@ export class WarmContainerPool {
       this.timer = undefined;
     }
     if (this.replenishPromise) {
-      await this.replenishPromise.catch(() => undefined);
+      await bestEffort("wait for warm pool replenish", this.replenishPromise);
     }
     const slots = this.ready.splice(0);
     await Promise.all(
       slots.map(async (slot) => {
-        await this.deps.removeStandby(slot.containerId).catch(() => undefined);
-        await rm(slot.homePath, { recursive: true, force: true }).catch(() => undefined);
+        await bestEffort(
+          "remove warm standby container",
+          this.deps.removeStandby(slot.containerId),
+        );
+        await bestEffort(
+          "remove warm standby home",
+          rm(slot.homePath, { recursive: true, force: true }),
+        );
       }),
     );
   }
@@ -153,10 +171,10 @@ export async function cleanupOrphanWarmContainers(docker: Docker): Promise<void>
       filters: { label: [`${WARM_POOL_LABEL}=true`] },
     });
     for (const entry of containers) {
-      await docker
-        .getContainer(entry.Id)
-        .remove({ force: true })
-        .catch(() => undefined);
+      await bestEffort(
+        "remove orphan warm container",
+        docker.getContainer(entry.Id).remove({ force: true }),
+      );
     }
   } catch {
     // Best-effort cleanup on boot.

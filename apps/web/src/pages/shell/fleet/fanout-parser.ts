@@ -105,8 +105,7 @@ export type BroadcastMatrixRow = {
 };
 
 export function broadcastRowsToMarkdown(rows: readonly BroadcastMatrixRow[]): string {
-  const escapeCell = (value: string) =>
-    value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+  const escapeCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
   const header = "| Bot | Status | Prompt | Latest Reply |";
   const sep = "| --- | --- | --- | --- |";
   const body = rows.map(

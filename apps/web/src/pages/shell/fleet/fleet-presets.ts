@@ -74,9 +74,10 @@ export function createSquadPreset(
     layout: input.layout,
     createdAt: new Date().toISOString(),
   };
-  const next = [...existing.filter((item) => item.name.toLowerCase() !== preset.name.toLowerCase()), preset].slice(
-    -9,
-  );
+  const next = [
+    ...existing.filter((item) => item.name.toLowerCase() !== preset.name.toLowerCase()),
+    preset,
+  ].slice(-9);
   writeSquadPresets(spaceId, next);
   return next;
 }

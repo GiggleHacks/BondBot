@@ -200,7 +200,11 @@ export function BroadcastResultsMatrix({
                 data-testid="broadcast-copy-markdown"
                 onClick={() => void handleCopyMarkdown()}
               >
-                {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                {copied ? (
+                  <Check size={13} aria-hidden="true" />
+                ) : (
+                  <Copy size={13} aria-hidden="true" />
+                )}
                 <span>Copy Markdown Table</span>
               </Button>
               <Button

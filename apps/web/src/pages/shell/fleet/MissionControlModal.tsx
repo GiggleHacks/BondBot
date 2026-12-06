@@ -159,7 +159,8 @@ export function MissionControlModal({
                 <span>Mission Control</span>
               </DialogTitle>
               <DialogDescription>
-                Live fleet status, VPN OPSEC, active tool steps, and today&apos;s spend across Spaces.
+                Live fleet status, VPN OPSEC, active tool steps, and today&apos;s spend across
+                Spaces.
               </DialogDescription>
             </div>
             <Button
@@ -169,14 +170,22 @@ export function MissionControlModal({
               disabled={loading}
               onClick={() => void onRefresh()}
             >
-              <RefreshCw size={14} className={loading ? "animate-spin" : undefined} aria-hidden="true" />
+              <RefreshCw
+                size={14}
+                className={loading ? "animate-spin" : undefined}
+                aria-hidden="true"
+              />
               <span>Refresh</span>
             </Button>
           </div>
         </DialogHeader>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <MetricCard label="Running" value={String(overview.runningCount)} accent="text-emerald-500" />
+          <MetricCard
+            label="Running"
+            value={String(overview.runningCount)}
+            accent="text-emerald-500"
+          />
           <MetricCard
             label="Needs You"
             value={String(overview.needsYouCount)}
@@ -383,15 +392,7 @@ export function MissionControlModal({
   );
 }
 
-function MetricCard({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: string;
-}) {
+function MetricCard({ label, value, accent }: { label: string; value: string; accent?: string }) {
   return (
     <div className="rounded-xl border border-border/80 bg-muted/35 px-3 py-2">
       <div className="text-[11px] text-muted-foreground">{label}</div>

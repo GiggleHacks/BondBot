@@ -627,8 +627,7 @@ export function createReservedGraphileJobWorkerHost(
               localQueueSize: MAINTENANCE_LOCAL_QUEUE_SIZE,
             }
           : {
-              concurrency:
-                workload === "interactive" ? options.concurrency : backgroundConcurrency,
+              concurrency: workload === "interactive" ? options.concurrency : backgroundConcurrency,
             }),
         workload,
       }),
