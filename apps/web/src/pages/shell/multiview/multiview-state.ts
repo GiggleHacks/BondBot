@@ -2,6 +2,7 @@ import type { Bot } from "@rakazo/contracts";
 import { readStoredString, writeStoredString } from "../../../lib/preferences/stored-preference";
 
 export type MultiviewCount = 2 | 3 | 4;
+export type MultiviewWallCount = 9 | 16 | 25;
 export type MultiviewThreeLayout = "columns" | "featured";
 export type MultiviewFourLayout = "grid" | "columns";
 /** Large screens over chat drawers, chat columns with a small screen each, or chat columns alone. */
@@ -17,6 +18,8 @@ export type MultiviewSpaceConfig = {
   chatHeights: Record<string, number>;
   /** Bots whose screen was closed, leaving their tile to the chat. */
   closedScreens: string[];
+  /** When set, shows the lightweight 1fps JPEG Fleet Wall (9 / 16 / 25 tiles) instead of live 2-4 tiles. */
+  wallGridMode?: MultiviewWallCount | null;
 };
 
 export const MULTIVIEW_MIN_TILES = 2;
@@ -63,7 +66,19 @@ export function readMultiviewConfig(spaceId: string): MultiviewSpaceConfig {
       }
     }
     const closedScreens = storedIds(record.closedScreens);
-    return { tileBotIds, layout, threeLayout, fourLayout, chatHeights, closedScreens };
+    const wallGridMode: MultiviewWallCount | null =
+      record.wallGridMode === 9 || record.wallGridMode === 16 || record.wallGridMode === 25
+        ? record.wallGridMode
+        : null;
+    return {
+      tileBotIds,
+      layout,
+      threeLayout,
+      fourLayout,
+      chatHeights,
+      closedScreens,
+      wallGridMode,
+    };
   } catch {
     return empty;
   }

@@ -409,15 +409,17 @@ describe("VPN status accuracy", () => {
     expect(container.textContent).not.toContain("VPN BLOCKED");
   });
 
-  it("renders an Ignore button for shared-IP privacy warnings in the VPN popover", () => {
+  it("renders Dismiss and Dismiss all buttons for privacy warnings in the VPN popover", () => {
     const overview = makeOverview("vpn");
-    const ignoreOpsecWarning = vi.fn();
+    const dismissOpsecWarning = vi.fn();
+    const dismissAllOpsecWarnings = vi.fn();
     const vpn: ComputerVpnController = {
       overview,
       pendingBotId: null,
       refreshVpn: vi.fn(async () => undefined),
       setBotVpn: vi.fn(async () => null),
-      ignoreOpsecWarning,
+      dismissOpsecWarning,
+      dismissAllOpsecWarnings,
       opsec: [
         {
           id: "shared-ip:ip:203.0.113.9:bot-br,bot-other",
@@ -426,6 +428,13 @@ describe("VPN status accuracy", () => {
           botIds: ["bot-br", "bot-other"],
           message:
             "Warning: These two bots are sharing the same IP address: BrazilFriend and Other.",
+        },
+        {
+          id: "wrong-country:bot-br:US",
+          kind: "wrong-country",
+          tone: "warning",
+          botIds: ["bot-br"],
+          message: "BrazilFriend's VPN is labelled Brazil but comes out in United States.",
         },
       ],
     };
@@ -442,13 +451,26 @@ describe("VPN status accuracy", () => {
     });
 
     expect(container.textContent).toContain("sharing the same IP address: BrazilFriend and Other");
-    const ignoreBtn = container.querySelector<HTMLButtonElement>(
-      '[data-testid="opsec-ignore-button"]',
+    const dismissBtns = container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="opsec-dismiss-button"]',
     );
-    expect(ignoreBtn?.textContent).toBe("Ignore");
+    expect(dismissBtns).toHaveLength(2);
+    expect(dismissBtns[0]?.textContent).toBe("Dismiss");
     act(() => {
-      ignoreBtn?.click();
+      dismissBtns[0]?.click();
     });
-    expect(ignoreOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:bot-br,bot-other");
+    expect(dismissOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:bot-br,bot-other");
+
+    const dismissAllBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="opsec-dismiss-all-button"]',
+    );
+    expect(dismissAllBtn?.textContent).toBe("Dismiss all");
+    act(() => {
+      dismissAllBtn?.click();
+    });
+    expect(dismissAllOpsecWarnings).toHaveBeenCalledWith([
+      "shared-ip:ip:203.0.113.9:bot-br,bot-other",
+      "wrong-country:bot-br:US",
+    ]);
   });
 });

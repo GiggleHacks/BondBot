@@ -72,6 +72,24 @@ describe("toComputerStatus", () => {
     ).toMatchObject({ busyBotName: "Writer", takeoverRequested: true });
   });
 
+  it("clears stale controlHolder=bot when no active work holds the computer", () => {
+    const computer = {
+      kind: "docker",
+      state: "running",
+      scope: "dedicated",
+      controlHolder: "bot",
+      homeRevision: "revision-1",
+    };
+    expect(
+      toComputerStatus("bot-1", computer, { busyBotName: null, takeoverRequested: false })
+        .controlHolder,
+    ).toBe("none");
+    expect(
+      toComputerStatus("bot-1", computer, { busyBotName: "Writer", takeoverRequested: false })
+        .controlHolder,
+    ).toBe("bot");
+  });
+
   it("tells only the person holding control their own lease", () => {
     const computer = {
       kind: "fake",

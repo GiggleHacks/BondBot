@@ -74,6 +74,7 @@ export function useMultiviewTile({
   meId,
   streamReplies,
   sandboxProvider,
+  screenActive = true,
   refreshBots,
   onUpgrade,
   onSendError,
@@ -87,6 +88,8 @@ export function useMultiviewTile({
   meId: string | undefined;
   streamReplies: boolean;
   sandboxProvider: Me["sandboxProvider"] | undefined;
+  /** When false (text-only layout, closed screen, hidden tab, or covered), skips screenUrl RPCs. */
+  screenActive?: boolean;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   onUpgrade: () => void;
   /** Shows an error in the tile; null clears it. */
@@ -95,6 +98,8 @@ export function useMultiviewTile({
   const { t } = useLingui();
   const botIdRef = useRef<string | undefined>(bot.id);
   botIdRef.current = bot.id;
+  const screenActiveRef = useRef(screenActive);
+  screenActiveRef.current = screenActive;
   const emptyGroupIdRef = useRef<string | undefined>(undefined);
 
   const thread = useThreadState(streamReplies);
@@ -103,10 +108,10 @@ export function useMultiviewTile({
 
   const computerState = useComputerState({
     rpc,
-    panel: "settings",
+    panel: screenActive ? "settings" : null,
     activeId: bot.id,
     activeBotId: botIdRef,
-    docked: true,
+    docked: screenActive,
   });
   const {
     computer,
@@ -156,7 +161,8 @@ export function useMultiviewTile({
       commitComputer(nextComputer);
       cacheComputerFor(id, { computer: nextComputer });
       if (stickToEnd) snapToEnd();
-      if (readScreen) bestEffort("multiview.readScreen", refreshComputerScreen(id));
+      if (readScreen && screenActiveRef.current)
+        bestEffort("multiview.readScreen", refreshComputerScreen(id));
       return snap;
     },
     [
@@ -220,7 +226,8 @@ export function useMultiviewTile({
             event.payload.answered === true
               ? isOwnAnswer(bot.id)
               : isOwnControlEvent(bot.id, event.type, event.payload.leaseId);
-          if (!own) bestEffort("multiview.controlScreen", refreshComputerScreen(bot.id));
+          if (!own && screenActiveRef.current)
+            bestEffort("multiview.controlScreen", refreshComputerScreen(bot.id));
           if (event.type === "computer.takeover.granted" && computerRef.current?.shared) {
             bestEffort("multiview.sharedControlSync", snapshotRefresh.invalidate());
           }
@@ -257,9 +264,9 @@ export function useMultiviewTile({
   const computerControls = useComputerControls({
     rpc,
     state: computerState,
-    panel: "settings",
+    panel: screenActive ? "settings" : null,
     active: bot,
-    docked: true,
+    docked: screenActive,
     bots,
     botsRef,
     activeBotId: botIdRef,

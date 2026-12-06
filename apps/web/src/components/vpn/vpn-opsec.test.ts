@@ -1,6 +1,7 @@
 import type { BotVpnStatus, ComputerVpnOverview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import {
+  dismissibleOpsecWarningIds,
   duplicateProfileIps,
   filterIgnoredOpsecWarnings,
   isOpsecWarningIgnorable,
@@ -104,7 +105,7 @@ it("finds VPN files that come out at the same address", () => {
   expect([...duplicateProfileIps(state)]).toEqual(["203.0.113.1"]);
 });
 
-it("filters ignored non-leak warnings while keeping leak warnings visible", () => {
+it("filters dismissed non-leak warnings while keeping leak warnings visible", () => {
   const warnings = vpnOpsecWarnings(
     overview([
       bot("aa", { state: "fallback", exitIp: "198.51.100.7" }),
@@ -121,6 +122,7 @@ it("filters ignored non-leak warnings while keeping leak warnings visible", () =
   expect(isOpsecWarningIgnorable(shared)).toBe(true);
   expect(isOpsecWarningIgnorable(wrongCountry)).toBe(true);
   expect(isOpsecWarningIgnorable(leak)).toBe(false);
+  expect(dismissibleOpsecWarningIds(warnings)).not.toContain(leak.id);
 
   const filtered = filterIgnoredOpsecWarnings(warnings, new Set([shared.id, leak.id]));
   expect(filtered.map((warning) => warning.id)).not.toContain(shared.id);

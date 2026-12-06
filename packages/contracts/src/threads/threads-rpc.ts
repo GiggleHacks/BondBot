@@ -103,7 +103,7 @@ export const threadsRpc = {
           bots: z
             .array(z.object({ botId: Id, cursor: z.number().int().min(-1) }))
             .min(1)
-            .max(8),
+            .max(32),
         }),
       )
       .output(

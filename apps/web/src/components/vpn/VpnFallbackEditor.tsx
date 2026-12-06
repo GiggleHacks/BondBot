@@ -48,6 +48,12 @@ export function VpnFallbackEditor({
     ...addable.map((profile) => ({
       value: profile.id,
       label: `${vpnProfileLabel(profile)}${profile.up ? "" : " (down)"}`,
+      icon: (
+        <CountryFlag
+          code={profile.countryCode}
+          className="size-auto h-3 w-4 shrink-0 rounded-[2px] ring-1 ring-white/15"
+        />
+      ),
     })),
   ];
 

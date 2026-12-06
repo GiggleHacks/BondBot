@@ -444,57 +444,62 @@ export function createRunReconciler(
   workerOnly: Pick<
     JobReconcilerDeps,
     "leadership" | "reconcileRoutineRetryNotices" | "reconcileHomeStorage" | "reconcileDeadJobs"
-  > = {},
+  > & { skipQueuedRunScan?: boolean } = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {
   const { prisma, jobs, cloudAgent, paymentWallet, mediaGeneration } = deps;
   const { messagingDelivery, teamChat } = chat;
+  const { skipQueuedRunScan, ...workerHooks } = workerOnly;
   const chatHistoryDays = chatHistoryRetentionDays();
-  return createJobReconciler({
-    prisma,
-    jobs,
-    events: deps.events,
-    notifications: deps.notifications,
-    ...workerOnly,
-    reconcileChatDelivery:
-      messagingDelivery && teamChat
-        ? async () => {
-            await messagingDelivery.sweepStalled();
-            await teamChat.sweepStalled();
-          }
-        : undefined,
-    reconcileModelCredits: createModelCreditReconciler({
-      prisma,
-      lookup: deploymentModelUsageLookup(),
-      lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
-    }),
-    reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
+  return createJobReconciler(
+    {
       prisma,
       jobs,
-      billingEnabled: deps.billingEnabled,
-    }),
-    reconcileCloudAgents: () =>
-      reconcileCloudAgents({ prisma, jobs, cloudAgent, userCloudAgents: deps.userCloudAgents }),
-    reconcilePurchases: () => reconcilePurchases({ prisma, jobs, paymentWallet }),
-    reconcileMediaVideos: () => reconcileMediaVideos({ prisma, jobs, mediaGeneration }),
-    reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs, events: deps.events }),
-    reconcileSecurityEventRetention: createSecurityEventPruner(
-      prisma,
-      securityEventRetentionDays(),
-    ),
-    reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
-    reconcileChatHistoryRetention:
-      chatHistoryDays === null
-        ? undefined
-        : createChatHistoryPruner(prisma, chatHistoryDays, {
-            onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
-          }),
-    reconcileNativeCalendarRetention: createRetentionPruner(
-      "native_calendar_requests",
-      (now) => pruneExpiredNativeCalendarRequests(prisma, now),
-      { intervalMs: 60_000 },
-    ),
-    reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
-    reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
-  });
+      events: deps.events,
+      notifications: deps.notifications,
+      ...workerHooks,
+      reconcileChatDelivery:
+        messagingDelivery && teamChat
+          ? async () => {
+              await messagingDelivery.sweepStalled();
+              await teamChat.sweepStalled();
+            }
+          : undefined,
+      reconcileModelCredits: createModelCreditReconciler({
+        prisma,
+        lookup: deploymentModelUsageLookup(),
+        lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
+      }),
+      reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
+        prisma,
+        jobs,
+        billingEnabled: deps.billingEnabled,
+      }),
+      reconcileCloudAgents: () =>
+        reconcileCloudAgents({ prisma, jobs, cloudAgent, userCloudAgents: deps.userCloudAgents }),
+      reconcilePurchases: () => reconcilePurchases({ prisma, jobs, paymentWallet }),
+      reconcileMediaVideos: () => reconcileMediaVideos({ prisma, jobs, mediaGeneration }),
+      reconcileComputerUpdates: () =>
+        reconcileComputerUpdates({ prisma, jobs, events: deps.events }),
+      reconcileSecurityEventRetention: createSecurityEventPruner(
+        prisma,
+        securityEventRetentionDays(),
+      ),
+      reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
+      reconcileChatHistoryRetention:
+        chatHistoryDays === null
+          ? undefined
+          : createChatHistoryPruner(prisma, chatHistoryDays, {
+              onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
+            }),
+      reconcileNativeCalendarRetention: createRetentionPruner(
+        "native_calendar_requests",
+        (now) => pruneExpiredNativeCalendarRequests(prisma, now),
+        { intervalMs: 60_000 },
+      ),
+      reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+      reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
+    },
+    { skipQueuedRunScan },
+  );
 }

@@ -3,6 +3,7 @@ import type {
   Bot,
   BotAvatarSet,
   ComputerMode,
+  ComputerStatus,
   ModelCatalogEntry,
   ReplyMode,
   ThinkingLevel,
@@ -10,25 +11,17 @@ import type {
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
 import { botModelKey, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Input,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  X,
-} from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
@@ -58,6 +51,7 @@ import {
   SwitchRow,
   ToolsGroup,
 } from "./bot-settings-sections";
+import { InlineProfileField } from "./InlineProfileField";
 import { InstructionSettings } from "./instruction-settings";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -92,6 +86,7 @@ export function BotSettings({
   onViewChange,
   onClose,
   computer,
+  computerStatus,
   usage,
   vpn,
   routines,
@@ -105,7 +100,8 @@ export function BotSettings({
   onViewChange?: (view: BotPanelView) => void;
   onClose?: () => void;
   computer?: ReactNode;
-  /** The computer's resource reading, shown faintly under the name. */
+  computerStatus?: ComputerStatus | null;
+  /** The computer's resource reading, shown as compact chips beside the name. */
   usage?: ReactNode;
   vpn?: ComputerVpnController;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
@@ -540,6 +536,28 @@ export function BotSettings({
   };
   const routineCount = routines?.routines.length ?? 0;
   const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
+  const activeThinking = (thinkingLevel || defaultThinkingLevel) as ThinkingLevel | undefined;
+  const activeThinkingLabel = activeThinking ? thinkingLevelLabel(activeThinking) : null;
+  const selectedModelChoice = modelChoices.find((choice) => choice.key === shownKey);
+  const selectedModelLabel = selectedModelChoice?.label ?? selectedModel?.modelId ?? null;
+  const activeVpnProfile = botVpn?.vpnProfile
+    ? vpn?.overview?.profiles.find((entry) => entry.id === botVpn.vpnProfile)
+    : undefined;
+  const controlLabel =
+    computerStatus?.controlHolder === "user"
+      ? t`You`
+      : computerStatus?.controlHolder === "bot"
+        ? t`Bot`
+        : computerStatus?.state === "running"
+          ? t`Idle`
+          : computerStatus?.state === "booting"
+            ? t`Starting`
+            : t`Asleep`;
+  const hasScreenDims =
+    computerStatus &&
+    !computerStatus.runsOnUserMachine &&
+    computerStatus.screenWidth > 0 &&
+    computerStatus.screenHeight > 0;
   const vpnOutage =
     vpn?.overview?.supported && isBotVpnBroken(botVpn) && botVpn
       ? {
@@ -575,71 +593,74 @@ export function BotSettings({
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
-        <div className="mb-4 flex items-center justify-end gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
-            >
-              <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              {email && !email.address && !claimingEmail ? (
-                <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
-                  <Trans>Get an email address</Trans>
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem
-                onClick={() => {
-                  setError(null);
-                  onExport().catch((err: unknown) => setError(errorText(err)));
-                }}
-              >
-                <Trans>Export</Trans>
-              </DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onClick={onClear}>
-                <Trans>Clear conversation</Trans>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {headerButtons}
-        </div>
-        <div
-          data-testid="bot-profile-header"
-          className="flex flex-col items-center pb-4 text-center"
-        >
-          <div className="flex justify-center pb-2.5">
-            <AvatarStudioPopover
-              value={color}
-              identity={bot.id}
-              status={bot.status}
-              size={56}
-              onGenerate={canGenerateAvatar ? askForPictures : undefined}
-              avatarSet={avatarSet}
-              onChange={(newColor, nextAvatarSet) => {
-                setColor(newColor);
-                if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
-                void enqueueSave({
-                  color: newColor,
-                  ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
-                });
-              }}
-            />
+        <div data-testid="bot-profile-header" className="pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div className="shrink-0">
+                <AvatarStudioPopover
+                  value={color}
+                  identity={bot.id}
+                  status={bot.status}
+                  size={36}
+                  onGenerate={canGenerateAvatar ? askForPictures : undefined}
+                  avatarSet={avatarSet}
+                  onChange={(newColor, nextAvatarSet) => {
+                    setColor(newColor);
+                    if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
+                    void enqueueSave({
+                      color: newColor,
+                      ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
+                    });
+                  }}
+                />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <InlineProfileField
+                  label={t`Name`}
+                  editLabel={t`Edit name`}
+                  value={name}
+                  maxLength={BOT_NAME_MAX_LENGTH}
+                  className="text-heading3 font-semibold"
+                  onCommit={(value) => {
+                    if (!value.trim()) return;
+                    setName(value.trim());
+                    void enqueueSave({ name: value });
+                  }}
+                />
+                {usage}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
+                >
+                  <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  {email && !email.address && !claimingEmail ? (
+                    <DropdownMenuItem onClick={() => setClaimingEmail(true)}>
+                      <Trans>Get an email address</Trans>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setError(null);
+                      onExport().catch((err: unknown) => setError(errorText(err)));
+                    }}
+                  >
+                    <Trans>Export</Trans>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" onClick={onClear}>
+                    <Trans>Clear conversation</Trans>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {headerButtons}
+            </div>
           </div>
-          <InlineProfileField
-            label={t`Name`}
-            editLabel={t`Edit name`}
-            value={name}
-            maxLength={BOT_NAME_MAX_LENGTH}
-            className="text-heading2 font-semibold"
-            onCommit={(value) => {
-              if (!value.trim()) return;
-              setName(value.trim());
-              void enqueueSave({ name: value });
-            }}
-          />
-          {usage}
           {email && (email.address || claimingEmail) ? (
-            <div data-testid="bot-email" className="mt-2 w-full max-w-sm text-left">
+            <div data-testid="bot-email" className="mt-2 w-full text-left">
               <BotEmailAddressField
                 bot={{ id: bot.id, name }}
                 domain={email.domain}
@@ -648,7 +669,7 @@ export function BotSettings({
             </div>
           ) : null}
         </div>
-        <div className="space-y-6">
+        <div className="space-y-4">
           {vpn &&
           botVpn &&
           vpn.overview?.pendingPrompts?.some((p) => p.computerId === botVpn.computerId) ? (
@@ -709,6 +730,77 @@ export function BotSettings({
                 }
               />
             </PanelSection>
+          ) : null}
+          {selectedModel || computerStatus || activeVpnProfile ? (
+            <div data-testid="bot-stat-tiles" className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  modelFocusPending.current = true;
+                  setSettingsOpen(true);
+                }}
+                title={t`Jump to model settings`}
+                className="rounded-xl bg-muted/50 px-2.5 py-2 text-left transition-colors hover:bg-muted/80"
+              >
+                <div className="text-label text-muted-foreground">
+                  <Trans>Model</Trans>
+                </div>
+                <div className="mt-0.5 truncate text-body-sm font-medium text-foreground">
+                  {selectedModelLabel ?? t`Default`}
+                </div>
+                {activeThinkingLabel ? (
+                  <div className="truncate text-label text-muted-foreground">
+                    {activeThinkingLabel}
+                  </div>
+                ) : null}
+              </button>
+              <div className="rounded-xl bg-muted/50 px-2.5 py-2">
+                <div className="text-label text-muted-foreground">
+                  <Trans>Control</Trans>
+                </div>
+                <div className="mt-0.5 truncate text-body-sm font-medium text-foreground">
+                  {controlLabel}
+                </div>
+                <div className="truncate text-label text-muted-foreground tabular-nums">
+                  {hasScreenDims
+                    ? `${computerStatus.screenWidth}×${computerStatus.screenHeight}`
+                    : computerMode === "dedicated"
+                      ? t`Own`
+                      : t`Team`}
+                </div>
+              </div>
+              <div className="rounded-xl bg-muted/50 px-2.5 py-2">
+                <div className="text-label text-muted-foreground">
+                  {computerStatus?.diskFullPercent !== undefined ? (
+                    <Trans>Disk</Trans>
+                  ) : activeVpnProfile ? (
+                    <Trans>Tunnel</Trans>
+                  ) : (
+                    <Trans>Computer</Trans>
+                  )}
+                </div>
+                <div className="mt-0.5 truncate text-body-sm font-medium text-foreground tabular-nums">
+                  {computerStatus?.diskFullPercent !== undefined
+                    ? `${computerStatus.diskFullPercent}%`
+                    : activeVpnProfile?.latencyMs != null
+                      ? `${activeVpnProfile.latencyMs} ms`
+                      : activeVpnProfile
+                        ? activeVpnProfile.up
+                          ? t`Up`
+                          : t`Down`
+                        : computerMode === "dedicated"
+                          ? t`Own`
+                          : t`Team`}
+                </div>
+                <div className="truncate text-label text-muted-foreground tabular-nums">
+                  {computerStatus?.diskFullPercent !== undefined
+                    ? t`used`
+                    : activeVpnProfile?.handshakeAgeSec != null
+                      ? t`hs ${activeVpnProfile.handshakeAgeSec}s`
+                      : (computerStatus?.state ?? t`ready`)}
+                </div>
+              </div>
+            </div>
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
         </div>
@@ -893,73 +985,4 @@ const NO_CATALOG: ModelCatalogEntry[] = [];
 
 function sameStringList(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
-
-function InlineProfileField({
-  label,
-  editLabel,
-  value,
-  maxLength,
-  className,
-  onCommit,
-}: {
-  label: string;
-  editLabel: string;
-  value: string;
-  maxLength: number;
-  className: string;
-  onCommit: (value: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const cancelled = useRef(false);
-  function commit() {
-    if (cancelled.current) return;
-    setEditing(false);
-    if (draft.trim() !== value.trim()) onCommit(draft);
-  }
-  return editing ? (
-    <Input
-      autoFocus
-      aria-label={label}
-      value={draft}
-      maxLength={maxLength}
-      className={`h-auto rounded-lg border-ring bg-background px-2.5 py-1 text-center shadow-none ring-2 ring-ring/30 ${className}`}
-      onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) {
-          if (event.key === "Escape") event.stopPropagation();
-          return;
-        }
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") {
-          cancelled.current = true;
-          setEditing(false);
-        }
-      }}
-    />
-  ) : (
-    <button
-      type="button"
-      aria-label={editLabel}
-      title={editLabel}
-      className={`group inline-flex min-w-0 max-w-full cursor-pointer items-center justify-center gap-1.5 break-words rounded-lg px-2.5 py-0.5 outline-none transition-colors hover:bg-accent/70 hover:ring-1 hover:ring-border focus-visible:ring-2 focus-visible:ring-ring ${className}`}
-      onClick={() => {
-        cancelled.current = false;
-        setDraft(value);
-        setEditing(true);
-      }}
-    >
-      <span className="min-w-0 break-words">{value}</span>
-      <Pencil
-        className="size-3.5 shrink-0 text-muted-foreground opacity-70 transition-opacity group-hover:opacity-100"
-        aria-hidden="true"
-      />
-    </button>
-  );
 }

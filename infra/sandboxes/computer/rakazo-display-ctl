@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+set -uo pipefail
+# Manage the primary graphical stack (:1 Xvfb, dbus-portal, fluxbox, x11vnc, websockify)
+# so containers in on-demand display mode can stay headless until a screen or visual tool wakes it.
+
+ACTION="${1:-status}"
+FLAG="${2:-}"
+DISPLAY_NUM="${RAKAZO_PRIMARY_DISPLAY_NUM:-1}"
+export DISPLAY=":${DISPLAY_NUM}"
+export HOME="${HOME:-/home/rakazo}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-32}"
+STATE_DIR="/tmp/rakazo/display-${DISPLAY_NUM}"
+LOCK_FILE="/tmp/rakazo/display-${DISPLAY_NUM}.lock"
+mkdir -p /tmp/rakazo /tmp/.X11-unix /tmp/fluxbox-home "$STATE_DIR"
+
+display_alive() {
+  xdpyinfo -display "$DISPLAY" >/dev/null 2>&1
+}
+
+pid_alive() {
+  local pid_file="$1"
+  [[ -r "$pid_file" ]] || return 1
+  local pid
+  pid="$(cat "$pid_file" 2>/dev/null || true)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$pid" 2>/dev/null
+}
+
+has_vnc_client() {
+  # Check established TCP sockets on local RFB (5900 = 0x170C) or noVNC (6080 = 0x17C0).
+  awk '
+    NR > 1 && $4 == "01" {
+      split($2, a, ":")
+      port = toupper(a[2])
+      if (port == "170C" || port == "17C0") found = 1
+    }
+    END { exit(found ? 0 : 1) }
+  ' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
+
+stop_headless_browser_for_upgrade() {
+  local profile="$HOME/.browser-profiles/chromium"
+  local pids
+  pids="$(grep -lsaF -- "--headless=new" /proc/[0-9]*/cmdline 2>/dev/null | sed 's#^/proc/##;s#/cmdline$##' || true)"
+  [[ -n "$pids" ]] || return 0
+  local matched=()
+  local pid
+  for pid in $pids; do
+    if tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -Fx -- "--user-data-dir=$profile" >/dev/null; then
+      if ! tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -q "^--type="; then
+        matched+=("$pid")
+      fi
+    fi
+  done
+  (( ${#matched[@]} > 0 )) || return 0
+  kill -TERM "${matched[@]}" 2>/dev/null || true
+  for _ in $(seq 1 30); do
+    local any_alive=0
+    for pid in "${matched[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then
+        any_alive=1
+        break
+      fi
+    done
+    (( any_alive == 0 )) && break
+    sleep 0.1
+  done
+  rm -f "$profile/SingletonLock" "$profile/SingletonCookie" "$profile/SingletonSocket" 2>/dev/null || true
+}
+
+start_display() {
+  if display_alive && (pid_alive "$STATE_DIR/xvnc.pid" || pid_alive "$STATE_DIR/x11vnc.pid") && pid_alive "$STATE_DIR/websockify.pid"; then
+    return 0
+  fi
+
+  stop_headless_browser_for_upgrade
+
+  local screen_geom="${RAKAZO_SCREEN_GEOMETRY:-1280x800}"
+  if [[ ! "$screen_geom" =~ ^[0-9]+x[0-9]+$ ]]; then
+    screen_geom="1280x800"
+  fi
+  local use_xvnc=0
+  if [[ "${RAKAZO_USE_XVNC:-1}" != "0" && "${RAKAZO_USE_XVNC:-1}" != "false" ]] && command -v Xvnc >/dev/null 2>&1; then
+    use_xvnc=1
+  fi
+
+  if ! display_alive; then
+    rm -f "/tmp/.X${DISPLAY_NUM}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM}"
+    if [[ "$use_xvnc" -eq 1 ]]; then
+      Xvnc "$DISPLAY" -geometry "$screen_geom" -depth 24 -rfbport 5900 -localhost -SecurityTypes None \
+        -AcceptPointerEvents=0 -AcceptKeyEvents=0 -AcceptCutText=0 -SendCutText=1 -AlwaysShared \
+        -ac -noreset >/tmp/rakazo/xvnc.log 2>&1 9>&- &
+      echo "$!" > "$STATE_DIR/xvnc.pid"
+    else
+      Xvfb "$DISPLAY" -screen 0 "${screen_geom}x24" -ac +extension RANDR +render -noreset >/tmp/rakazo/xvfb.log 2>&1 9>&- &
+      echo "$!" > "$STATE_DIR/xvfb.pid"
+    fi
+    local ready=0
+    for _ in $(seq 1 100); do
+      if display_alive; then
+        ready=1
+        break
+      fi
+      sleep 0.1
+    done
+    if [[ "$ready" -ne 1 ]]; then
+      echo "Display server failed to start" >&2
+      cat /tmp/rakazo/xvnc.log /tmp/rakazo/xvfb.log >&2 2>/dev/null || true
+      return 1
+    fi
+  fi
+
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/tmp/rakazo/session-bus}"
+  if [[ ! -S /tmp/rakazo/session-bus ]]; then
+    rm -f /tmp/rakazo/session-bus /tmp/rakazo/dbus-session
+    if dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" 9>&-; then
+      printf 'export DBUS_SESSION_BUS_ADDRESS=%q\n' "$DBUS_SESSION_BUS_ADDRESS" > /tmp/rakazo/dbus-session
+    fi
+  elif [[ -r /tmp/rakazo/dbus-session ]]; then
+    # shellcheck disable=SC1091
+    . /tmp/rakazo/dbus-session
+  fi
+
+  if [ -x /usr/libexec/xdg-desktop-portal ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
+    if ! pid_alive "$STATE_DIR/portal.pid"; then
+      /usr/libexec/xdg-desktop-portal >/tmp/rakazo/portal.log 2>&1 9>&- &
+      echo "$!" > "$STATE_DIR/portal.pid"
+    fi
+    if ! pid_alive "$STATE_DIR/portal-gtk.pid"; then
+      /usr/libexec/xdg-desktop-portal-gtk >/tmp/rakazo/portal-gtk.log 2>&1 9>&- &
+      echo "$!" > "$STATE_DIR/portal-gtk.pid"
+    fi
+  fi
+
+  if ! pid_alive "$STATE_DIR/fluxbox.pid"; then
+    xsetroot -solid "#111113" -cursor_name left_ptr >/dev/null 2>&1 || true
+    mkdir -p /tmp/fluxbox-home/.fluxbox
+    cp /etc/rakazo/fluxbox/init /tmp/fluxbox-home/.fluxbox/init
+    cp /etc/rakazo/fluxbox/apps /tmp/fluxbox-home/.fluxbox/apps 2>/dev/null || true
+    cp /etc/rakazo/fluxbox/menu /tmp/fluxbox-home/.fluxbox/menu 2>/dev/null || true
+    cat > /tmp/fluxbox-home/.fluxbox/startup <<'EOF'
+#!/bin/sh
+xsetroot -solid "#111113" -cursor_name left_ptr
+exec fluxbox -rc /tmp/fluxbox-home/.fluxbox/init
+EOF
+    chmod +x /tmp/fluxbox-home/.fluxbox/startup
+    HOME=/tmp/fluxbox-home /tmp/fluxbox-home/.fluxbox/startup >/tmp/rakazo/fluxbox.log 2>&1 9>&- &
+    echo "$!" > "$STATE_DIR/fluxbox.pid"
+  fi
+
+  if ! pid_alive "$STATE_DIR/xvnc.pid" && ! pid_alive "$STATE_DIR/x11vnc.pid"; then
+    x11vnc -display "$DISPLAY" -forever -shared -viewonly -repeat -nopw -listen 127.0.0.1 -rfbport 5900 -xkb -ncache 0 >/tmp/rakazo/x11vnc.log 2>&1 9>&- &
+    echo "$!" > "$STATE_DIR/x11vnc.pid"
+  fi
+
+  if ! pid_alive "$STATE_DIR/websockify.pid"; then
+    local novnc_root=/usr/share/novnc
+    if [[ ! -d "$novnc_root" || ! -f "$novnc_root/embed.html" ]]; then
+      echo "noVNC is missing from the computer image" >&2
+      return 1
+    fi
+    PYTHONNOUSERSITE=1 /usr/bin/websockify --heartbeat=30 --web="$novnc_root" --token-plugin=TokenFile --token-source=/tmp/rakazo/view-target-1 0.0.0.0:6080 >/tmp/rakazo/novnc.log 2>&1 9>&- &
+    echo "$!" > "$STATE_DIR/websockify.pid"
+  fi
+
+  return 0
+}
+
+stop_display() {
+  if [[ "$FLAG" == "--if-idle" ]] && has_vnc_client; then
+    printf '{"stopped":false,"reason":"viewer_connected"}\n'
+    return 0
+  fi
+  local name pid_file pid
+  for name in websockify x11vnc fluxbox portal-gtk portal xvnc xvfb; do
+    pid_file="$STATE_DIR/${name}.pid"
+    if [[ -r "$pid_file" ]]; then
+      pid="$(cat "$pid_file" 2>/dev/null || true)"
+      if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+      fi
+      rm -f "$pid_file"
+    fi
+  done
+  for _ in $(seq 1 20); do
+    if ! display_alive; then
+      break
+    fi
+    sleep 0.1
+  done
+  rm -f "/tmp/.X${DISPLAY_NUM}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM}"
+  printf '{"stopped":true}\n'
+  return 0
+}
+
+status_display() {
+  local running=false
+  local vnc_clients=false
+  if display_alive; then
+    running=true
+  fi
+  if has_vnc_client; then
+    vnc_clients=true
+  fi
+  printf '{"running":%s,"display":"%s","mode":"%s","viewerConnected":%s}\n' \
+    "$running" "$DISPLAY" "${RAKAZO_COMPUTER_DISPLAY_MODE:-always}" "$vnc_clients"
+}
+
+case "$ACTION" in
+  status)
+    status_display
+    ;;
+  start)
+    exec 9>"$LOCK_FILE"
+    flock 9
+    start_display
+    ;;
+  stop)
+    exec 9>"$LOCK_FILE"
+    flock 9
+    stop_display
+    ;;
+  *)
+    echo "usage: rakazo-display-ctl {start|stop [--if-idle]|status}" >&2
+    exit 2
+    ;;
+esac

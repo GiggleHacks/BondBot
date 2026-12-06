@@ -11,6 +11,7 @@ import {
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
@@ -24,6 +25,7 @@ import { PageLoading } from "./components/PageLoading";
 import { playServerSwitchFx } from "./components/ServerSwitchFx";
 import { SignedOutRedirect } from "./components/SignedOutRedirect";
 import { authClient } from "./lib/auth/auth";
+import { readRememberMePreference, writeLastLoginEmail } from "./lib/auth/remember-login";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
   holdAnonymousGate,
@@ -185,8 +187,20 @@ function SessionApp() {
   const { pathname, search } = useLocation();
   const screen = analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
+  const sessionUserEmail = session.data?.user.email;
   const sessionCreatedAt = session.data?.session?.createdAt;
   const lastScreen = useRef<string | undefined>(undefined);
+  const rememberedEmail = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!analyticsUserId || !sessionUserEmail || !readRememberMePreference()) return;
+    if (rememberedEmail.current === sessionUserEmail) return;
+    rememberedEmail.current = sessionUserEmail;
+    writeLastLoginEmail(sessionUserEmail);
+    void bestEffort(
+      "remember desktop email",
+      desktopBridge()?.auth?.rememberEmail?.(sessionUserEmail),
+    );
+  }, [analyticsUserId, sessionUserEmail]);
   useEffect(() => {
     // A pending session is not a sign-out; startup already tagged the signed-in user.
     if (session.isPending) return;
@@ -201,9 +215,10 @@ function SessionApp() {
     const key = `${analyticsUserId}:${screen}`;
     if (lastScreen.current === key) return;
     lastScreen.current = key;
-    void Promise.resolve()
-      .then(() => rpc.analytics.screen({ screen, surface: analyticsSurface() }))
-      .catch(() => undefined);
+    void bestEffort(
+      "record screen view",
+      Promise.resolve().then(() => rpc.analytics.screen({ screen, surface: analyticsSurface() })),
+    );
   }, [analyticsUserId, screen]);
   const gate = sessionGate(session);
   useLayoutEffect(() => {
@@ -244,290 +259,292 @@ function SessionApp() {
     <QueryUserProvider value={user?.id ?? null}>
       <AiDataConsentPrompt key={user?.id ?? "anonymous"} />
       <MarkdownLinkPrompt>
-        <div className="h-full" data-rakazo-app-state="ready">
-          <Suspense fallback={<PageLoading />}>
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  user ? (
-                    <Navigate to="/app" replace />
-                  ) : (
-                    <SignedOutRedirect to={hasSignedInBefore() ? "/sign-in" : "/sign-up"} />
-                  )
-                }
-              />
-              {["/sign-in", "/sign-in/email"].map((path) => (
+        <div className="flex h-full flex-col overflow-hidden" data-rakazo-app-state="ready">
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <Suspense fallback={<PageLoading />}>
+              <Routes>
                 <Route
-                  key={path}
-                  path={path}
+                  path="/"
                   element={
                     user ? (
-                      <Navigate to={next ?? "/app"} replace />
+                      <Navigate to="/app" replace />
                     ) : (
-                      <AuthPage key={path} mode="in" />
+                      <SignedOutRedirect to={hasSignedInBefore() ? "/sign-in" : "/sign-up"} />
                     )
                   }
                 />
-              ))}
-              {["/sign-up", "/sign-up/email"].map((path) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    user ? (
-                      <Navigate to={newAccountDestination(next)} replace />
-                    ) : (
-                      <SignedOutRedirect to={`${pathname}${search}`}>
-                        <AuthPage key={path} mode="up" />
-                      </SignedOutRedirect>
-                    )
-                  }
-                />
-              ))}
-              <Route
-                path="/forgot-password"
-                element={
-                  user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
-                }
-              />
-              <Route path="/reset-password" element={<PasswordResetPage />} />
-              {(
-                [
-                  ["export", ACCOUNT_EXPORT_PAGE_PATH],
-                  ["import", ACCOUNT_IMPORT_PAGE_PATH],
-                ] as const
-              ).map(([mode, path]) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    user ? (
-                      <AccountDataPage email={user.email} mode={mode} />
-                    ) : (
-                      <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(path)}`} />
-                    )
-                  }
-                />
-              ))}
-              <Route path="/p/:slugToken" element={<SharedPagePage />} />
-              {[
-                "/page/:pageId",
-                "/page/:pageId/email",
-                "/page/:pageId/print",
-                "/page/:pageId/print/email",
-              ].map((path) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    user ? (
-                      pathname.endsWith("/email") ? (
-                        <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
+                {["/sign-in", "/sign-in/email"].map((path) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      user ? (
+                        <Navigate to={next ?? "/app"} replace />
                       ) : (
-                        <PageAppPage printOnly={pathname.endsWith("/print")} />
+                        <AuthPage key={path} mode="in" />
                       )
-                    ) : !signInNext(pageAppNext(pathname, search)) ? (
-                      // An address sign-in cannot return to is signed in to the ordinary way.
-                      <SignedOutRedirect to="/sign-in" />
-                    ) : next === pageAppNext(pathname, search) ? (
-                      // Signed out, sign-in happens right here: an installed page app's window
-                      // keeps only its own page in scope, and the sign-in page is outside it.
-                      <AuthPage key="page-app" mode="in" at={pageAppPath(pathname)} />
+                    }
+                  />
+                ))}
+                {["/sign-up", "/sign-up/email"].map((path) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      user ? (
+                        <Navigate to={newAccountDestination(next)} replace />
+                      ) : (
+                        <SignedOutRedirect to={`${pathname}${search}`}>
+                          <AuthPage key={path} mode="up" />
+                        </SignedOutRedirect>
+                      )
+                    }
+                  />
+                ))}
+                <Route
+                  path="/forgot-password"
+                  element={
+                    user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
+                  }
+                />
+                <Route path="/reset-password" element={<PasswordResetPage />} />
+                {(
+                  [
+                    ["export", ACCOUNT_EXPORT_PAGE_PATH],
+                    ["import", ACCOUNT_IMPORT_PAGE_PATH],
+                  ] as const
+                ).map(([mode, path]) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      user ? (
+                        <AccountDataPage email={user.email} mode={mode} />
+                      ) : (
+                        <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(path)}`} />
+                      )
+                    }
+                  />
+                ))}
+                <Route path="/p/:slugToken" element={<SharedPagePage />} />
+                {[
+                  "/page/:pageId",
+                  "/page/:pageId/email",
+                  "/page/:pageId/print",
+                  "/page/:pageId/print/email",
+                ].map((path) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      user ? (
+                        pathname.endsWith("/email") ? (
+                          <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
+                        ) : (
+                          <PageAppPage printOnly={pathname.endsWith("/print")} />
+                        )
+                      ) : !signInNext(pageAppNext(pathname, search)) ? (
+                        // An address sign-in cannot return to is signed in to the ordinary way.
+                        <SignedOutRedirect to="/sign-in" />
+                      ) : next === pageAppNext(pathname, search) ? (
+                        // Signed out, sign-in happens right here: an installed page app's window
+                        // keeps only its own page in scope, and the sign-in page is outside it.
+                        <AuthPage key="page-app" mode="in" at={pageAppPath(pathname)} />
+                      ) : (
+                        <SignedOutRedirect to={pageAppSignIn(pathname, search)} />
+                      )
+                    }
+                  />
+                ))}
+                <Route
+                  path="/review/:pageId?"
+                  element={
+                    user ? (
+                      <PageReviewHost />
                     ) : (
-                      <SignedOutRedirect to={pageAppSignIn(pathname, search)} />
+                      <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
                     )
                   }
                 />
-              ))}
-              <Route
-                path="/review/:pageId?"
-                element={
-                  user ? (
-                    <PageReviewHost />
-                  ) : (
-                    <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
-                  )
-                }
-              />
-              <Route
-                path={BOT_MCP_CONSENT_PATH}
-                element={
-                  user ? (
-                    <McpConsentPage email={user.email} />
-                  ) : (
-                    <SignedOutRedirect
-                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                    />
-                  )
-                }
-              />
-              <Route
-                path={MCP_OAUTH_CALLBACK_PATH}
-                element={
-                  // A sign-in the mobile app started goes back to the app, signed in here or not.
-                  user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
-                    <McpOAuthCallbackPage />
-                  ) : (
-                    <SignedOutRedirect
-                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                    />
-                  )
-                }
-              />
-              <Route
-                path={COMPUTER_SIGN_IN_CALLBACK_PATH}
-                element={
-                  user ? (
-                    <ComputerSignInCallbackPage />
-                  ) : (
-                    <SignedOutRedirect
-                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                    />
-                  )
-                }
-              />
-              <Route
-                path={SLACK_INSTALL_CALLBACK_PATH}
-                element={
-                  user ? (
-                    <SlackInstallCallbackPage />
-                  ) : (
-                    <SignedOutRedirect
-                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                    />
-                  )
-                }
-              />
-              <Route
-                path="/integrations/setup"
-                element={
-                  user ? (
-                    <IntegrationSetupPage />
-                  ) : (
-                    <SignedOutRedirect to="/sign-in?next=/integrations/setup" />
-                  )
-                }
-              />
-              <Route
-                path="/admin"
-                element={user ? <AdminPage /> : <SignedOutRedirect to="/sign-in?next=/admin" />}
-              />
-              <Route
-                path="/admin/plugins"
-                element={
-                  user ? (
-                    <AdminPluginsPage />
-                  ) : (
-                    <SignedOutRedirect to="/sign-in?next=/admin/plugins" />
-                  )
-                }
-              />
-              <Route
-                path="/join/:invitationId"
-                element={
-                  user ? (
-                    <JoinOrganizationPage />
-                  ) : (
-                    <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
-                  )
-                }
-              />
-              <Route
-                path="/invite/:token"
-                element={
-                  user ? (
-                    <InvitePage />
-                  ) : (
-                    <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
-                  )
-                }
-              />
-              <Route
-                path="/redeem/:code?"
-                element={
-                  user ? (
-                    <RedeemPage key={pathname} />
-                  ) : (
-                    <SignedOutRedirect
-                      to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                    />
-                  )
-                }
-              />
-              <Route
-                path="/admin/defaults"
-                element={
-                  user ? (
-                    <AdminDefaultsPage />
-                  ) : (
-                    <SignedOutRedirect to="/sign-in?next=/admin/defaults" />
-                  )
-                }
-              />
-              <Route
-                path="/admin/sign-in"
-                element={
-                  user ? (
-                    <AdminSignedOutAccessPage />
-                  ) : (
-                    <SignedOutRedirect to="/sign-in?next=/admin/sign-in" />
-                  )
-                }
-              />
-              <Route
-                path="/admin/access"
-                element={
-                  user ? (
-                    <AdminAccessPage />
-                  ) : (
-                    <SignedOutRedirect to="/sign-in?next=/admin/access" />
-                  )
-                }
-              />
-              <Route
-                element={
-                  user ? (
-                    <SubscriptionGate fallback={<PageLoading />}>
-                      <Outlet />
-                    </SubscriptionGate>
-                  ) : (
-                    <SignedOutRedirect
-                      to={
-                        pathname === "/app" && searchParams.has("plans")
-                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
-                          : `/sign-in?next=${encodeURIComponent(
-                              // A team-chat conversation's page keeps the Space it is in.
-                              pathname.startsWith(CONVERSATION_ASKS_PREFIX)
-                                ? pathname + search
-                                : pathname,
-                            )}`
-                      }
-                    />
-                  )
-                }
-              >
-                <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
-                  <Route path="/app" element={<ShellPage />} />
-                  <Route path="/app/g/:groupId" element={<ShellPage />} />
-                  <Route path="/app/:botId" element={<ShellPage />} />
-                  {boardEnabled ? (
-                    <Route element={<CallLayout />}>
-                      <Route path="/app/board" element={<BoardPage />} />
-                    </Route>
-                  ) : null}
+                <Route
+                  path={BOT_MCP_CONSENT_PATH}
+                  element={
+                    user ? (
+                      <McpConsentPage email={user.email} />
+                    ) : (
+                      <SignedOutRedirect
+                        to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      />
+                    )
+                  }
+                />
+                <Route
+                  path={MCP_OAUTH_CALLBACK_PATH}
+                  element={
+                    // A sign-in the mobile app started goes back to the app, signed in here or not.
+                    user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
+                      <McpOAuthCallbackPage />
+                    ) : (
+                      <SignedOutRedirect
+                        to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      />
+                    )
+                  }
+                />
+                <Route
+                  path={COMPUTER_SIGN_IN_CALLBACK_PATH}
+                  element={
+                    user ? (
+                      <ComputerSignInCallbackPage />
+                    ) : (
+                      <SignedOutRedirect
+                        to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      />
+                    )
+                  }
+                />
+                <Route
+                  path={SLACK_INSTALL_CALLBACK_PATH}
+                  element={
+                    user ? (
+                      <SlackInstallCallbackPage />
+                    ) : (
+                      <SignedOutRedirect
+                        to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
+                      />
+                    )
+                  }
+                />
+                <Route
+                  path="/integrations/setup"
+                  element={
+                    user ? (
+                      <IntegrationSetupPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/integrations/setup" />
+                    )
+                  }
+                />
+                <Route
+                  path="/admin"
+                  element={user ? <AdminPage /> : <SignedOutRedirect to="/sign-in?next=/admin" />}
+                />
+                <Route
+                  path="/admin/plugins"
+                  element={
+                    user ? (
+                      <AdminPluginsPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/admin/plugins" />
+                    )
+                  }
+                />
+                <Route
+                  path="/join/:invitationId"
+                  element={
+                    user ? (
+                      <JoinOrganizationPage />
+                    ) : (
+                      <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
+                    )
+                  }
+                />
+                <Route
+                  path="/invite/:token"
+                  element={
+                    user ? (
+                      <InvitePage />
+                    ) : (
+                      <SignedOutRedirect to={`/sign-in?next=${encodeURIComponent(pathname)}`} />
+                    )
+                  }
+                />
+                <Route
+                  path="/redeem/:code?"
+                  element={
+                    user ? (
+                      <RedeemPage key={pathname} />
+                    ) : (
+                      <SignedOutRedirect
+                        to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
+                      />
+                    )
+                  }
+                />
+                <Route
+                  path="/admin/defaults"
+                  element={
+                    user ? (
+                      <AdminDefaultsPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/admin/defaults" />
+                    )
+                  }
+                />
+                <Route
+                  path="/admin/sign-in"
+                  element={
+                    user ? (
+                      <AdminSignedOutAccessPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/admin/sign-in" />
+                    )
+                  }
+                />
+                <Route
+                  path="/admin/access"
+                  element={
+                    user ? (
+                      <AdminAccessPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/admin/access" />
+                    )
+                  }
+                />
+                <Route
+                  element={
+                    user ? (
+                      <SubscriptionGate fallback={<PageLoading />}>
+                        <Outlet />
+                      </SubscriptionGate>
+                    ) : (
+                      <SignedOutRedirect
+                        to={
+                          pathname === "/app" && searchParams.has("plans")
+                            ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
+                            : `/sign-in?next=${encodeURIComponent(
+                                // A team-chat conversation's page keeps the Space it is in.
+                                pathname.startsWith(CONVERSATION_ASKS_PREFIX)
+                                  ? pathname + search
+                                  : pathname,
+                              )}`
+                        }
+                      />
+                    )
+                  }
+                >
+                  <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
+                    <Route path="/app" element={<ShellPage />} />
+                    <Route path="/app/g/:groupId" element={<ShellPage />} />
+                    <Route path="/app/:botId" element={<ShellPage />} />
+                    {boardEnabled ? (
+                      <Route element={<CallLayout />}>
+                        <Route path="/app/board" element={<BoardPage />} />
+                      </Route>
+                    ) : null}
+                  </Route>
+                  <Route element={<CallLayout />}>
+                    <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+                    <Route path="/app/artifacts" element={<ArtifactsPage />} />
+                    <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
+                    <Route path="/app/x/:linkId" element={<NavLinkPage />} />
+                    <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
+                  </Route>
                 </Route>
-                <Route element={<CallLayout />}>
-                  <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-                  <Route path="/app/artifacts" element={<ArtifactsPage />} />
-                  <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
-                  <Route path="/app/x/:linkId" element={<NavLinkPage />} />
-                  <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
-                </Route>
-              </Route>
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Suspense>
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          </div>
         </div>
       </MarkdownLinkPrompt>
     </QueryUserProvider>

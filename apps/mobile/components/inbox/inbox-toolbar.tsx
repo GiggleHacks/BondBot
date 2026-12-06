@@ -12,11 +12,17 @@ export function InboxToolbar() {
     <Stack.Toolbar placement="bottom">
       <Stack.Toolbar.Spacer />
       <Stack.Toolbar.Button
+        icon="square.grid.2x2"
+        accessibilityLabel="Fleet"
+        onPress={() => router.push("/fleet")}
+      />
+      {/* A fixed space gives each button its own glass. */}
+      <Stack.Toolbar.Spacer width={8} />
+      <Stack.Toolbar.Button
         icon="puzzlepiece.extension"
         accessibilityLabel={t`Integrations`}
         onPress={() => router.push("/integrations")}
       />
-      {/* A fixed space gives each button its own glass. */}
       <Stack.Toolbar.Spacer width={8} />
       <Stack.Toolbar.Button
         icon="person.crop.circle"

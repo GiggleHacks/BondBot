@@ -5,16 +5,52 @@ export const BONDBOT_GITHUB_BRANCH = "main";
 export const BONDBOT_REPO_URL = `https://github.com/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}`;
 export const BONDBOT_GIT_URL = `${BONDBOT_REPO_URL}.git`;
 
+/** Upstream Rakazo repository and the base commit/version BondBot is currently synced to. Update both when merging upstream Rakazo. */
+export const RAKAZO_GITHUB_OWNER = "elie222";
+export const RAKAZO_GITHUB_REPO = "rakazo";
+export const RAKAZO_GITHUB_BRANCH = "main";
+export const RAKAZO_REPO_URL = `https://github.com/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}`;
+export const RAKAZO_BASE_COMMIT = "e6bfe3af38f292175725de64452c579ad0ea860f";
+export const RAKAZO_BASE_VERSION = "0.20.0";
+export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 50;
+
 const VERSION_EXPORT = /BONDBOT(?:_API)?_VERSION\s*=\s*["']([^"']+)["']/;
 const SEMVER_PARTS = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;
 const CHANGELOG_HEADING = /^##\s+([^\n]+)$/m;
 
+/** Normalize a `vX.Y.Z` or `X.Y.Z` semver string, returning null when invalid. */
+export function normalizeSemverTag(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed || !SEMVER_PARTS.test(trimmed)) return null;
+  return trimmed.replace(/^v/i, "");
+}
+
+/** GitHub compare URL from BondBot's Rakazo base commit to upstream main. */
+export function rakazoCompareUrl(
+  baseCommit = RAKAZO_BASE_COMMIT,
+  branch = RAKAZO_GITHUB_BRANCH,
+): string {
+  return `${RAKAZO_REPO_URL}/compare/${baseCommit}...${branch}`;
+}
+
+/** Whether upstream Rakazo has moved significantly ahead of BondBot's synced base. */
+export function isRakazoUpdateSignificant(input: {
+  baseVersion?: string | null;
+  latestVersion: string | null;
+  aheadBy: number;
+}): boolean {
+  if (input.aheadBy >= RAKAZO_SIGNIFICANT_AHEAD_COMMITS) return true;
+  const baseVersion = normalizeSemverTag(input.baseVersion ?? RAKAZO_BASE_VERSION);
+  const latestVersion = normalizeSemverTag(input.latestVersion);
+  return Boolean(
+    baseVersion && latestVersion && compareBondbotSemver(latestVersion, baseVersion) > 0,
+  );
+}
+
 /** Extract `BONDBOT_VERSION` or `BONDBOT_API_VERSION` from a version module source string. */
 export function parseBondbotVersionFile(source: string): string | null {
   const match = VERSION_EXPORT.exec(source);
-  const raw = match?.[1]?.trim();
-  if (!raw || !SEMVER_PARTS.test(raw)) return null;
-  return raw.replace(/^v/i, "");
+  return normalizeSemverTag(match?.[1]);
 }
 
 /** Compare two semantic versions (`major.minor.patch`); returns -1, 0, or 1. */

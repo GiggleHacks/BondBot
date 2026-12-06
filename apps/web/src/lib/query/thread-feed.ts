@@ -13,6 +13,7 @@ type Member = {
   botId: string;
   cursor: number;
   queue: ProductEvent[];
+  head: number;
   wake: (() => void) | null;
   ended: boolean;
   error?: unknown;
@@ -21,6 +22,10 @@ type Member = {
 
 /** After this long without a frame of its own, other chats' traffic stands in as its heartbeat. */
 const QUIET_MS = 10_000;
+/** Coalesce sequential tile mounts/unmounts into a single `subscribeMany` reopen. */
+const DEFAULT_REOPEN_DEBOUNCE_MS = 50;
+/** Bound per-member unread event buffers so slow consumers never leak unbounded memory. */
+const DEFAULT_MAX_QUEUE_SIZE = 500;
 
 function heartbeat(botId: string): ProductEvent {
   return {
@@ -40,13 +45,50 @@ function heartbeat(botId: string): ProductEvent {
  * browser's few connections. Each subscriber reads its own chat as if it had a stream to itself;
  * joining or leaving reopens the shared one from where every chat got to.
  */
-export function createThreadFeed(open: Open) {
+export function createThreadFeed(
+  open: Open,
+  options?: {
+    reopenDebounceMs?: number;
+    maxQueueSize?: number;
+  },
+) {
+  const reopenDebounceMs = options?.reopenDebounceMs ?? DEFAULT_REOPEN_DEBOUNCE_MS;
+  const maxQueueSize = options?.maxQueueSize ?? DEFAULT_MAX_QUEUE_SIZE;
   const members = new Set<Member>();
   let current: AbortController | null = null;
-  let scheduled = false;
+  let reopenTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function compactQueue(member: Member) {
+    if (member.head === 0) return;
+    member.queue = member.queue.slice(member.head);
+    member.head = 0;
+  }
+
+  function dequeue(member: Member): ProductEvent | undefined {
+    if (member.head >= member.queue.length) {
+      if (member.queue.length > 0) {
+        member.queue = [];
+        member.head = 0;
+      }
+      return undefined;
+    }
+    const next = member.queue[member.head++];
+    if (member.head >= 64 && member.head * 2 >= member.queue.length) {
+      compactQueue(member);
+    }
+    return next;
+  }
 
   function push(member: Member, event: ProductEvent) {
     member.heardAt = Date.now();
+    const pending = member.queue.length - member.head;
+    if (pending >= maxQueueSize) {
+      // Drop the oldest queued event(s) in O(1) via head advancement to keep queue bounded.
+      member.head += pending - maxQueueSize + 1;
+      if (member.head >= 64 && member.head * 2 >= member.queue.length) {
+        compactQueue(member);
+      }
+    }
     member.queue.push(event);
     member.wake?.();
   }
@@ -97,16 +139,15 @@ export function createThreadFeed(open: Open) {
     for (const member of members) end(member, failure);
   }
 
-  /** Joins and leaves in the same tick share one reopening. */
+  /** Joins and leaves within the debounce window share a single reopening. */
   function reopen() {
-    if (scheduled) return;
-    scheduled = true;
-    queueMicrotask(() => {
-      scheduled = false;
+    if (reopenTimer !== null) clearTimeout(reopenTimer);
+    reopenTimer = setTimeout(() => {
+      reopenTimer = null;
       current?.abort();
       current = members.size ? new AbortController() : null;
       if (current) void run(current);
-    });
+    }, reopenDebounceMs);
   }
 
   return function subscribe(
@@ -118,6 +159,7 @@ export function createThreadFeed(open: Open) {
       botId,
       cursor,
       queue: [],
+      head: 0,
       wake: null,
       ended: false,
       heardAt: Date.now(),
@@ -138,7 +180,7 @@ export function createThreadFeed(open: Open) {
       (async function* () {
         try {
           while (true) {
-            const next = member.queue.shift();
+            const next = dequeue(member);
             if (next) {
               yield next;
               continue;

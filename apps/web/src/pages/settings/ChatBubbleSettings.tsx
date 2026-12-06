@@ -6,6 +6,7 @@ import { BotAvatar, Button, cn } from "@rakazo/ui-web";
 import { RotateCcw } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useState } from "react";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import type { ChatBubbleTheme } from "../../lib/preferences/chat-bubble-colors";
 import {
   areColorsTooClose,
@@ -105,7 +106,7 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
   return (
     <div className="space-y-4" data-testid="chat-bubble-settings">
       {/* Live human vs. bot preview */}
-      <div
+      <SettingsCard
         data-testid="chat-bubble-preview"
         data-chat-colors={chatPalette}
         style={
@@ -114,7 +115,7 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
             backgroundColor: shown.chatBackground ?? "var(--background)",
           } as CSSProperties
         }
-        className="space-y-2.5 rounded-xl border border-border p-4 transition-colors"
+        className="space-y-2.5 transition-colors"
       >
         <div className="flex items-center gap-1.5 text-caption font-semibold text-foreground">
           <span
@@ -162,7 +163,7 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
             Awesome, ship it!
           </div>
         </div>
-      </div>
+      </SettingsCard>
 
       {/* Preset look cards (Telegram-style mini bubble thumbnails) */}
       <div className="space-y-2">
@@ -172,10 +173,10 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="xs"
               data-testid="chat-bubble-reset"
               onClick={() => chatBubbleThemePreference.set(DEFAULT_CHAT_BUBBLE_THEME)}
-              className="h-7 gap-1 px-2 text-caption text-muted-foreground"
+              className="gap-1 text-caption text-muted-foreground"
             >
               <RotateCcw className="size-3" aria-hidden="true" />
               Reset colors
@@ -205,7 +206,7 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
               >
                 <span
                   className={cn(
-                    "relative flex h-18 w-full flex-col justify-between rounded-xl border p-2 transition-all",
+                    "relative flex h-18 w-full flex-col justify-between rounded-lg border p-2 transition-all",
                     selected
                       ? "border-ring ring-2 ring-ring/40"
                       : "border-border group-hover:border-foreground/30",
@@ -339,12 +340,12 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   data-testid="chat-background-theme-default"
                   onClick={() =>
                     applyTheme({ ...saved, preset: "custom", chatBackground: null }, "user")
                   }
-                  className="h-7 px-2 text-caption"
+                  className="text-caption"
                 >
                   Use theme
                 </Button>

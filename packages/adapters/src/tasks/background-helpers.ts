@@ -17,6 +17,7 @@ import {
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { withoutDeclinedModels } from "../models/model-ai-recipient.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import {
@@ -35,6 +36,7 @@ import {
 } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
+  coalescedResultPrompt,
   HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
@@ -43,6 +45,14 @@ import {
 } from "./background-helpers.prompt.js";
 
 const RESULT_LIMIT = 12_000;
+const DEFAULT_FANIN_DEADLINE_MS = 30_000;
+
+function helperFanInDeadlineMs(): number {
+  const raw = Number(process.env.HELPER_FANIN_DEADLINE_MS?.trim() || DEFAULT_FANIN_DEADLINE_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_FANIN_DEADLINE_MS;
+}
+
+const pendingBatchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
@@ -106,9 +116,12 @@ export async function startBackgroundHelper(
     modelId: string;
     executionId: string;
     effectKey: string;
+    /** Shared batch identifier for sibling helpers spawned in the same parent turn. */
+    batchId?: string;
   },
 ) {
   const { deps, run, runId, bot, thread } = ctx;
+  const batchId = input.batchId ?? runId;
   if (!backgroundHelpersAllowed(run)) {
     return {
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -198,7 +211,7 @@ export async function startBackgroundHelper(
         status: "queued",
         trigger: BACKGROUND_HELPER_TRIGGER,
         sourceMessageId: message.id,
-        delegatedFromRunId: runId,
+        delegatedFromRunId: batchId,
         clientNonce,
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
       },
@@ -260,6 +273,7 @@ export async function returnHelperOutcome(
     botId: string;
     userId: string;
     sourceMessageId?: string | null;
+    delegatedFromRunId?: string | null;
   },
   outcome: { status: "completed" | "failed" | "stopped"; text: string },
 ) {
@@ -270,9 +284,11 @@ export async function returnHelperOutcome(
         select: { threadId: true },
       })
     : null;
+  const deadlineMs = helperFanInDeadlineMs();
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Same lock order as clearing chat (and the cloud-agent wake): thread first.
     if (source) await tx.$queryRaw`SELECT id FROM threads WHERE id = ${source.threadId} FOR UPDATE`;
+    const now = new Date();
     const claimed = await tx.run.updateMany({
       where: {
         id: run.id,
@@ -280,7 +296,7 @@ export async function returnHelperOutcome(
         status: { in: ["completed", "failed", "cancelled"] },
         botOutcomeReturnedAt: null,
       },
-      data: { botOutcomeReturnedAt: new Date() },
+      data: { botOutcomeReturnedAt: now },
     });
     if (claimed.count !== 1 || !source || !run.sourceMessageId) return null;
     const card = await tx.message.findFirst({
@@ -371,13 +387,104 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+
+    // Coalesced fan-in: if sibling helpers from the same parent turn (batchId = delegatedFromRunId)
+    // are still active and within the short fan-in deadline, defer waking the parent turn until
+    // the batch completes so one parent LLM turn receives all sibling results together.
+    const batchId = run.delegatedFromRunId ?? undefined;
+    let promptText = resultPrompt(helper.name, outcome.status, result);
+    let attachmentRunIds: string[] = [run.id];
+    let wakeNonce = `helper-result:${run.id}`;
+
+    if (batchId && typeof tx.run.findMany === "function") {
+      const siblings = await tx.run.findMany({
+        where: {
+          spaceId: run.spaceId,
+          botId: run.botId,
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          delegatedFromRunId: batchId,
+          id: { not: run.id },
+        },
+        select: {
+          id: true,
+          status: true,
+          sourceMessageId: true,
+          botOutcomeReturnedAt: true,
+        },
+      });
+      const activeSiblings = siblings.filter((s) =>
+        (ACTIVE_RUN_STATUSES as readonly string[]).includes(s.status),
+      );
+      if (activeSiblings.length > 0 && deadlineMs > 0) {
+        const earliestSettledMs = siblings.reduce((min, s) => {
+          const ts = s.botOutcomeReturnedAt?.getTime();
+          return ts !== undefined ? Math.min(min, ts) : min;
+        }, now.getTime());
+        if (now.getTime() - earliestSettledMs < deadlineMs) {
+          return {
+            threadId: card.threadId,
+            eventSeq: event.seq,
+            deferredBatch: {
+              batchId,
+              remainingMs: Math.max(250, deadlineMs - (now.getTime() - earliestSettledMs)),
+            },
+          };
+        }
+      }
+      if (siblings.length > 0) {
+        const finishedSiblingIds = siblings
+          .filter((s) => s.botOutcomeReturnedAt !== null && s.sourceMessageId)
+          .map((s) => ({ runId: s.id, messageId: s.sourceMessageId! }));
+        const alreadyWoken = await tx.run.findMany({
+          where: {
+            spaceId: run.spaceId,
+            botId: run.botId,
+            trigger: HELPER_RESULT_TRIGGER,
+            clientNonce: {
+              in: finishedSiblingIds.map((s) => `helper-result:${s.runId}`),
+            },
+          },
+          select: { delegatedFromRunId: true },
+        });
+        const wokenRunIds = new Set(alreadyWoken.map((w) => w.delegatedFromRunId).filter(Boolean));
+        const coalescedSiblings = finishedSiblingIds.filter((s) => !wokenRunIds.has(s.runId));
+        if (coalescedSiblings.length > 0) {
+          const siblingCards = await tx.message.findMany({
+            where: {
+              threadId: card.threadId,
+              id: { in: coalescedSiblings.map((s) => s.messageId) },
+            },
+            orderBy: { seq: "asc" },
+            select: { id: true, blocks: true },
+          });
+          const entries: Array<{ name: string; status: "completed" | "failed"; result: string }> =
+            [];
+          for (const siblingCard of siblingCards) {
+            const sub = storedMessageBlocks(siblingCard).find(
+              (block): block is HelperBlock => block.kind === "subagent",
+            );
+            if (!sub || (sub.status !== "completed" && sub.status !== "failed")) continue;
+            entries.push({
+              name: sub.name,
+              status: sub.status,
+              result: sub.result ?? "done.",
+            });
+          }
+          entries.push({ name: helper.name, status: outcome.status, result });
+          promptText = coalescedResultPrompt(entries, activeSiblings.length);
+          attachmentRunIds = [...coalescedSiblings.map((s) => s.runId), run.id];
+          wakeNonce = `helper-result-batch:${batchId}:${run.id}`;
+        }
+      }
+    }
+
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
         botId: run.botId,
         threadId: card.threadId,
         userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
+        prompt: promptText,
         status: "queued",
       },
     });
@@ -391,12 +498,15 @@ export async function returnHelperOutcome(
         status: "queued",
         trigger: HELPER_RESULT_TRIGGER,
         delegatedFromRunId: run.id,
-        clientNonce: `helper-result:${run.id}`,
+        clientNonce: wakeNonce,
       },
       select: { id: true },
     });
     const replies = await tx.message.findMany({
-      where: { runId: run.id, role: "bot" },
+      where: {
+        runId: attachmentRunIds.length === 1 ? run.id : { in: attachmentRunIds },
+        role: "bot",
+      },
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
@@ -423,9 +533,112 @@ export async function returnHelperOutcome(
         })
       ).seq;
     }
-    return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
+    return { threadId: card.threadId, eventSeq, wakeRunId: wake.id, clearedBatchId: batchId };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
+  if ("clearedBatchId" in committed && committed.clearedBatchId) {
+    const existingTimer = pendingBatchTimers.get(committed.clearedBatchId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      pendingBatchTimers.delete(committed.clearedBatchId);
+    }
+  }
+  if ("deferredBatch" in committed && committed.deferredBatch) {
+    const { batchId, remainingMs } = committed.deferredBatch;
+    if (!pendingBatchTimers.has(batchId)) {
+      const timer = setTimeout(() => {
+        pendingBatchTimers.delete(batchId);
+        void bestEffort(
+          "flush deferred helper batch",
+          flushDeferredHelperBatch(deps, {
+            spaceId: run.spaceId,
+            botId: run.botId,
+            userId: run.userId,
+            threadId: committed.threadId,
+            batchId,
+          }),
+        );
+      }, remainingMs);
+      timer.unref?.();
+      pendingBatchTimers.set(batchId, timer);
+    }
+  }
   await deps.events.notify(committed.threadId, committed.eventSeq);
-  if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+  if ("wakeRunId" in committed && committed.wakeRunId && deps.jobs) {
+    await wakeRun(deps.jobs, committed.wakeRunId);
+  }
+}
+
+/** Wakes the parent turn with any already-settled sibling results if a slower sibling exceeds the fan-in deadline. */
+async function flushDeferredHelperBatch(
+  deps: HelperDeps,
+  target: { spaceId: string; botId: string; userId: string; threadId: string; batchId: string },
+): Promise<void> {
+  const wakeRunId = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+    const alreadyWoken = await tx.run.findFirst({
+      where: {
+        spaceId: target.spaceId,
+        botId: target.botId,
+        trigger: HELPER_RESULT_TRIGGER,
+        clientNonce: { startsWith: `helper-result-batch:${target.batchId}:` },
+      },
+      select: { id: true },
+    });
+    if (alreadyWoken) return null;
+    const siblings = await tx.run.findMany({
+      where: {
+        spaceId: target.spaceId,
+        botId: target.botId,
+        trigger: BACKGROUND_HELPER_TRIGGER,
+        delegatedFromRunId: target.batchId,
+      },
+      select: { id: true, status: true, sourceMessageId: true, botOutcomeReturnedAt: true },
+    });
+    const settled = siblings.filter((s) => s.botOutcomeReturnedAt !== null && s.sourceMessageId);
+    if (settled.length === 0) return null;
+    const activeCount = siblings.filter((s) =>
+      (ACTIVE_RUN_STATUSES as readonly string[]).includes(s.status),
+    ).length;
+    const cards = await tx.message.findMany({
+      where: { threadId: target.threadId, id: { in: settled.map((s) => s.sourceMessageId!) } },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    const entries: Array<{ name: string; status: "completed" | "failed"; result: string }> = [];
+    for (const card of cards) {
+      const sub = storedMessageBlocks(card).find(
+        (block): block is HelperBlock => block.kind === "subagent",
+      );
+      if (!sub || (sub.status !== "completed" && sub.status !== "failed")) continue;
+      entries.push({ name: sub.name, status: sub.status, result: sub.result ?? "done." });
+    }
+    if (entries.length === 0) return null;
+    const task = await tx.task.create({
+      data: {
+        spaceId: target.spaceId,
+        botId: target.botId,
+        threadId: target.threadId,
+        userId: target.userId,
+        prompt: coalescedResultPrompt(entries, activeCount),
+        status: "queued",
+      },
+    });
+    const wake = await tx.run.create({
+      data: {
+        spaceId: target.spaceId,
+        botId: target.botId,
+        threadId: target.threadId,
+        taskId: task.id,
+        userId: target.userId,
+        status: "queued",
+        trigger: HELPER_RESULT_TRIGGER,
+        delegatedFromRunId: settled[settled.length - 1]!.id,
+        clientNonce: `helper-result-batch:${target.batchId}:deadline`,
+      },
+      select: { id: true },
+    });
+    return wake.id;
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  if (wakeRunId && deps.jobs) await wakeRun(deps.jobs, wakeRunId);
 }

@@ -21,8 +21,13 @@ import {
   usesCustomApiBase,
 } from "../lib/api/endpoint";
 import type { SavedServer } from "../lib/api/saved-servers";
-import { savedServers } from "../lib/api/saved-servers";
 import { serverHeaders } from "../lib/api/server-headers";
+import type { ServerProfile } from "../lib/api/server-profiles";
+import {
+  loadServerProfiles,
+  quickSwitchServerProfile,
+  savedHeadersForOrigin,
+} from "../lib/api/server-profiles";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -45,13 +50,16 @@ export default function ServerScreen() {
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(savedServers);
+  const [profiles, setProfiles] = useState<ServerProfile[]>([]);
   const colorScheme = useResolvedAppearance();
   const active = useRef(true);
   const saving = useRef(false);
   const removing = useRef(new Set<string>());
 
   useEffect(() => {
+    void loadServerProfiles().then((loaded) => {
+      if (active.current) setProfiles(loaded);
+    });
     return () => {
       active.current = false;
     };
@@ -99,7 +107,9 @@ export default function ServerScreen() {
       // address saves without a switch.
       if (probed.url !== current && !(await confirmUnsentSendLoss("server-switch"))) return;
       if (!active.current) return;
-      const saved = await saveApiBase(probed.url, headers);
+      const saved = target
+        ? await quickSwitchServerProfile({ apiBase: probed.url, headers })
+        : await saveApiBase(probed.url, headers);
       if (!saved.ok) {
         fail(saved.error);
         return;
@@ -123,12 +133,40 @@ export default function ServerScreen() {
       }
       if (active.current) {
         setError(null);
-        setSaved(savedServers());
+        setProfiles(await loadServerProfiles());
       }
     } finally {
       removing.current.delete(apiBase);
     }
   }
+
+  function handleDraftChange(value: string) {
+    setDraft(value);
+    setError(null);
+    // Preserve per-origin headers automatically when re-entering an already-saved server address.
+    if (headerRows.length === 0) {
+      const remembered = savedHeadersForOrigin(value);
+      const entries = Object.entries(remembered);
+      if (entries.length > 0) {
+        setHeaderRows(entries.map(([name, val]) => ({ name, value: val })));
+      }
+    }
+  }
+
+  function profileDetail(profile: ServerProfile): string {
+    const parts: string[] = [];
+    if (profile.isCurrent) parts.push("Connected");
+    if (profile.hasSavedSession) parts.push("Signed in");
+    else parts.push("Sign-in required");
+    const headerCount = Object.keys(profile.headers).length;
+    if (headerCount > 0) {
+      parts.push(`${headerCount} ${headerCount === 1 ? "header" : "headers"} saved`);
+    }
+    return parts.join(", ");
+  }
+
+  const activeProfile = profiles.find((entry) => entry.isCurrent) ?? null;
+  const switchableProfiles = profiles.filter((entry) => !entry.isCurrent);
 
   async function restoreDefault() {
     if (saving.current) return;
@@ -179,10 +217,7 @@ export default function ServerScreen() {
             autoCorrect={false}
             editable={!pending}
             keyboardType="url"
-            onChangeText={(value) => {
-              setDraft(value);
-              setError(null);
-            }}
+            onChangeText={handleDraftChange}
             onSubmitEditing={() => void save()}
             placeholder={defaultApiBase()}
             placeholderTextColor={tokens.mutedForeground}
@@ -215,10 +250,32 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
-          <SettingsGroup label={t`Recent servers`}>
-            {saved
-              .filter((entry) => entry.apiBase !== current)
-              .map((entry) => (
+          {activeProfile ? (
+            <SettingsGroup label="Active server">
+              <SettingsRow
+                title={activeProfile.displayName}
+                detail={profileDetail(activeProfile)}
+                value={activeProfile.isDefault ? "Default" : "Active"}
+              />
+            </SettingsGroup>
+          ) : null}
+          <SettingsGroup
+            label="Quick switch servers"
+            footer="Sessions and custom headers are saved per server origin so switching back keeps you signed in."
+          >
+            {switchableProfiles.map((entry) =>
+              entry.isDefault ? (
+                <SettingsRow
+                  key={entry.apiBase}
+                  accessibilityRole="button"
+                  title={entry.displayName}
+                  detail={profileDetail(entry)}
+                  value="Default"
+                  disabled={pending}
+                  dimmed={pending}
+                  onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
+                />
+              ) : (
                 <LongPressMenu
                   key={entry.apiBase}
                   colorScheme={colorScheme}
@@ -229,15 +286,18 @@ export default function ServerScreen() {
                   {(onLongPress) => (
                     <SettingsRow
                       accessibilityRole="button"
-                      title={displaySavedServer(entry.apiBase)}
+                      title={entry.displayName}
+                      detail={profileDetail(entry)}
+                      value={entry.hasSavedSession ? "Switch" : undefined}
                       disabled={pending}
                       dimmed={pending}
-                      onPress={() => void save(entry)}
+                      onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
                       onLongPress={onLongPress}
                     />
                   )}
                 </LongPressMenu>
-              ))}
+              ),
+            )}
           </SettingsGroup>
           {usesCustomApiBase(current) || draft.trim() !== current ? (
             <NativeActionButton

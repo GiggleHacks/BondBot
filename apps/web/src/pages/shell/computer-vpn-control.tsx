@@ -28,7 +28,7 @@ import {
 import { useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
 import { Notice } from "../../components/Notice";
-import { OpsecWarningNotice } from "../../components/vpn/OpsecWarningNotice";
+import { OpsecWarningList } from "../../components/vpn/OpsecWarningNotice";
 import { VpnFallbackEditor } from "../../components/vpn/VpnFallbackEditor";
 import { VpnSwitchPromptBanner } from "../../components/vpn/VpnSwitchPromptBanner";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
@@ -539,13 +539,15 @@ export function ComputerVpnPopover({
           </div>
         ) : (
           <>
-            {botWarnings.map((warning) => (
-              <OpsecWarningNotice
-                key={warning.id}
-                warning={warning}
-                onIgnore={vpn.ignoreOpsecWarning}
-              />
-            ))}
+            <OpsecWarningList
+              warnings={botWarnings}
+              onDismiss={vpn.dismissOpsecWarning}
+              onDismissAll={vpn.dismissAllOpsecWarnings}
+              minForDismissAll={2}
+              testId="bot-vpn-opsec-warnings"
+              dismissAllTestId="opsec-dismiss-all-button"
+              className="flex flex-col gap-2"
+            />
             {isBotVpnBroken(botVpn) ? (
               <Notice tone={display.state === "blocked" ? "error" : "warning"}>
                 {display.state === "blocked"

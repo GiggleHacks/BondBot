@@ -3,6 +3,15 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.25.0 / 1.27.0 (2026-12-06)  VPN Stealth 2.0, Fleet Mission Control, Multi-Bot Creation & Persistent Login
+
+- **VPN Stealth 2.0 & OPSEC hardening**: added pre-warmed VPN boot orchestration (`vpn-boot.ts`), modular host VPN manager (`rakazo_vpn_*.py`) with `corrupt` tunnel state handling, `computer/rotateVpn` and `computer/clearVpnCooldown` endpoints, OPSEC audit trails and auto-rotation guards, plus **Dismiss all** for VPN privacy warnings.
+- **Fleet Mission Control**: added Fleet view across desktop, web, and mobile (`FleetView`, `ApprovalsInboxDrawer`, `FanoutDrawer`, `CompiledSkillsPanel`, `FleetMetricsCharts`, `FleetPresetSelector`) with fanout prompts, compiled skills, and fleet API endpoints.
+- **Multi-bot creation & bot sounds**: expanded the New Bot flow (`create-bot-dialog.tsx`) to create multiple bots at once with creation feedback sounds (`bot-create-sounds.ts`).
+- **Desktop persistent login & Local Host Bridge**: added encrypted remembered login credentials for passwordless desktop re-entry (`persistent-login.ts`) and opt-in Local Host Bridge (`host-bridge.ts`) with path allowlists, command allowlists, session grants, and JSONL audit logs.
+- **Computer warm pool, snapshots & preview takeover**: added pre-warmed container pool (`warm-pool.ts`), CoW home snapshots (`home-snapshot-routes.ts`), supervisor `browser-routes.ts`, interactive computer preview **Take control** / release buttons, and `20261206140000_perf_indexes` database performance indexes.
+- **Chat UX & upstream visibility**: fixed dark-mode user chat bubble fallback visibility (`chat-column.tsx`), multiview mini-chat overflow, and added the Rakazo upstream update indicator (`BONDBOT_UPDATE_UNAVAILABLE`).
+
 ## v0.24.4 / 1.26.4 (2026-12-06)  Universal chat bubble colors & BondBot Chat Colors customizer
 
 - **Universal chat colors**: removed per-bot bubble tinting so bot replies no longer shift with the bot's avatar color; bot avatars and speaker names keep each bot's color, while human and bot messages default to a clear Telegram-style contrast (`#2b5278` vs `#182533`) on web, desktop, and mobile.

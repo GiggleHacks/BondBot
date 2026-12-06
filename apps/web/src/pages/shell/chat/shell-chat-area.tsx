@@ -348,7 +348,9 @@ export function ShellChatArea({
               </Button>
             </div>
           ) : (
-            <div className={`flex min-h-0 flex-1 flex-col ${screenDockActive ? "-mt-20" : ""}`}>
+            <div
+              className={`flex min-h-0 min-w-0 flex-1 flex-col ${screenDockActive ? "-mt-20" : ""}`}
+            >
               <Transcript
                 key={activeSnapshot?.threadId}
                 meId={userId}

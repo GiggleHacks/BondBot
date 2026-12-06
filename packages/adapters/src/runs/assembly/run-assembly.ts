@@ -39,24 +39,20 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     computer,
   });
   const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
-  const meetings = meetingChat
-    ? ((await bestEffort(
-        "load recent meetings for direct chat",
-        recentChatMeetings(hold.deps.prisma, hold.run),
-      )) ?? [])
-    : [];
-  const media = hold.deps.artifacts
-    ? await resolveRunMediaSources(
-        {
-          ...hold.deps,
-          mediaGeneration: await hostedMediaWithinAllowance(
-            hold.deps.prisma,
-            services.mediaGeneration,
-          ),
-        },
-        hold.run,
-      )
-    : {};
+  const [meetings, media, fallbacks] = await Promise.all([
+    meetingChat
+      ? bestEffort(
+          "load recent meetings for direct chat",
+          recentChatMeetings(hold.deps.prisma, hold.run),
+        ).then((rows) => rows ?? [])
+      : Promise.resolve([]),
+    hold.deps.artifacts
+      ? hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
+          (mediaGeneration) => resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+        )
+      : Promise.resolve({}),
+    loadModelFallbacks(hold, { records, model, capabilities }),
+  ]);
   const tools = await selectRunTools(services, hold, {
     media,
     saved,
@@ -103,7 +99,6 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     ),
   });
   if (!(await turnMayStillStart(hold, { connected }))) return;
-  const fallbacks = await loadModelFallbacks(hold, { records, model, capabilities });
   return {
     saved,
     records,

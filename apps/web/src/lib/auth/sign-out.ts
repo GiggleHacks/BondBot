@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState } from "react";
 import {
   endCallBeforeSignOut,
@@ -6,8 +7,10 @@ import {
   sessionChangedUnderPage,
 } from "../calls/call-session";
 import { clearComposerDrafts } from "../composer/composer-draft";
+import { desktopBridge } from "../platform/desktop";
 import { clearSpaceSelection } from "../query/rpc";
 import { authClient } from "./auth";
+import { markManualSignOut } from "./remember-login";
 import { holdSsoAutoStart } from "./sso-auto-start";
 
 /** Kept across the reload after a failed sign-out, so the fresh page can say it failed. */
@@ -30,8 +33,10 @@ export async function signOut(destination: string): Promise<void> {
   // Held before asking: a lost answer can still mean the session ended. A sign-out that really
   // failed reloads signed in, which releases it.
   holdSsoAutoStart();
-  const result = await authClient.signOut().catch(() => null);
+  const result = await bestEffort("sign out session", authClient.signOut());
   if (result && !result.error) {
+    markManualSignOut();
+    await bestEffort("mark desktop login signed out", desktopBridge()?.auth?.markSignedOut?.());
     forgetSignedInUser();
     clearSpaceSelection();
     clearComposerDrafts();

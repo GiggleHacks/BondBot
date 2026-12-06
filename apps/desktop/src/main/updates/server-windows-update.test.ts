@@ -5,6 +5,7 @@ import path from "node:path";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  assertSafeUpdateOrigin,
   compareSemver,
   createServerWindowsAutoUpdater,
   downloadServerWindowsInstaller,
@@ -43,6 +44,8 @@ describe("version comparison", () => {
 describe("server Windows update download & adapter", () => {
   let tempRoot: string | null = null;
   afterEach(async () => {
+    delete process.env.BONDBOT_ALLOW_UNVERIFIED_UPDATES;
+    delete process.env.BONDBOT_ALLOW_INSECURE_HTTP_UPDATES;
     if (tempRoot) {
       await rm(tempRoot, { recursive: true, force: true });
       tempRoot = null;
@@ -100,7 +103,7 @@ describe("server Windows update download & adapter", () => {
       downloadServerWindowsInstaller({
         origin: "https://example.ts.net:5173",
         version: "0.15.2",
-        expectedSha256: null,
+        expectedSha256: "f".repeat(64),
         tempDir: tempRoot,
         fetchWithSession: async () => new Response("Unauthorized", { status: 401 }),
       }),
@@ -115,6 +118,61 @@ describe("server Windows update download & adapter", () => {
         fetchWithSession: async () => new Response("corrupt", { status: 200 }),
       }),
     ).rejects.toThrow("could not be verified");
+  });
+
+  it("refuses installers without expectedSha256 unless BONDBOT_ALLOW_UNVERIFIED_UPDATES=1", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    const payload = Buffer.from("unsigned-installer");
+    const fetchWithSession = vi.fn(async () => new Response(payload, { status: 200 }));
+
+    await expect(
+      downloadServerWindowsInstaller({
+        origin: "https://example.ts.net:5173",
+        version: "0.15.2",
+        expectedSha256: null,
+        tempDir: tempRoot,
+        fetchWithSession,
+      }),
+    ).rejects.toThrow("missing a SHA-256 checksum");
+    expect(fetchWithSession).not.toHaveBeenCalled();
+
+    process.env.BONDBOT_ALLOW_UNVERIFIED_UPDATES = "1";
+    const file = await downloadServerWindowsInstaller({
+      origin: "https://example.ts.net:5173",
+      version: "0.15.2",
+      expectedSha256: null,
+      tempDir: tempRoot,
+      fetchWithSession,
+    });
+    expect(await readFile(file)).toEqual(payload);
+  });
+
+  it("enforces HTTPS on update URLs while allowing loopback http://", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-win-upd-"));
+    expect(assertSafeUpdateOrigin("https://updates.bondbot.app/")).toBe(
+      "https://updates.bondbot.app",
+    );
+    expect(assertSafeUpdateOrigin("http://127.0.0.1:5173")).toBe("http://127.0.0.1:5173");
+    expect(assertSafeUpdateOrigin("http://localhost:5173")).toBe("http://localhost:5173");
+    expect(() => assertSafeUpdateOrigin("http://192.168.1.10:5173")).toThrow(
+      "insecure HTTP update URL",
+    );
+
+    const fetchFn = vi.fn(async () => Response.json({ available: false }));
+    await expect(fetchServerWindowsManifest("http://evil.example.com", fetchFn)).rejects.toThrow(
+      "insecure HTTP update URL",
+    );
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    const payload = Buffer.from("loopback-installer");
+    const file = await downloadServerWindowsInstaller({
+      origin: "http://127.0.0.1:5173",
+      version: "0.15.3",
+      expectedSha256: createHash("sha256").update(payload).digest("hex"),
+      tempDir: tempRoot,
+      fetchWithSession: async () => new Response(payload, { status: 200 }),
+    });
+    expect(await readFile(file)).toEqual(payload);
   });
 
   it("drives check, download, and quitAndInstall through ElectronAutoUpdater events", async () => {

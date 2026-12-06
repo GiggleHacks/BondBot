@@ -172,6 +172,16 @@ export async function runThreadSubscription(options: {
             retryMs = 250;
             // Heartbeats only prove the socket is alive; they carry no state and no cursor.
             if (event.type === "heartbeat") continue;
+            // Ephemeral streaming events bypass Postgres and must never advance the durable cursor.
+            if (event.ephemeral) {
+              options.beforeEvent?.(event);
+              const snapshot = options.currentSnapshot();
+              if (recovery.current.phase !== "snapshot" && snapshot?.threadId === event.threadId) {
+                options.applyEvent(event);
+              }
+              options.onEvent(event, head);
+              continue;
+            }
             cursor = Math.max(cursor, event.seq);
             const replay = recovery.current.phase === "replay" ? recovery.current : null;
             const deliverEffects = !replay || event.seq > replay.suppressEffectsThrough;

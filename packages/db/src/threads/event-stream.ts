@@ -9,6 +9,9 @@ const EVENT_BATCH_SIZE = 200;
 const PUSH_CATCH_UP_MS = 30_000;
 const POLL_ONLY_CATCH_UP_MS = 400;
 const INCOMING_CALL_POLL_MS = 3_000;
+/** Leaves headroom under PostgreSQL's 8,000-byte NOTIFY payload ceiling (including topic wrapper). */
+const MAX_TRANSIENT_NOTIFY_BYTES = 7_200;
+const MAX_TRANSIENT_QUEUE_SIZE = 500;
 
 /**
  * Timing metadata is returned by the transaction that recorded first output. Never rejects: the
@@ -39,6 +42,51 @@ export async function notifyRealtime(
   await bestEffort("publish thread change", publish());
 }
 
+/**
+ * Broadcasts a transient streaming event directly over realtime fanout / `pg_notify`
+ * without touching `threads.nextEventSeq` or `events`. Returns false if realtime is
+ * unavailable or the serialized payload exceeds the `pg_notify` byte budget.
+ */
+export async function publishTransientRealtime(
+  realtime: RealtimeFanout | undefined,
+  event: ProductEvent,
+): Promise<boolean> {
+  if (!realtime) return false;
+  const serialized = JSON.stringify({ transient: event });
+  if (Buffer.byteLength(serialized, "utf8") > MAX_TRANSIENT_NOTIFY_BYTES) return false;
+  try {
+    await realtime.publish(threadTopic(event.threadId), serialized);
+    return true;
+  } catch (error) {
+    getLogger().warn("publish transient thread event failed", {
+      "thread.id": event.threadId,
+      "event.type": event.type,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+function parseTransientSignal(raw: string): ProductEvent | undefined {
+  if (!raw || raw[0] !== "{") return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { transient?: unknown };
+    const candidate = parsed?.transient;
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      typeof (candidate as { id?: unknown }).id === "string" &&
+      typeof (candidate as { type?: unknown }).type === "string" &&
+      typeof (candidate as { threadId?: unknown }).threadId === "string"
+    ) {
+      return candidate as ProductEvent;
+    }
+  } catch {
+    // Non-JSON or cursor-only notification.
+  }
+  return undefined;
+}
+
 export async function eventsAfter(
   prisma: PrismaClient,
   threadId: string,
@@ -61,26 +109,46 @@ export async function* followThreadEvents(
   catchUpMs = realtime ? PUSH_CATCH_UP_MS : POLL_ONLY_CATCH_UP_MS,
 ): AsyncGenerator<ProductEvent> {
   let seq = cursor;
+  let needsDbPoll = true;
+  const transientQueue: ProductEvent[] = [];
   const latch = new ChangeLatch();
   const unsubscribe = realtime
     ? await realtime
-        .subscribe(threadTopic(threadId), () => latch.notify())
+        .subscribe(threadTopic(threadId), (raw) => {
+          const transient = parseTransientSignal(raw);
+          if (transient) {
+            if (transientQueue.length >= MAX_TRANSIENT_QUEUE_SIZE) transientQueue.shift();
+            transientQueue.push(transient);
+          } else {
+            needsDbPoll = true;
+          }
+          latch.notify();
+        })
         .catch(() => async () => {})
     : async () => {};
   try {
     while (!signal?.aborted) {
       const observedGeneration = latch.generation;
-      let batchSize = 0;
-      do {
-        const events = await eventsAfter(prisma, threadId, seq, EVENT_BATCH_SIZE);
-        batchSize = events.length;
-        for (const event of events) {
-          seq = event.seq;
-          yield mapProductEvent(event);
-        }
-      } while (batchSize === EVENT_BATCH_SIZE && !signal?.aborted);
+      if (needsDbPoll) {
+        needsDbPoll = false;
+        let batchSize = 0;
+        do {
+          const events = await eventsAfter(prisma, threadId, seq, EVENT_BATCH_SIZE);
+          batchSize = events.length;
+          for (const event of events) {
+            seq = event.seq;
+            yield mapProductEvent(event);
+          }
+        } while (batchSize === EVENT_BATCH_SIZE && !signal?.aborted);
+      }
+      while (transientQueue.length > 0 && !signal?.aborted) {
+        const next = transientQueue.shift()!;
+        yield next;
+      }
       if (signal?.aborted) break;
       await latch.waitForChange(observedGeneration, catchUpMs, signal);
+      // Periodic catch-up poll when the timeout elapsed without a push notification.
+      if (latch.generation === observedGeneration) needsDbPoll = true;
     }
   } finally {
     await unsubscribe();

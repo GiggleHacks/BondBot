@@ -7,6 +7,7 @@ import type {
   BondbotUpdateAvailability,
   BondbotUpdateJob,
   BondbotUpdateMode,
+  BondbotUpstreamUpdate,
 } from "@rakazo/contracts";
 import { BONDBOT_VERSION as BONDBOT_API_VERSION } from "@rakazo/contracts";
 import {
@@ -17,13 +18,32 @@ import {
   ClientError,
   extractLatestChangelogNotes,
   isBondbotVersionNewer,
+  isRakazoUpdateSignificant,
+  normalizeSemverTag,
   parseBondbotVersionFile,
+  RAKAZO_BASE_COMMIT,
+  RAKAZO_BASE_VERSION,
+  RAKAZO_GITHUB_BRANCH,
+  RAKAZO_GITHUB_OWNER,
+  RAKAZO_GITHUB_REPO,
+  RAKAZO_REPO_URL,
+  rakazoCompareUrl,
 } from "@rakazo/core";
 
 export class BondbotUpdateBusyError extends ClientError {
   constructor(message = "Another update is already in progress.") {
     super("CONFLICT", message, "BONDBOT_UPDATE_BUSY");
     this.name = "BondbotUpdateBusyError";
+  }
+}
+
+export class BondbotUpdateUnavailableError extends ClientError {
+  constructor(
+    message = "Updater sidecar is unreachable. Make sure the updater service is running.",
+    options?: ErrorOptions,
+  ) {
+    super("SERVICE_UNAVAILABLE", message, "BONDBOT_UPDATE_UNAVAILABLE", options);
+    this.name = "BondbotUpdateUnavailableError";
   }
 }
 
@@ -55,8 +75,16 @@ import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
+const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
+const UPSTREAM_FAILURE_RETRY_MS = 15 * 60 * 1000;
 const GITHUB_FETCH_TIMEOUT_MS = 10_000;
 const SIDECAR_FETCH_TIMEOUT_MS = 10_000;
+
+interface CachedUpstreamStatus {
+  fetchedAtMs: number;
+  retryAfterMs: number;
+  value: BondbotUpstreamUpdate | null;
+}
 
 interface CachedRemoteRelease {
   fetchedAtMs: number;
@@ -106,6 +134,8 @@ const defaultRunner: BondbotCommandRunner = (command, args, options) =>
 
 let cachedRelease: CachedRemoteRelease | null = null;
 let inFlightReleaseCheck: Promise<CachedRemoteRelease> | null = null;
+let cachedUpstream: CachedUpstreamStatus | null = null;
+let inFlightUpstreamCheck: Promise<BondbotUpstreamUpdate | null> | null = null;
 
 let sourceJob: BondbotUpdateJob = {
   jobId: null,
@@ -127,6 +157,8 @@ let sourceJob: BondbotUpdateJob = {
 export function resetBondbotUpdateStateForTests() {
   cachedRelease = null;
   inFlightReleaseCheck = null;
+  cachedUpstream = null;
+  inFlightUpstreamCheck = null;
   sourceJob = {
     jobId: null,
     running: false,
@@ -313,6 +345,112 @@ async function fetchRemoteRelease(
   return work;
 }
 
+async function fetchUpstreamRakazoStatus(
+  fetchImpl: typeof fetch,
+  force: boolean,
+): Promise<BondbotUpstreamUpdate | null> {
+  if (
+    !force &&
+    cachedUpstream &&
+    Date.now() - cachedUpstream.fetchedAtMs < cachedUpstream.retryAfterMs
+  ) {
+    return cachedUpstream.value;
+  }
+  if (!force && inFlightUpstreamCheck) return inFlightUpstreamCheck;
+
+  const work = (async (): Promise<BondbotUpstreamUpdate | null> => {
+    const compareApiUrl = `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/compare/${RAKAZO_BASE_COMMIT}...${RAKAZO_GITHUB_BRANCH}?per_page=1`;
+    const latestReleaseUrl = `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/releases/latest`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GITHUB_FETCH_TIMEOUT_MS);
+    try {
+      const headers = { Accept: "application/vnd.github+json" };
+      const [compareRes, releaseRes] = await Promise.all([
+        bestEffort(
+          "fetch upstream Rakazo compare metadata",
+          fetchImpl(compareApiUrl, {
+            cache: "no-store",
+            headers,
+            signal: controller.signal,
+          }),
+        ),
+        bestEffort(
+          "fetch upstream Rakazo latest release",
+          fetchImpl(latestReleaseUrl, {
+            cache: "no-store",
+            headers,
+            signal: controller.signal,
+          }),
+        ),
+      ]);
+
+      const compareJson = compareRes?.ok
+        ? await bestEffort(
+            "parse upstream Rakazo compare metadata",
+            compareRes.json() as Promise<{ ahead_by?: unknown; html_url?: unknown }>,
+          )
+        : null;
+      const releaseJson = releaseRes?.ok
+        ? await bestEffort(
+            "parse upstream Rakazo latest release",
+            releaseRes.json() as Promise<{ tag_name?: unknown }>,
+          )
+        : null;
+
+      const aheadBy =
+        typeof compareJson?.ahead_by === "number" && Number.isFinite(compareJson.ahead_by)
+          ? Math.max(0, Math.floor(compareJson.ahead_by))
+          : null;
+      const latestVersion =
+        typeof releaseJson?.tag_name === "string" ? normalizeSemverTag(releaseJson.tag_name) : null;
+
+      if (aheadBy === null && latestVersion === null) {
+        const previous = cachedUpstream?.value ?? null;
+        cachedUpstream = {
+          fetchedAtMs: Date.now(),
+          retryAfterMs: UPSTREAM_FAILURE_RETRY_MS,
+          value: previous,
+        };
+        return previous;
+      }
+
+      const resolvedAheadBy = aheadBy ?? 0;
+      const compareUrl =
+        typeof compareJson?.html_url === "string" &&
+        compareJson.html_url.startsWith(`${RAKAZO_REPO_URL}/`)
+          ? compareJson.html_url
+          : rakazoCompareUrl();
+
+      const value: BondbotUpstreamUpdate = {
+        repoUrl: RAKAZO_REPO_URL,
+        baseCommit: RAKAZO_BASE_COMMIT,
+        baseVersion: RAKAZO_BASE_VERSION,
+        latestVersion,
+        aheadBy: resolvedAheadBy,
+        significant: isRakazoUpdateSignificant({
+          baseVersion: RAKAZO_BASE_VERSION,
+          latestVersion,
+          aheadBy: resolvedAheadBy,
+        }),
+        compareUrl,
+        checkedAt: new Date().toISOString(),
+      };
+      cachedUpstream = {
+        fetchedAtMs: Date.now(),
+        retryAfterMs: UPSTREAM_CACHE_TTL_MS,
+        value,
+      };
+      return value;
+    } finally {
+      clearTimeout(timer);
+      inFlightUpstreamCheck = null;
+    }
+  })();
+
+  inFlightUpstreamCheck = work;
+  return work;
+}
+
 async function resolveCurrentUiVersion(
   explicitUiVersion: string | undefined,
   repoRoot: string | null,
@@ -366,10 +504,16 @@ export async function getBondbotUpdateAvailability(
       checkedAt: null,
       checkError: null,
       manualCommands: [],
+      upstream: null,
     };
   }
 
-  const release = await fetchRemoteRelease(options?.fetch ?? fetch, input?.force === true);
+  const fetchImpl = options?.fetch ?? fetch;
+  const force = input?.force === true;
+  const [release, upstream] = await Promise.all([
+    fetchRemoteRelease(fetchImpl, force),
+    fetchUpstreamRakazoStatus(fetchImpl, force),
+  ]);
   const updateAvailable = isBondbotVersionNewer({
     currentUiVersion,
     currentApiVersion,
@@ -394,6 +538,7 @@ export async function getBondbotUpdateAvailability(
     checkedAt: release.checkedAt,
     checkError: release.checkError,
     manualCommands: buildManualCommands(mode),
+    upstream,
   };
 }
 
@@ -488,19 +633,27 @@ async function proxyUpdaterSidecar(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SIDECAR_FETCH_TIMEOUT_MS);
   try {
-    const res = await options.fetchImpl(`${baseUrl}${routePath}`, {
-      method: options.method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(options.body ? { "content-type": "application/json" } : {}),
-      },
-      body: options.body,
-      signal: controller.signal,
-    });
+    let res: Response;
+    try {
+      res = await options.fetchImpl(`${baseUrl}${routePath}`, {
+        method: options.method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(options.body ? { "content-type": "application/json" } : {}),
+        },
+        body: options.body,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      throw new BondbotUpdateUnavailableError(
+        "Updater sidecar is unreachable. Make sure the updater service is running.",
+        { cause: error },
+      );
+    }
     if (!res.ok) {
       const text = (await bestEffort("read updater error body", res.text())) ?? "";
       if (res.status === 409) throw new BondbotUpdateBusyError();
-      throw new Error(text || `Updater sidecar returned ${res.status}.`);
+      throw new BondbotUpdateUnavailableError(text || `Updater sidecar returned ${res.status}.`);
     }
     return (await res.json()) as BondbotUpdateJob;
   } finally {

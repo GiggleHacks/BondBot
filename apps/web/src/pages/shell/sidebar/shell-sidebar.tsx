@@ -87,6 +87,7 @@ export function ShellSidebar({
   onToggleMultiview,
   bulk,
   hasSelectableBots,
+  fleetShell,
 }: {
   scrollRef: Ref<HTMLDivElement>;
   isMobile: boolean;
@@ -118,6 +119,11 @@ export function ShellSidebar({
   onToggleMultiview?: () => void;
   bulk?: BulkBotSelection;
   hasSelectableBots?: boolean;
+  fleetShell?: {
+    setMissionOpen: (open: boolean) => void;
+    setInboxOpen: (open: boolean) => void;
+    inbox: { items: readonly unknown[] };
+  };
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -180,10 +186,6 @@ export function ShellSidebar({
           onToggleMultiview={onToggleMultiview}
           searchOpen={searchOpen}
           onSearch={toggleSearch}
-          allSelected={bulk?.allSelected}
-          hasSelection={Boolean(bulk && bulk.selectedIds.size > 0)}
-          hasSelectableBots={hasSelectableBots}
-          onToggleSelectAll={bulk?.toggleSelectAll}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
@@ -191,6 +193,9 @@ export function ShellSidebar({
           setNewSpaceOpen={setNewSpaceOpen}
           openAgentImport={openAgentImport}
           setCreateBotOpen={setCreateBotOpen}
+          onOpenMissionControl={fleetShell ? () => fleetShell.setMissionOpen(true) : undefined}
+          onOpenInbox={fleetShell ? () => fleetShell.setInboxOpen(true) : undefined}
+          inboxCount={fleetShell?.inbox.items.length ?? 0}
         />
         {mini || !(searchOpen || query) ? null : (
           <InputGroup

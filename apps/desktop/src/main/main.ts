@@ -29,13 +29,20 @@ import {
 import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
+import {
+  createPersistentLoginCipher,
+  createPersistentLoginStore,
+} from "./auth/persistent-login.js";
+import { registerPersistentLoginIpc } from "./auth/persistent-login-ipc.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
+import { registerHostBridgeIpc } from "./host-bridge.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
+import { persistentProfileDir } from "./setup/persistent-profile.js";
 import { readServerFaces } from "./setup/server-faces.js";
 import { syncSessionServerHeaders } from "./setup/server-request-headers.js";
 import {
@@ -54,6 +61,7 @@ import {
   clearSetup,
   readSavedSetup,
   readUiLocale,
+  rollbackSetupFile,
   savedStartupTarget,
   writeSetup,
   writeUiLocale,
@@ -80,6 +88,7 @@ import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
   isManagedComputerRequest,
+  showMacComputerSetupDialog,
 } from "./this-computer/computer-access.js";
 import {
   createComputerPermissionSetup,
@@ -505,15 +514,6 @@ function abandonPendingAppSwitch(
   }
   return "kept";
 }
-/** Best-effort restore of setup.json after a failed save that already wrote disk. */
-async function rollbackSetupFile(userDataDir: string, previousSetup: DesktopSetup | null) {
-  try {
-    if (previousSetup !== null) await writeSetup(userDataDir, previousSetup, desktop.savedServers);
-    else await clearSetup(userDataDir);
-  } catch {
-    // Disk rollback is best-effort; callers already restored in-memory state when possible.
-  }
-}
 /**
  * After a renderer crash around save: restore prior setup when possible, otherwise
  * drop the crashed first-run window so setup remains the only recovery surface.
@@ -524,7 +524,7 @@ async function recoverFromCrashedSave(
   previousUrl: string | null,
 ): Promise<string> {
   const outcome = abandonPendingAppSwitch(previousSetup, previousUrl);
-  await rollbackSetupFile(userDataDir, previousSetup);
+  await rollbackSetupFile(userDataDir, previousSetup, desktop.savedServers, persistentProfileDir());
   if (outcome === "kept") {
     if (desktop.mainWindow !== null && !desktop.mainWindow.isDestroyed())
       desktop.mainWindow.destroy();
@@ -577,8 +577,9 @@ app.whenReady().then(async () => {
   repairInstalledWindowsShortcuts();
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
+  const persistentDir = persistentProfileDir();
   startDesktopLocale(
-    await readUiLocale(userDataDir),
+    await readUiLocale(userDataDir, persistentDir),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
   );
   desktop.desktopUpdater = createDesktopUpdateController(
@@ -599,32 +600,7 @@ app.whenReady().then(async () => {
   const prepareComputerAccess = createComputerPermissionSetup({
     platform: process.platform,
     permissions: screenPermissions,
-    showSetup: async (readyForRestart) => {
-      const options: Electron.MessageBoxOptions = {
-        type: "info",
-        title: t("Mac app control"),
-        message: readyForRestart
-          ? t("Restart Rakazo to finish setup")
-          : t("Set up Mac app control"),
-        detail: readyForRestart
-          ? undefined
-          : t(
-              "Commands already work. To use apps, allow Accessibility and Screen Recording for Rakazo in System Settings, then restart Rakazo.",
-            ),
-        buttons: readyForRestart
-          ? [t("Restart Rakazo"), t("Not Now")]
-          : [t("Open System Settings"), t("Restart Rakazo"), t("Not Now")],
-        defaultId: 0,
-        cancelId: readyForRestart ? 1 : 2,
-        noLink: true,
-      };
-      const win = desktop.mainWindow;
-      const { response } = await (win && !win.isDestroyed()
-        ? dialog.showMessageBox(win, options)
-        : dialog.showMessageBox(options));
-      if (readyForRestart) return response === 0 ? "restart" : "later";
-      return response === 0 ? "settings" : response === 1 ? "restart" : "later";
-    },
+    showSetup: showMacComputerSetupDialog,
     openSettings: () =>
       waitForComputerSetupReturn(app, () =>
         shell.openExternal("x-apple.systempreferences:com.apple.preference.security"),
@@ -683,8 +659,10 @@ app.whenReady().then(async () => {
         ...events,
       }),
   });
-  ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
-    await readSavedSetup(userDataDir));
+  ({ setup: desktop.currentSetup, servers: desktop.savedServers } = await readSavedSetup(
+    userDataDir,
+    persistentDir,
+  ));
   desktop.serverFaces = await readServerFaces(userDataDir);
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
@@ -861,7 +839,10 @@ app.whenReady().then(async () => {
   });
   handleIpc(
     "desktop.locale.set",
-    createLocaleHandler((locale) => writeUiLocale(userDataDir, locale), installApplicationMenu),
+    createLocaleHandler(
+      (locale) => writeUiLocale(userDataDir, locale, persistentDir),
+      installApplicationMenu,
+    ),
   );
   const startTray = registerDesktopTrayQuickAsk(reopenAppWindow);
   if (process.platform === "darwin") {
@@ -884,8 +865,15 @@ app.whenReady().then(async () => {
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
+  const hostBridge = registerHostBridgeIpc(userDataDir);
+  app.on("before-quit", () => {
+    hostBridge.revoke();
+  });
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   registerServerSwitcherIpc(userDataDir);
+  registerPersistentLoginIpc(
+    createPersistentLoginStore({ persistentDir, cipher: createPersistentLoginCipher() }),
+  );
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);
@@ -894,6 +882,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.update.install", () => installUpdate(), updateState);
   registerSetupIpc({
     userDataDir,
+    persistentDir,
     appOpener,
     probeServer,
     configureHeaderSession,

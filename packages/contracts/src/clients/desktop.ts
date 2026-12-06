@@ -107,7 +107,39 @@ export interface RakazoDesktopPageAppInstall extends RakazoDesktopPageApp {
   icon: { size: number; png: string }[];
 }
 
+export interface RakazoDesktopSavedLogin {
+  email: string;
+  /** True when credentials are saved for the current server so sign-in can proceed without re-entering a password. */
+  hasPassword: boolean;
+  /** True when the desktop app should sign in automatically on the sign-in screen (false after an explicit sign-out). */
+  autoSignIn: boolean;
+  rememberMe: boolean;
+}
+
+export interface RakazoDesktopSaveLoginInput {
+  email: string;
+  password: string;
+  rememberMe: boolean;
+}
+
+export interface RakazoDesktopSavedSignInResult {
+  ok: boolean;
+  invalidCredentials?: boolean;
+  error?: string;
+}
+
+export interface RakazoDesktopAuth {
+  getSavedLogin: () => Promise<RakazoDesktopSavedLogin | null>;
+  saveLogin: (input: RakazoDesktopSaveLoginInput) => Promise<boolean>;
+  rememberEmail: (email: string) => Promise<boolean>;
+  markSignedOut: () => Promise<void>;
+  clearLogin: () => Promise<void>;
+  signInWithSaved: () => Promise<RakazoDesktopSavedSignInResult>;
+}
+
 export interface RakazoDesktop {
+  /** Absent on older desktop releases. */
+  auth?: RakazoDesktopAuth;
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
     writeText: (text: string) => Promise<boolean>;

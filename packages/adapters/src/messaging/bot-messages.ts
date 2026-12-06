@@ -265,6 +265,27 @@ export async function messageBot(
     intent,
   };
   const files = input.files ?? [];
+  // An interim update's link must not mask the original request the result answers.
+  // Read before taking the double-thread FOR UPDATE lock so JSONB scans never stall concurrent threads.
+  const repliesToRequest =
+    replyToPeer !== undefined &&
+    (sourceContext?.intent === undefined ||
+      sourceContext.intent === "request" ||
+      sourceContext.intent === "question");
+  const openRequest =
+    !repliesToRequest && (intent === "result" || intent === "status")
+      ? await findOpenRequestTo(deps.prisma, targetThreadId, sender.id)
+      : "none";
+  const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
+  const inReplyTo =
+    repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
+  const wakePrompt = buildBotMessageWakePrompt({
+    from: sender,
+    text: message,
+    intent,
+    inReplyTo,
+    alwaysShown: openRequest === "unknown",
+  });
 
   let committed:
     | {
@@ -353,26 +374,6 @@ export async function messageBot(
           intent,
           returnToMessageId: outbound.id,
         };
-        // An interim update's link must not mask the original request the result answers.
-        const repliesToRequest =
-          replyToPeer !== undefined &&
-          (sourceContext?.intent === undefined ||
-            sourceContext.intent === "request" ||
-            sourceContext.intent === "question");
-        const openRequest =
-          !repliesToRequest && (intent === "result" || intent === "status")
-            ? await findOpenRequestTo(tx, targetThreadId, sender.id)
-            : "none";
-        const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
-        const inReplyTo =
-          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
-        const wakePrompt = buildBotMessageWakePrompt({
-          from: sender,
-          text: message,
-          intent,
-          inReplyTo,
-          alwaysShown: openRequest === "unknown",
-        });
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",

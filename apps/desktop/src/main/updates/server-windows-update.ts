@@ -54,12 +54,51 @@ export function isNewerWindowsVersion(
   return compareSemver(manifest.version, currentVersion) > 0;
 }
 
+const SHA256_HEX = /^[a-fA-F0-9]{64}$/;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+function allowsUnverifiedUpdates(): boolean {
+  return process.env.BONDBOT_ALLOW_UNVERIFIED_UPDATES === "1";
+}
+
+function allowsInsecureHttpUpdates(): boolean {
+  return process.env.BONDBOT_ALLOW_INSECURE_HTTP_UPDATES === "1" || allowsUnverifiedUpdates();
+}
+
+/**
+ * Enforces HTTPS for update endpoints except loopback (`127.0.0.1`/`localhost`/`::1`)
+ * unless explicitly opted in, preventing MITM RCE on auto-updates.
+ */
+export function assertSafeUpdateOrigin(origin: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new Error("Update server address is invalid.");
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol === "https:") {
+    return parsed.origin;
+  }
+  if (protocol === "http:") {
+    const hostname = parsed.hostname.toLowerCase();
+    if (LOOPBACK_HOSTS.has(hostname) || allowsInsecureHttpUpdates()) {
+      return parsed.origin;
+    }
+    throw new Error(
+      "Refusing insecure HTTP update URL. Auto-updates require HTTPS except on localhost.",
+    );
+  }
+  throw new Error(`Unsupported update protocol: ${parsed.protocol}`);
+}
+
 export async function fetchServerWindowsManifest(
   origin: string,
   fetchFn: (input: string, init?: RequestInit) => Promise<Response>,
   signal?: AbortSignal,
 ): Promise<ServerWindowsManifest> {
-  const response = await fetchFn(`${origin.replace(/\/+$/, "")}/api/desktop/windows/version`, {
+  const safeOrigin = assertSafeUpdateOrigin(origin);
+  const response = await fetchFn(`${safeOrigin}/api/desktop/windows/version`, {
     method: "GET",
     cache: "no-store",
     credentials: "omit",
@@ -74,7 +113,7 @@ export async function fetchServerWindowsManifest(
     version:
       typeof raw.version === "string" && raw.version.trim() !== "" ? raw.version.trim() : null,
     sha256:
-      typeof raw.sha256 === "string" && /^[a-fA-F0-9]{64}$/.test(raw.sha256.trim())
+      typeof raw.sha256 === "string" && SHA256_HEX.test(raw.sha256.trim())
         ? raw.sha256.trim().toLowerCase()
         : null,
     size: typeof raw.size === "number" && Number.isFinite(raw.size) ? raw.size : null,
@@ -180,13 +219,20 @@ async function fetchInstaller(
   finalPath: string,
   onProgress: (percent: number, receivedBytes: number, totalBytes: number) => void,
 ): Promise<string> {
-  const expected = options.expectedSha256?.toLowerCase() ?? null;
+  const safeOrigin = assertSafeUpdateOrigin(options.origin);
+  const rawExpected = options.expectedSha256?.trim() ?? "";
+  const expected = SHA256_HEX.test(rawExpected) ? rawExpected.toLowerCase() : null;
+  if (!expected && !allowsUnverifiedUpdates()) {
+    throw new Error(
+      "This update is missing a SHA-256 checksum and cannot be verified. Refusing to download.",
+    );
+  }
   // A verified download from an earlier launch is the same file; do not fetch it again.
   if (expected && (await sha256OfFile(finalPath)) === expected) {
     onProgress(100, 0, 0);
     return finalPath;
   }
-  const url = `${options.origin.replace(/\/+$/, "")}/api/desktop/windows`;
+  const url = `${safeOrigin}/api/desktop/windows`;
   const response = await options.fetchWithSession(url, {
     method: "GET",
     cache: "no-store",
@@ -237,7 +283,14 @@ async function fetchInstaller(
 
     if (lastPercent !== 100) onProgress(100, receivedBytes, totalBytes);
 
-    if (expected && hash.digest("hex") !== expected) {
+    const actualSha256 = hash.digest("hex");
+    if (!expected) {
+      if (!allowsUnverifiedUpdates()) {
+        throw new Error(
+          "This update is missing a SHA-256 checksum and cannot be verified. Reinstall BondBot from a trusted download.",
+        );
+      }
+    } else if (actualSha256 !== expected) {
       throw new Error(
         "This update could not be verified. Reinstall BondBot from a trusted download.",
       );
@@ -292,6 +345,7 @@ export function createServerWindowsAutoUpdater(
   let pending: { origin: string; manifest: ServerWindowsManifest & { version: string } } | null =
     null;
   let downloadedFile: string | null = null;
+  let downloadedVerified = false;
 
   const updater: ElectronAutoUpdater = {
     autoDownload: false,
@@ -318,10 +372,12 @@ export function createServerWindowsAutoUpdater(
         if (isNewerWindowsVersion(deps.currentVersion, manifest)) {
           pending = { origin, manifest };
           downloadedFile = null;
+          downloadedVerified = false;
           emitter.emit("update-available", { version: manifest.version });
           return { updateInfo: { version: manifest.version } };
         }
         pending = null;
+        downloadedVerified = false;
         emitter.emit("update-not-available");
         return null;
       } catch (error) {
@@ -344,6 +400,7 @@ export function createServerWindowsAutoUpdater(
           onProgress: (percent) => emitter.emit("download-progress", { percent }),
         });
         downloadedFile = file;
+        downloadedVerified = manifest.sha256 !== null;
         emitter.emit("update-downloaded", { version: manifest.version, downloadedFile: file });
         return [file];
       } catch (error) {
@@ -353,6 +410,11 @@ export function createServerWindowsAutoUpdater(
     },
     quitAndInstall(isSilent?: boolean, isForceRunAfter = true) {
       if (!downloadedFile) return;
+      if (!downloadedVerified && !allowsUnverifiedUpdates()) {
+        throw new Error(
+          "Refusing to launch an unverified update installer without a SHA-256 checksum.",
+        );
+      }
       deps.launchInstaller(downloadedFile, {
         silent: isSilent === true,
         relaunch: isForceRunAfter !== false,

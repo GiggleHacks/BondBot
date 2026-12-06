@@ -28,6 +28,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { CountryFlag } from "../../../components/CountryFlag";
+import { countryNameFor } from "../../../components/vpn/vpn-labels";
 
 type ChatMenuTarget = Pick<Bot, "name" | "pinned" | "sectionId" | "unread">;
 
@@ -192,10 +193,14 @@ export function BotContextMenu({
                 onClick={() => vpnMenu.onSelectProfile(null, "Direct")}
               >
                 <CountryFlag
-                  code={vpnMenu.hostCountry ?? "TH"}
+                  code={vpnMenu.hostCountry}
                   className="h-2.5 w-3.5 rounded-[2px] ring-1 ring-white/15"
                 />
-                <span>Direct (Thailand)</span>
+                <span>
+                  {vpnMenu.hostCountry
+                    ? `Direct (${countryNameFor(vpnMenu.hostCountry)})`
+                    : "Direct"}
+                </span>
                 {vpnMenu.currentProfile === null ? <Check className="ms-auto" /> : null}
               </ContextMenuItem>
               {vpnMenu.profiles.map((prof) => (

@@ -121,6 +121,7 @@ import {
   createQueue,
   describeToolActivity,
   maxToolCallsPerTurn,
+  PartialParallelToolBatchCoordinator,
   redactAskUserDetailInMessage,
   releaseToolCallBudget,
   toAgentTools,
@@ -327,6 +328,7 @@ export class PiAgentRuntime implements AgentRuntime {
           pausePending: false,
           pendingShells: [],
           modelResponses: 0,
+          batchCoordinator: new PartialParallelToolBatchCoordinator(),
         };
         resumeHost = host;
         const allTools = toAgentTools(toolDefs, host);
@@ -1007,6 +1009,12 @@ export class PiAgentRuntime implements AgentRuntime {
             }
           }
           if (event.type === "message_end" && event.message.role === "assistant") {
+            const assistantToolCalls = event.message.content.flatMap((part) =>
+              part.type === "toolCall"
+                ? [{ id: part.id, name: part.name, arguments: part.arguments }]
+                : [],
+            );
+            host.batchCoordinator?.prepareBatch(assistantToolCalls, tools);
             const text = assistantText(event.message);
             // The completed text can hold more of a continuation than arrived as deltas, so its
             // repeat of the cut reply is judged on all of it.

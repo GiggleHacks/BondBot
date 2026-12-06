@@ -374,6 +374,36 @@ export const computerTools: ConnectorTool[] = [
     },
   },
   {
+    name: "rotate_vpn",
+    description:
+      "Switch this bot's computer to a fresh healthy VPN exit IP (optionally in a specific 2-letter country) and put the current exit on cooldown. Use when blocked by a 403, rate limit, IP ban, or repeated CAPTCHA.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        country: {
+          type: "string",
+          description:
+            "Optional 2-letter country code (e.g. US, GB, DE, JP). Defaults to current country if available.",
+        },
+        reason: {
+          type: "string",
+          enum: ["403", "captcha", "timeout", "burned", "collision", "manual"],
+          description: "Why the exit is being rotated.",
+        },
+        domain: {
+          type: "string",
+          description:
+            "Optional hostname that blocked the current exit so cooldown scopes to that site.",
+        },
+        cooldown_sec: {
+          type: "integer",
+          description:
+            "Optional cooldown duration in seconds for the previous VPN exit (default 1800).",
+        },
+      },
+    },
+  },
+  {
     name: "request_takeover",
     description:
       "Ask the user to take over the computer screen for CAPTCHA, payment, passkeys, or other protected input request_secret cannot take. Never ask the user to paste protected values in chat.",

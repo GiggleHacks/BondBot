@@ -32,6 +32,21 @@ vi.mock("@rakazo/ui-web", () => ({
       {children}
     </button>
   ),
+  Checkbox: ({
+    checked,
+    onCheckedChange,
+    ...props
+  }: Omit<React.ComponentProps<"input">, "checked" | "onChange" | "type"> & {
+    checked?: boolean;
+    onCheckedChange?: (checked: boolean) => void;
+  }) => (
+    <input
+      type="checkbox"
+      checked={Boolean(checked)}
+      onChange={(event) => onCheckedChange?.(event.target.checked)}
+      {...props}
+    />
+  ),
   Input: (props: React.ComponentProps<"input">) => <input {...props} />,
   InputOTP: ({
     maxLength,
@@ -101,6 +116,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   delete window.rakazoDesktop;
   localStorage.clear();
+  sessionStorage.clear();
 });
 async function render(mode: "in" | "up" | "forgot" = "in", entry = "/") {
   await act(async () =>
@@ -470,6 +486,7 @@ it("signs in with a typed password and emails a code when it is blank", async ()
   expect(authClient.signIn.email).toHaveBeenCalledWith({
     email: "person@example.com",
     password: "example-password",
+    rememberMe: true,
   });
   expect(authClient.emailOtp.sendVerificationOtp).not.toHaveBeenCalled();
 });
@@ -508,4 +525,150 @@ it("offers no demo sign-in on other servers", async () => {
   vi.mocked(fetchAuthCapabilities).mockResolvedValue(codeCapabilities);
   await render();
   expect(button("Sign in with demo account")).toBeUndefined();
+});
+
+it("lets the user toggle Remember me and saves or clears desktop credentials", async () => {
+  const saveLogin = vi.fn(async () => true);
+  const clearLogin = vi.fn(async () => undefined);
+  const getSavedLogin = vi.fn(async () => null);
+  window.rakazoDesktop = {
+    auth: {
+      getSavedLogin,
+      saveLogin,
+      rememberEmail: vi.fn(async () => true),
+      markSignedOut: vi.fn(async () => undefined),
+      clearLogin,
+      signInWithSaved: vi.fn(async () => ({ ok: false })),
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...codeCapabilities, emailCode: false });
+  vi.mocked(authClient.signIn.email).mockResolvedValue({ data: {}, error: null } as never);
+
+  await render();
+  const checkbox = host.querySelector<HTMLInputElement>("#remember-me")!;
+  expect(checkbox).not.toBeNull();
+  expect(checkbox.checked).toBe(true);
+
+  await enter(host.querySelector('input[name="email"]'), "david@example.com");
+  await enter(host.querySelector('input[type="password"]'), "my-secret-pass");
+  await submit();
+
+  expect(authClient.signIn.email).toHaveBeenCalledWith({
+    email: "david@example.com",
+    password: "my-secret-pass",
+    rememberMe: true,
+  });
+  expect(saveLogin).toHaveBeenCalledWith({
+    email: "david@example.com",
+    password: "my-secret-pass",
+    rememberMe: true,
+  });
+
+  // Re-render and uncheck Remember me.
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await render();
+  const unchecked = host.querySelector<HTMLInputElement>("#remember-me")!;
+  await act(async () => unchecked.click());
+  expect(unchecked.checked).toBe(false);
+  await enter(host.querySelector('input[name="email"]'), "david@example.com");
+  await enter(host.querySelector('input[type="password"]'), "my-secret-pass");
+  await submit();
+
+  expect(authClient.signIn.email).toHaveBeenLastCalledWith({
+    email: "david@example.com",
+    password: "my-secret-pass",
+    rememberMe: false,
+  });
+  expect(clearLogin).toHaveBeenCalledOnce();
+});
+
+it("auto-signs in on desktop using saved credentials when available", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  const signInWithSaved = vi.fn(async () => ({ ok: true }));
+  window.rakazoDesktop = {
+    auth: {
+      getSavedLogin: vi.fn(async () => ({
+        email: "david@example.com",
+        hasPassword: true,
+        autoSignIn: true,
+        rememberMe: true,
+      })),
+      saveLogin: vi.fn(async () => true),
+      rememberEmail: vi.fn(async () => true),
+      markSignedOut: vi.fn(async () => undefined),
+      clearLogin: vi.fn(async () => undefined),
+      signInWithSaved,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...codeCapabilities, emailCode: false });
+
+  try {
+    await render("in", "/sign-in?next=%2Fapp");
+    await vi.waitFor(() => expect(signInWithSaved).toHaveBeenCalledOnce());
+    expect(assign).toHaveBeenCalledWith("/app");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("pre-fills email and offers 1-click sign-in after manual sign-out without auto-submitting", async () => {
+  sessionStorage.setItem("rakazo.manual-sign-out", "1");
+  const signInWithSaved = vi.fn(async () => ({ ok: true }));
+  window.rakazoDesktop = {
+    auth: {
+      getSavedLogin: vi.fn(async () => ({
+        email: "david@example.com",
+        hasPassword: true,
+        autoSignIn: false,
+        rememberMe: true,
+      })),
+      saveLogin: vi.fn(async () => true),
+      rememberEmail: vi.fn(async () => true),
+      markSignedOut: vi.fn(async () => undefined),
+      clearLogin: vi.fn(async () => undefined),
+      signInWithSaved,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...codeCapabilities, emailCode: false });
+
+  await render();
+  expect(signInWithSaved).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>('input[name="email"]')!.value).toBe(
+    "david@example.com",
+  );
+  expect(button("Continue as david@example.com")).toBeDefined();
+});
+
+it("clears stale saved credentials when auto-sign-in fails with invalidCredentials", async () => {
+  const signInWithSaved = vi.fn(async () => ({
+    ok: false,
+    invalidCredentials: true,
+    error: "Invalid email or password",
+  }));
+  window.rakazoDesktop = {
+    auth: {
+      getSavedLogin: vi.fn(async () => ({
+        email: "david@example.com",
+        hasPassword: true,
+        autoSignIn: true,
+        rememberMe: true,
+      })),
+      saveLogin: vi.fn(async () => true),
+      rememberEmail: vi.fn(async () => true),
+      markSignedOut: vi.fn(async () => undefined),
+      clearLogin: vi.fn(async () => undefined),
+      signInWithSaved,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...codeCapabilities, emailCode: false });
+
+  await render();
+  await vi.waitFor(() => expect(signInWithSaved).toHaveBeenCalledOnce());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Invalid email or password");
+  expect(host.querySelector<HTMLInputElement>('input[name="email"]')!.value).toBe(
+    "david@example.com",
+  );
+  expect(button("Continue as david@example.com")).toBeUndefined();
 });

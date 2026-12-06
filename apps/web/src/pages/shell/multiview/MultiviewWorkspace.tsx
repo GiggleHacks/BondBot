@@ -14,17 +14,21 @@ import {
   X,
 } from "lucide-react";
 import type { TouchEvent as ReactTouchEvent, RefObject } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionBars } from "../../../components/ConnectionBars";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import type { SpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { FleetWallGridCount } from "../fleet/FleetWallView";
+import { FleetWallView } from "../fleet/FleetWallView";
+import type { SquadPreset } from "../fleet/fleet-presets";
+import { SquadPresetsMenu } from "../fleet/SquadPresetsMenu";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewDropTarget, useRosterDraggedBotId } from "./MultiviewDropTarget";
 import { MultiviewTile } from "./MultiviewTile";
-import type { MultiviewCount } from "./multiview-state";
+import type { MultiviewCount, MultiviewSpaceConfig } from "./multiview-state";
 import {
   MULTIVIEW_MAX_TILES,
   mobileMultiviewPageCount,
@@ -118,7 +122,9 @@ export function MultiviewWorkspace({
   }, [spaceId]);
 
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
-  const liveBotCount = useMemo(() => bots.filter((bot) => !bot.archivedAt).length, [bots]);
+  const liveBots = useMemo(() => bots.filter((bot) => !bot.archivedAt), [bots]);
+  const liveBotCount = liveBots.length;
+  const wallGridMode: FleetWallGridCount | null = !isMobile ? (config.wallGridMode ?? null) : null;
   const draggedBotId = useRosterDraggedBotId();
   // The sidebar also lists other Spaces' bots, which have no tile here.
   const droppedBot = draggedBotId ? botsById.get(draggedBotId) : undefined;
@@ -127,9 +133,81 @@ export function MultiviewWorkspace({
   const mobilePages = mobileMultiviewPageCount(tileIds.length);
   const clampedMobilePage = mobilePage >= mobilePages ? 0 : mobilePage;
   const visibleIds = isMobile ? visibleMobileTileIds(tileIds, clampedMobilePage) : tileIds;
-  const visibleBots = visibleIds
-    .map((id) => botsById.get(id))
-    .filter((bot): bot is Bot => Boolean(bot));
+  const visibleBots = useMemo(
+    () => visibleIds.map((id) => botsById.get(id)).filter((bot): bot is Bot => Boolean(bot)),
+    [visibleIds, botsById],
+  );
+
+  const handleApplyPreset = useCallback(
+    (preset: SquadPreset) => {
+      updateConfig((prev) => {
+        if (preset.gridMode === 9 || preset.gridMode === 16 || preset.gridMode === 25) {
+          return {
+            ...prev,
+            layout: preset.layout,
+            wallGridMode: preset.gridMode,
+            tileBotIds: preset.tileBotIds.length ? preset.tileBotIds : prev.tileBotIds,
+          };
+        }
+        return {
+          ...prev,
+          layout: preset.layout,
+          wallGridMode: null,
+          tileBotIds: resizeMultiviewTiles(preset.tileBotIds, preset.gridMode, bots, activeBotId),
+        };
+      });
+    },
+    [activeBotId, bots, updateConfig],
+  );
+
+  const handlePromoteWallBot = useCallback(
+    (botId: string) => {
+      updateConfig((prev) => ({
+        ...prev,
+        wallGridMode: null,
+        tileBotIds: prev.tileBotIds.includes(botId)
+          ? prev.tileBotIds
+          : [botId, ...prev.tileBotIds].slice(0, MULTIVIEW_MAX_TILES),
+      }));
+      onMaximize(botId);
+    },
+    [onMaximize, updateConfig],
+  );
+
+  const updateConfigRef = useRef(updateConfig);
+  updateConfigRef.current = updateConfig;
+  const tileIdsRef = useRef(tileIds);
+  tileIdsRef.current = tileIds;
+
+  const toggleScreenByBot = useCallback((botId: string) => {
+    updateConfigRef.current((prev) => ({
+      ...prev,
+      closedScreens: prev.closedScreens.includes(botId)
+        ? prev.closedScreens.filter((id) => id !== botId)
+        : [...prev.closedScreens, botId],
+    }));
+  }, []);
+
+  const changeChatHeightByBot = useCallback((botId: string, height: number | undefined) => {
+    updateConfigRef.current((prev) => ({
+      ...prev,
+      chatHeights: withChatHeight(prev.chatHeights, botId, height),
+    }));
+  }, []);
+
+  const swapBotAtSlot = useCallback((slotIndex: number, nextBotId: string) => {
+    updateConfigRef.current((prev) => ({
+      ...prev,
+      tileBotIds: swapMultiviewTile(tileIdsRef.current, slotIndex, nextBotId),
+    }));
+  }, []);
+
+  const removeTileByBot = useCallback((botId: string) => {
+    updateConfigRef.current((prev) => ({
+      ...prev,
+      tileBotIds: removeMultiviewTile(tileIdsRef.current, botId),
+    }));
+  }, []);
 
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
 
@@ -216,7 +294,7 @@ export function MultiviewWorkspace({
             >
               {([2, 3, 4] as const satisfies readonly MultiviewCount[]).map((count) => {
                 if (liveBotCount < count) return null;
-                const activeCount = tileIds.length === count;
+                const activeCount = !wallGridMode && tileIds.length === count;
                 return (
                   <Button
                     key={count}
@@ -227,6 +305,7 @@ export function MultiviewWorkspace({
                     onClick={() =>
                       updateConfig((prev) => ({
                         ...prev,
+                        wallGridMode: null,
                         tileBotIds: resizeMultiviewTiles(tileIds, count, bots, activeBotId),
                       }))
                     }
@@ -236,7 +315,31 @@ export function MultiviewWorkspace({
                   </Button>
                 );
               })}
-              {tileIds.length === 3 && !chats ? (
+              <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-border/80" />
+              {([9, 16, 25] as const satisfies readonly FleetWallGridCount[]).map((wallCount) => {
+                const activeWall = wallGridMode === wallCount;
+                return (
+                  <Button
+                    key={wallCount}
+                    type="button"
+                    variant={activeWall ? "secondary" : "ghost"}
+                    size="xs"
+                    data-testid={`fleet-wall-mode-${wallCount}`}
+                    aria-pressed={activeWall}
+                    title={`Fleet Wall ${wallCount} tiles (${Math.sqrt(wallCount)}x${Math.sqrt(wallCount)})`}
+                    onClick={() =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        wallGridMode: wallCount,
+                      }))
+                    }
+                    className="rounded-full"
+                  >
+                    {wallCount}
+                  </Button>
+                );
+              })}
+              {!wallGridMode && tileIds.length === 3 && !chats ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -261,7 +364,7 @@ export function MultiviewWorkspace({
                   )}
                 </Button>
               ) : null}
-              {tileIds.length === 4 && !chats ? (
+              {!wallGridMode && tileIds.length === 4 && !chats ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -317,34 +420,50 @@ export function MultiviewWorkspace({
         </div>
 
         <div className="app-no-drag flex items-center gap-1.5">
-          <fieldset
-            aria-label={t`Layout`}
-            className="m-0 inline-flex items-center gap-0.5 rounded-full border-0 bg-muted/70 p-0.5"
-          >
-            {(
-              [
-                ["screens", t`Large screens`, PanelTop],
-                ["chats", t`Large chats`, PictureInPicture2],
-                ["text", t`Text only`, MessageSquareText],
-              ] as const
-            ).map(([layout, label, Icon]) => (
-              <Button
-                key={layout}
-                type="button"
-                variant={config.layout === layout ? "secondary" : "ghost"}
-                size="icon-xs"
-                aria-label={label}
-                title={label}
-                aria-pressed={config.layout === layout}
-                onClick={() => updateConfig((prev) => ({ ...prev, layout }))}
-                className="rounded-full"
-              >
-                <Icon size={13} aria-hidden="true" />
-              </Button>
-            ))}
-          </fieldset>
+          {!isMobile ? (
+            <SquadPresetsMenu
+              spaceId={spaceId}
+              tileBotIds={tileIds}
+              gridMode={
+                wallGridMode ?? (Math.min(4, Math.max(2, tileIds.length)) as MultiviewCount)
+              }
+              layout={config.layout}
+              onApplyPreset={handleApplyPreset}
+            />
+          ) : null}
+          {!wallGridMode ? (
+            <fieldset
+              aria-label={t`Layout`}
+              className="m-0 inline-flex items-center gap-0.5 rounded-full border-0 bg-muted/70 p-0.5"
+            >
+              {(
+                [
+                  ["screens", t`Large screens`, PanelTop],
+                  ["chats", t`Large chats`, PictureInPicture2],
+                  ["text", t`Text only`, MessageSquareText],
+                ] as const
+              ).map(([layout, label, Icon]) => (
+                <Button
+                  key={layout}
+                  type="button"
+                  variant={config.layout === layout ? "secondary" : "ghost"}
+                  size="icon-xs"
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={config.layout === layout}
+                  onClick={() => updateConfig((prev) => ({ ...prev, layout }))}
+                  className="rounded-full"
+                >
+                  <Icon size={13} aria-hidden="true" />
+                </Button>
+              ))}
+            </fieldset>
+          ) : null}
           <ConnectionBars />
-          {!isMobile && tileIds.length < MULTIVIEW_MAX_TILES && liveBotCount > tileIds.length ? (
+          {!isMobile &&
+          !wallGridMode &&
+          tileIds.length < MULTIVIEW_MAX_TILES &&
+          liveBotCount > tileIds.length ? (
             <Button
               type="button"
               variant="ghost"
@@ -380,7 +499,7 @@ export function MultiviewWorkspace({
         </div>
       </header>
 
-      {visibleBots.length === 0 ? (
+      {liveBots.length === 0 ? (
         <div className="grid flex-1 place-items-center p-6 text-center">
           <div className="flex flex-col items-center gap-3">
             <p className="text-body text-muted-foreground">{t`Create a bot to open its computer here.`}</p>
@@ -390,6 +509,15 @@ export function MultiviewWorkspace({
             </Button>
           </div>
         </div>
+      ) : wallGridMode ? (
+        <FleetWallView
+          bots={liveBots}
+          gridCount={wallGridMode}
+          covered={drawerOpen || covered || maximizedBotId !== null}
+          vpn={vpn}
+          onPromoteToLive={handlePromoteWallBot}
+          onOpenFullChat={onOpenFullChat}
+        />
       ) : (
         <div
           className={cn(
@@ -405,77 +533,45 @@ export function MultiviewWorkspace({
               visibleBots.length === 3 &&
               config.threeLayout === "featured" &&
               visibleIndex === 0;
-            const showInSlot = (nextBotId: string) =>
-              updateConfig((prev) => ({
-                ...prev,
-                tileBotIds: swapMultiviewTile(tileIds, slotIndex, nextBotId),
-              }));
             return (
-              <div
+              <MultiviewTileSlot
                 key={bot.id}
-                className={cn(
-                  "relative flex min-h-0 min-w-0 flex-col",
-                  featured && "md:row-span-2",
-                )}
-              >
-                <MultiviewTile
-                  bot={bot}
-                  bots={bots}
-                  botsRef={botsRef}
-                  archivedBots={archivedBots}
-                  rpc={rpc}
-                  queries={queries}
-                  meId={meId}
-                  streamReplies={streamReplies}
-                  showToolActivity={showToolActivity}
-                  sandboxProvider={sandboxProvider}
-                  vpn={vpn}
-                  maximizedHere={maximizedBotId === bot.id}
-                  isMobile={isMobile}
-                  layout={config.layout}
-                  screenOnTop={screensInColumns}
-                  screenClosed={config.closedScreens.includes(bot.id)}
-                  onToggleScreen={
-                    config.layout === "text"
-                      ? undefined
-                      : () =>
-                          updateConfig((prev) => ({
-                            ...prev,
-                            closedScreens: prev.closedScreens.includes(bot.id)
-                              ? prev.closedScreens.filter((id) => id !== bot.id)
-                              : [...prev.closedScreens, bot.id],
-                          }))
-                  }
-                  chatHeight={config.chatHeights[bot.id]}
-                  canRemove={tileIds.length > 2}
-                  onChangeChatHeight={(height) =>
-                    updateConfig((prev) => ({
-                      ...prev,
-                      chatHeights: withChatHeight(prev.chatHeights, bot.id, height),
-                    }))
-                  }
-                  onSwapBot={showInSlot}
-                  onRemoveTile={() =>
-                    updateConfig((prev) => ({
-                      ...prev,
-                      tileBotIds: removeMultiviewTile(tileIds, bot.id),
-                    }))
-                  }
-                  onMaximize={onMaximize}
-                  onOpenFullChat={onOpenFullChat}
-                  onOpenBot={onOpenBot}
-                  refreshBots={refreshBots}
-                  onBotUpdated={onBotUpdated}
-                  onUpgrade={onUpgrade}
-                  onSeen={onSeen}
-                  outOfSight={drawerOpen || covered || maximizedBotId !== null}
-                  modelPicker={modelPicker}
-                  onDropFiles={onDropFiles}
-                />
-                {droppableBotId ? (
-                  <MultiviewDropTarget onDrop={() => showInSlot(droppableBotId)} />
-                ) : null}
-              </div>
+                bot={bot}
+                slotIndex={slotIndex}
+                featured={featured}
+                bots={bots}
+                botsRef={botsRef}
+                archivedBots={archivedBots}
+                rpc={rpc}
+                queries={queries}
+                meId={meId}
+                streamReplies={streamReplies}
+                showToolActivity={showToolActivity}
+                sandboxProvider={sandboxProvider}
+                vpn={vpn}
+                maximizedHere={maximizedBotId === bot.id}
+                isMobile={isMobile}
+                layout={config.layout}
+                screenOnTop={screensInColumns}
+                screenClosed={config.closedScreens.includes(bot.id)}
+                chatHeight={config.chatHeights[bot.id]}
+                canRemove={tileIds.length > 2}
+                outOfSight={drawerOpen || covered || maximizedBotId !== null}
+                droppableBotId={droppableBotId}
+                modelPicker={modelPicker}
+                onToggleScreenByBot={toggleScreenByBot}
+                onChangeChatHeightByBot={changeChatHeightByBot}
+                onSwapBotAtSlot={swapBotAtSlot}
+                onRemoveTileByBot={removeTileByBot}
+                onMaximize={onMaximize}
+                onOpenFullChat={onOpenFullChat}
+                onOpenBot={onOpenBot}
+                refreshBots={refreshBots}
+                onBotUpdated={onBotUpdated}
+                onUpgrade={onUpgrade}
+                onSeen={onSeen}
+                onDropFiles={onDropFiles}
+              />
             );
           })}
         </div>
@@ -483,3 +579,134 @@ export function MultiviewWorkspace({
     </main>
   );
 }
+
+const MultiviewTileSlot = memo(function MultiviewTileSlot({
+  bot,
+  slotIndex,
+  featured,
+  bots,
+  botsRef,
+  archivedBots,
+  rpc,
+  queries,
+  meId,
+  streamReplies,
+  showToolActivity,
+  sandboxProvider,
+  vpn,
+  maximizedHere,
+  isMobile,
+  layout,
+  screenOnTop,
+  screenClosed,
+  chatHeight,
+  canRemove,
+  outOfSight,
+  droppableBotId,
+  modelPicker,
+  onToggleScreenByBot,
+  onChangeChatHeightByBot,
+  onSwapBotAtSlot,
+  onRemoveTileByBot,
+  onMaximize,
+  onOpenFullChat,
+  onOpenBot,
+  refreshBots,
+  onBotUpdated,
+  onUpgrade,
+  onSeen,
+  onDropFiles,
+}: {
+  bot: Bot;
+  slotIndex: number;
+  featured: boolean;
+  bots: Bot[];
+  botsRef: RefObject<Bot[]>;
+  archivedBots: Bot[];
+  rpc: ReturnType<typeof createSpaceRpc>;
+  queries: SpaceQueries;
+  meId: string | undefined;
+  streamReplies: boolean;
+  showToolActivity: boolean;
+  sandboxProvider: Me["sandboxProvider"] | undefined;
+  vpn: ComputerVpnController;
+  maximizedHere: boolean;
+  isMobile: boolean;
+  layout: MultiviewSpaceConfig["layout"];
+  screenOnTop: boolean;
+  screenClosed: boolean;
+  chatHeight: number | undefined;
+  canRemove: boolean;
+  outOfSight: boolean;
+  droppableBotId: string | null;
+  modelPicker: { onConnect: () => void } | null;
+  onToggleScreenByBot: (botId: string) => void;
+  onChangeChatHeightByBot: (botId: string, height: number | undefined) => void;
+  onSwapBotAtSlot: (slotIndex: number, nextBotId: string) => void;
+  onRemoveTileByBot: (botId: string) => void;
+  onMaximize: (botId: string) => void;
+  onOpenFullChat: (botId: string) => void;
+  onOpenBot: (botId: string) => void;
+  refreshBots: (includeArchived?: boolean) => Promise<void>;
+  onBotUpdated: (updated: Bot) => void;
+  onUpgrade: () => void;
+  onSeen: (botId: string) => void;
+  onDropFiles?: (bot: Bot, files: FileList) => void;
+}) {
+  const onToggleScreen = useCallback(
+    () => onToggleScreenByBot(bot.id),
+    [bot.id, onToggleScreenByBot],
+  );
+  const onChangeChatHeight = useCallback(
+    (height: number | undefined) => onChangeChatHeightByBot(bot.id, height),
+    [bot.id, onChangeChatHeightByBot],
+  );
+  const onSwapBot = useCallback(
+    (nextBotId: string) => onSwapBotAtSlot(slotIndex, nextBotId),
+    [slotIndex, onSwapBotAtSlot],
+  );
+  const onRemoveTile = useCallback(() => onRemoveTileByBot(bot.id), [bot.id, onRemoveTileByBot]);
+  const onDrop = useCallback(() => {
+    if (droppableBotId) onSwapBotAtSlot(slotIndex, droppableBotId);
+  }, [droppableBotId, onSwapBotAtSlot, slotIndex]);
+
+  return (
+    <div className={cn("relative flex min-h-0 min-w-0 flex-col", featured && "md:row-span-2")}>
+      <MultiviewTile
+        bot={bot}
+        bots={bots}
+        botsRef={botsRef}
+        archivedBots={archivedBots}
+        rpc={rpc}
+        queries={queries}
+        meId={meId}
+        streamReplies={streamReplies}
+        showToolActivity={showToolActivity}
+        sandboxProvider={sandboxProvider}
+        vpn={vpn}
+        maximizedHere={maximizedHere}
+        isMobile={isMobile}
+        layout={layout}
+        screenOnTop={screenOnTop}
+        screenClosed={screenClosed}
+        onToggleScreen={layout === "text" ? undefined : onToggleScreen}
+        chatHeight={chatHeight}
+        canRemove={canRemove}
+        onChangeChatHeight={onChangeChatHeight}
+        onSwapBot={onSwapBot}
+        onRemoveTile={onRemoveTile}
+        onMaximize={onMaximize}
+        onOpenFullChat={onOpenFullChat}
+        onOpenBot={onOpenBot}
+        refreshBots={refreshBots}
+        onBotUpdated={onBotUpdated}
+        onUpgrade={onUpgrade}
+        onSeen={onSeen}
+        outOfSight={outOfSight}
+        modelPicker={modelPicker}
+        onDropFiles={onDropFiles}
+      />
+      {droppableBotId ? <MultiviewDropTarget onDrop={onDrop} /> : null}
+    </div>
+  );
+});

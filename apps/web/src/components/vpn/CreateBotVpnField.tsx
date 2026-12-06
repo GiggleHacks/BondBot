@@ -2,6 +2,7 @@ import type { AddVpnProfilesResult } from "@rakazo/contracts";
 import { Checkbox, Disclosure, Field, FieldLabel, OptionSelect } from "@rakazo/ui-web";
 import { useId, useMemo, useState } from "react";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
+import { CountryFlag } from "../CountryFlag";
 import { useVpnTest } from "./use-vpn-test";
 import { VpnFallbackEditor } from "./VpnFallbackEditor";
 import { VpnTestReadout } from "./VpnTestReadout";
@@ -65,8 +66,26 @@ export function CreateBotVpnField({
   }
 
   const options = [
-    { value: NO_VPN, label: "No VPN" },
-    ...profiles.map((profile) => ({ value: profile.id, label: vpnProfileLabel(profile) })),
+    {
+      value: NO_VPN,
+      label: "No VPN",
+      icon: (
+        <CountryFlag
+          code={overview.hostCountry}
+          className="size-auto h-3 w-4 shrink-0 rounded-[2px] ring-1 ring-white/15"
+        />
+      ),
+    },
+    ...profiles.map((profile) => ({
+      value: profile.id,
+      label: vpnProfileLabel(profile),
+      icon: (
+        <CountryFlag
+          code={profile.countryCode}
+          className="size-auto h-3 w-4 shrink-0 rounded-[2px] ring-1 ring-white/15"
+        />
+      ),
+    })),
   ];
   const selected =
     value.profile && profiles.some((p) => p.id === value.profile) ? value.profile : null;
@@ -80,6 +99,7 @@ export function CreateBotVpnField({
             id={selectId}
             value={selected ?? NO_VPN}
             options={options}
+            showSelectedIcon
             onValueChange={(next) =>
               onChange(
                 next === NO_VPN

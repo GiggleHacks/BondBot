@@ -5,6 +5,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isUpstreamNoticeDismissed } from "../lib/preferences/bondbot-update-pref";
 import { BondBotMark } from "./BondBotMark";
 import type { BondbotUpdateContextValue } from "./bondbot-update/BondbotUpdateProvider";
 import { BondbotUpdateContext } from "./bondbot-update/BondbotUpdateProvider";
@@ -68,6 +69,7 @@ describe("BondBotMark update indicator", () => {
         logTail: null,
       },
       showUpdate: true,
+      showUpstreamNotice: false,
       canOpenPopover: true,
       isUpdating: true,
       reconnecting: false,
@@ -79,6 +81,7 @@ describe("BondBotMark update indicator", () => {
       checkNow: vi.fn(),
       startUpdate,
       skipCurrentUpdate,
+      dismissUpstreamNotice: vi.fn(),
       reloadApp: vi.fn(),
     });
 
@@ -107,5 +110,87 @@ describe("BondBotMark update indicator", () => {
     const cleanup = renderMark(null);
     expect(document.querySelector('[data-testid="bondbot-mark-trigger"]')).toBeNull();
     cleanup();
+  });
+
+  it("shows a quiet dot and upstream section when Rakazo base is significantly ahead", async () => {
+    const dismissUpstreamNotice = vi.fn();
+    const upstream = {
+      repoUrl: "https://github.com/elie222/rakazo",
+      baseCommit: "e6bfe3af38f292175725de64452c579ad0ea860f",
+      baseVersion: "0.20.0",
+      latestVersion: "0.20.0",
+      aheadBy: 195,
+      significant: true,
+      compareUrl:
+        "https://github.com/elie222/rakazo/compare/e6bfe3af38f292175725de64452c579ad0ea860f...main",
+      checkedAt: "2026-12-06T03:00:00.000Z",
+    };
+
+    const cleanup = renderMark({
+      availability: { ...baseAvailability, updateAvailable: false, upstream },
+      job: null,
+      showUpdate: false,
+      showUpstreamNotice: true,
+      canOpenPopover: true,
+      isUpdating: false,
+      reconnecting: false,
+      reloading: false,
+      applyPending: false,
+      applyError: null,
+      checking: false,
+      skippedVersion: null,
+      checkNow: vi.fn(),
+      startUpdate: vi.fn(),
+      skipCurrentUpdate: vi.fn(),
+      dismissUpstreamNotice,
+      reloadApp: vi.fn(),
+    });
+
+    expect(document.querySelector('[data-testid="rakazo-upstream-dot"]')).toBeTruthy();
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="bondbot-mark-trigger"]')?.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="rakazo-upstream-notice"]')).toBeTruthy();
+    });
+
+    const notice = document.querySelector('[data-testid="rakazo-upstream-notice"]')!;
+    expect(notice.textContent).toContain("195 commits ahead");
+    expect(
+      notice.querySelector<HTMLAnchorElement>('[data-testid="rakazo-upstream-compare"]')?.href,
+    ).toBe(upstream.compareUrl);
+
+    await act(async () => {
+      notice.querySelector<HTMLButtonElement>('[data-testid="rakazo-upstream-dismiss"]')?.click();
+    });
+    expect(dismissUpstreamNotice).toHaveBeenCalledOnce();
+    cleanup();
+  });
+
+  it("resurfaces dismissed upstream notice only after another significant wave or release", () => {
+    const base = {
+      repoUrl: "https://github.com/elie222/rakazo",
+      baseCommit: "e6bfe3af38f292175725de64452c579ad0ea860f",
+      baseVersion: "0.20.0",
+      latestVersion: "0.20.0",
+      aheadBy: 195,
+      significant: true,
+      compareUrl:
+        "https://github.com/elie222/rakazo/compare/e6bfe3af38f292175725de64452c579ad0ea860f...main",
+      checkedAt: null,
+    };
+    const dismissed = {
+      baseCommit: base.baseCommit,
+      aheadBy: 195,
+      latestVersion: "0.20.0",
+    };
+
+    expect(isUpstreamNoticeDismissed(base, dismissed)).toBe(true);
+    expect(isUpstreamNoticeDismissed({ ...base, aheadBy: 220 }, dismissed)).toBe(true);
+    expect(isUpstreamNoticeDismissed({ ...base, aheadBy: 245 }, dismissed)).toBe(false);
+    expect(isUpstreamNoticeDismissed({ ...base, latestVersion: "0.21.0" }, dismissed)).toBe(false);
+    expect(isUpstreamNoticeDismissed({ ...base, baseCommit: "newbase123" }, dismissed)).toBe(false);
   });
 });

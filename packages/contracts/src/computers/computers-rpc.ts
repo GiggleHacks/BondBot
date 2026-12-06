@@ -7,6 +7,7 @@ import {
   AddVpnProfilesInputSchema,
   AddVpnProfilesResultSchema,
   BotVpnStatusSchema,
+  ClearVpnCooldownInputSchema,
   ComputerHomeVersionSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
@@ -20,6 +21,8 @@ import {
   ComputerUpdateSchema,
   ComputerVpnOverviewSchema,
   ResolveVpnSwitchPromptInputSchema,
+  RotateComputerVpnInputSchema,
+  RotateComputerVpnResultSchema,
   SetComputerVpnInputSchema,
   VpnProfileIdInputSchema,
   VpnTestResultSchema,
@@ -71,6 +74,12 @@ export const computersRpc = {
     resolveVpnSwitchPrompt: oc
       .input(ResolveVpnSwitchPromptInputSchema)
       .output(ComputerVpnOverviewSchema),
+    /** Rotates a bot's VPN to an unused healthy profile and cools down the previous one. */
+    rotateVpn: oc.input(RotateComputerVpnInputSchema).output(RotateComputerVpnResultSchema),
+    /** Clears cooldown state on a VPN profile so it can be selected immediately. */
+    clearVpnCooldown: oc
+      .input(ClearVpnCooldownInputSchema)
+      .output(z.object({ ok: z.literal(true), cleared: z.boolean() })),
     /** Uploads WireGuard files for this Space's bots; each one that is valid gets a tunnel. */
     addVpnProfiles: oc.input(AddVpnProfilesInputSchema).output(AddVpnProfilesResultSchema),
     removeVpnProfile: oc.input(VpnProfileIdInputSchema).output(z.object({ ok: z.literal(true) })),

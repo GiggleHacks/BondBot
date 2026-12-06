@@ -118,7 +118,8 @@ test("a new bot takes the style and colour picked while creating it", async ({
   await completeOnboarding(page);
   await openNewBot(page);
   const dialog = page.getByTestId("create-bot-dialog");
-  await dialog.getByRole("button", { name: "Echo", exact: true }).click();
+  await dialog.getByTestId("create-bot-style-select").click();
+  await page.getByRole("option", { name: "Echo", exact: true }).click();
   await dialog.getByRole("button", { name: "Color #00C972", exact: true }).click();
   await dialog.getByPlaceholder("Name your Bot").fill("Echo Bot");
   await captureScreenshot(page, testInfo, "new-bot-style");

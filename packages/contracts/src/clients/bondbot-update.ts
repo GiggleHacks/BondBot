@@ -29,6 +29,18 @@ export const BondbotUpdateApplyRequestSchema = z
   })
   .optional();
 
+export const BondbotUpstreamUpdateSchema = z.object({
+  repoUrl: z.string().max(300),
+  baseCommit: z.string().max(64),
+  baseVersion: z.string().max(40).nullable(),
+  latestVersion: z.string().max(40).nullable(),
+  aheadBy: z.number().int().nonnegative(),
+  significant: z.boolean(),
+  compareUrl: z.string().max(400),
+  checkedAt: z.string().nullable(),
+});
+export type BondbotUpstreamUpdate = z.infer<typeof BondbotUpstreamUpdateSchema>;
+
 export const BondbotUpdateAvailabilitySchema = z.object({
   canManage: z.boolean(),
   mode: BondbotUpdateModeSchema,
@@ -46,6 +58,7 @@ export const BondbotUpdateAvailabilitySchema = z.object({
   checkedAt: z.string().nullable(),
   checkError: z.string().max(500).nullable(),
   manualCommands: z.array(z.string().max(400)),
+  upstream: BondbotUpstreamUpdateSchema.nullable().optional(),
 });
 export type BondbotUpdateAvailability = z.infer<typeof BondbotUpdateAvailabilitySchema>;
 

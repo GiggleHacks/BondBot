@@ -1594,6 +1594,120 @@ class CdpClient(page_secrets.CdpClient):
                 self._handle_event(message)
 
 
+GEO_PROFILE_PATH = os.environ.get("RAKAZO_GEO_PROFILE_PATH") or "/tmp/rakazo/geo-profile.json"
+_GEO_CACHE: tuple[float, dict[str, str] | None] | None = None
+
+
+def load_geo_profile() -> dict[str, str] | None:
+    """Read the supervisor-written VPN geo profile (timezone, language, acceptLanguage), cached by mtime."""
+    global _GEO_CACHE
+    try:
+        mtime = os.path.getmtime(GEO_PROFILE_PATH)
+    except OSError:
+        _GEO_CACHE = None
+        return None
+    if _GEO_CACHE is not None and _GEO_CACHE[0] == mtime:
+        return _GEO_CACHE[1]
+    try:
+        with open(GEO_PROFILE_PATH, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, dict):
+            _GEO_CACHE = (mtime, None)
+            return None
+        parsed: dict[str, str] = {}
+        for key in ("timezone", "language", "acceptLanguage", "countryCode"):
+            val = raw.get(key)
+            if isinstance(val, str) and val.strip():
+                parsed[key] = val.strip()
+        result = parsed or None
+    except Exception:  # noqa: BLE001
+        result = None
+    _GEO_CACHE = (mtime, result)
+    return result
+
+
+def _resolve_browser_user_agent(client: CdpClient, session: str) -> str:
+    """Read the browser's real User-Agent so Emulation.setUserAgentOverride keeps UA parity."""
+    try:
+        info = client.call("Browser.getVersion", timeout_s=1.5)
+        ua = info.get("userAgent") if isinstance(info, dict) else None
+        if isinstance(ua, str) and ua.strip():
+            return ua.replace("HeadlessChrome/", "Chrome/").strip()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        eval_res = client.call(
+            "Runtime.evaluate",
+            {"expression": "navigator.userAgent", "returnByValue": True},
+            session_id=session,
+            timeout_s=1.5,
+        )
+        val = ((eval_res or {}).get("result") or {}).get("value")
+        if isinstance(val, str) and val.strip():
+            return val.replace("HeadlessChrome/", "Chrome/").strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+def apply_geo_profile(client: CdpClient | None, session: str | None) -> bool:
+    """Apply VPN-aligned timezone, locale, and Accept-Language overrides to a CDP target session.
+
+    Uses Emulation.setUserAgentOverride with acceptLanguage so both navigator.languages and
+    HTTP Accept-Language stay consistent. Callers must keep `client` open (or rely on the
+    persistent CDP daemon in control.py) so Chromium does not revert overrides on disconnect.
+    """
+    if client is None or not session:
+        return False
+    geo = load_geo_profile()
+    if not geo:
+        return False
+    applied = False
+    tz = geo.get("timezone")
+    if tz:
+        try:
+            client.call("Emulation.setTimezoneOverride", {"timezoneId": tz}, session_id=session, timeout_s=2.0)
+            applied = True
+        except Exception:  # noqa: BLE001
+            pass
+    lang = geo.get("language")
+    if lang:
+        try:
+            client.call("Emulation.setLocaleOverride", {"locale": lang}, session_id=session, timeout_s=2.0)
+            applied = True
+        except Exception:  # noqa: BLE001
+            pass
+    accept_lang = geo.get("acceptLanguage")
+    if accept_lang:
+        ua_applied = False
+        try:
+            ua = _resolve_browser_user_agent(client, session)
+            if ua:
+                client.call(
+                    "Emulation.setUserAgentOverride",
+                    {"userAgent": ua, "acceptLanguage": accept_lang},
+                    session_id=session,
+                    timeout_s=2.0,
+                )
+                ua_applied = True
+                applied = True
+        except Exception:  # noqa: BLE001
+            pass
+        if not ua_applied:
+            try:
+                client.call("Network.enable", {"maxPostDataSize": 1}, session_id=session, timeout_s=2.0)
+                client.call(
+                    "Network.setExtraHTTPHeaders",
+                    {"headers": {"Accept-Language": accept_lang}},
+                    session_id=session,
+                    timeout_s=2.0,
+                )
+                applied = True
+            except Exception:  # noqa: BLE001
+                pass
+    return applied
+
+
 class PageLoad:
     """Chromium's own record of the page's load, which covers requests made before agent-browser attached."""
 
@@ -1608,6 +1722,7 @@ class PageLoad:
             self.client.call("Page.enable", session_id=self.session, timeout_s=2.0)
             # Enabling lifecycle events replays the ones the current document has already reached.
             self.client.call("Page.setLifecycleEventsEnabled", {"enabled": True}, session_id=self.session, timeout_s=2.0)
+            apply_geo_profile(self.client, self.session)
         except Exception:  # noqa: BLE001
             self.session = None
 
@@ -2675,9 +2790,15 @@ def browser_health(tab_count: int | None) -> dict[str, Any]:
     return {"browserHealth": health}
 
 
-def run(argv: list[str]) -> int:
-    stdin_args = read_stdin_line() if os.environ.get("RAKAZO_BROWSER_ARGS_STDIN") == "1" else None
-    if os.environ.get("RAKAZO_BROWSER_WATCH_STDIN") == "1":
+def run(argv: list[str], *, in_process_args: dict[str, Any] | None = None,
+        in_process_port: int | None = None) -> int:
+    global STARTED
+    STARTED = time.monotonic()
+    stdin_args = (
+        None if in_process_args is not None
+        else (read_stdin_line() if os.environ.get("RAKAZO_BROWSER_ARGS_STDIN") == "1" else None)
+    )
+    if in_process_args is None and os.environ.get("RAKAZO_BROWSER_WATCH_STDIN") == "1":
         threading.Thread(target=exit_when_stdin_closes, daemon=True).start()
     if len(argv) < 2:
         print(json.dumps({"ok": False, "error": "usage: rakazo-page-browser <command> [json-args]",
@@ -2687,8 +2808,11 @@ def run(argv: list[str]) -> int:
     if command not in ("navigate", "snapshot", "act", "finish", "purchase_check"):
         print(json.dumps({"ok": False, "error": f"unknown command: {command}", "fallback": "computer_act"}))
         return 2
-    raw_args = stdin_args if stdin_args is not None else (argv[2] if len(argv) >= 3 else "")
-    args: dict[str, Any] = json.loads(raw_args) if raw_args.strip() else {}
+    if in_process_args is not None:
+        args: dict[str, Any] = in_process_args
+    else:
+        raw_args = stdin_args if stdin_args is not None else (argv[2] if len(argv) >= 3 else "")
+        args = json.loads(raw_args) if raw_args.strip() else {}
     if command == "finish":
         try:
             finish_later(args.get("downloads") or [])
@@ -2696,7 +2820,7 @@ def run(argv: list[str]) -> int:
             print(json.dumps({"downloads": [{"error": DOWNLOAD_FAILED}]}))
             return 1
         return 0
-    port = cdp_port()
+    port = in_process_port if in_process_port is not None else cdp_port()
     downloads: Downloads | None = None
     client: CdpClient | None = None
     saved: list[dict[str, Any]] = []
@@ -2770,7 +2894,23 @@ def run(argv: list[str]) -> int:
             frame = client.call("Page.getFrameTree", session_id=session)["frameTree"]["frame"]
             client.download_frame = frame["id"]
             client.call("Network.enable", {"maxPostDataSize": 1}, session_id=session)
+            apply_geo_profile(client, session)
             page.downloads = downloads
+        elif load_geo_profile():
+            # Keep `client` connected for the full duration of this command so Chromium does not
+            # immediately revert Emulation overrides before navigate/act/snapshot run. Persistent
+            # cross-command overrides are held by the long-lived CDP daemon in control.py.
+            try:
+                client = CdpClient(discover_ws_url(port))
+                client.connect()
+                geo_session = client.call(
+                    "Target.attachToTarget", {"targetId": target, "flatten": True}, timeout_s=2.0
+                )["sessionId"]
+                apply_geo_profile(client, geo_session)
+            except Exception:  # noqa: BLE001
+                if client is not None:
+                    client.close()
+                    client = None
         if command == "navigate":
             result = page.navigate(str(args.get("url") or ""), opened=opened)
         elif command == "purchase_check":

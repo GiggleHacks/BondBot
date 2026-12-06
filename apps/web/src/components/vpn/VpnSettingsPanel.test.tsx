@@ -88,8 +88,9 @@ it("shows a retry state when VPN status could not be loaded", async () => {
   }
 });
 
-it("lets users ignore non-leak privacy warnings in Settings › VPN while keeping leak warnings non-ignorable", async () => {
-  const ignoreOpsecWarning = vi.fn();
+it("lets users dismiss individual or all non-leak privacy warnings in Settings › VPN", async () => {
+  const dismissOpsecWarning = vi.fn();
+  const dismissAllOpsecWarnings = vi.fn();
   const { container, cleanup } = await renderPanel({
     overview: {
       supported: true,
@@ -102,7 +103,8 @@ it("lets users ignore non-leak privacy warnings in Settings › VPN while keepin
     pendingBotId: null,
     refreshVpn: vi.fn(async () => undefined),
     setBotVpn: vi.fn(async () => null),
-    ignoreOpsecWarning,
+    dismissOpsecWarning,
+    dismissAllOpsecWarnings,
     opsec: [
       {
         id: "shared-ip:ip:203.0.113.9:a,b",
@@ -110,6 +112,13 @@ it("lets users ignore non-leak privacy warnings in Settings › VPN while keepin
         tone: "warning",
         botIds: ["a", "b"],
         message: "Warning: These two bots are sharing the same IP address: A and B.",
+      },
+      {
+        id: "no-vpn:d",
+        kind: "no-vpn",
+        tone: "warning",
+        botIds: ["d"],
+        message: "D has no VPN: sites see the server's own IP.",
       },
       {
         id: "leak:c",
@@ -124,12 +133,22 @@ it("lets users ignore non-leak privacy warnings in Settings › VPN while keepin
   try {
     const warningsBox = container.querySelector('[data-testid="vpn-opsec-warnings"]');
     expect(warningsBox?.textContent).toContain("sharing the same IP address: A and B");
-    const ignoreButtons = container.querySelectorAll<HTMLButtonElement>(
-      '[data-testid="opsec-ignore-button"]',
+    const dismissButtons = container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="opsec-dismiss-button"]',
     );
-    expect(ignoreButtons).toHaveLength(1);
-    await act(async () => ignoreButtons[0]?.click());
-    expect(ignoreOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:a,b");
+    expect(dismissButtons).toHaveLength(2);
+    await act(async () => dismissButtons[0]?.click());
+    expect(dismissOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:a,b");
+
+    const dismissAllButton = container.querySelector<HTMLButtonElement>(
+      '[data-testid="vpn-dismiss-all-warnings"]',
+    );
+    expect(dismissAllButton?.textContent).toBe("Dismiss all");
+    await act(async () => dismissAllButton?.click());
+    expect(dismissAllOpsecWarnings).toHaveBeenCalledWith([
+      "shared-ip:ip:203.0.113.9:a,b",
+      "no-vpn:d",
+    ]);
   } finally {
     await cleanup();
   }

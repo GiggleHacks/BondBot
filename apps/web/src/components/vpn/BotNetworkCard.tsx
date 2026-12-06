@@ -1,21 +1,57 @@
 // Local addition (BondBot): the bot panel's Network card. Where the bot's traffic comes out, how
 // it gets there, and any privacy warning about it.
-import { Button, cn, useCopyText } from "@rakazo/ui-web";
-import { Check, Copy } from "lucide-react";
+import { Button, cn, Tooltip, TooltipContent, TooltipTrigger, useCopyText } from "@rakazo/ui-web";
+import { Check, Copy, Monitor, RefreshCw, ShieldCheck, ShieldOff, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
 import { CountryFlag } from "../CountryFlag";
-import { OpsecWarningNotice } from "./OpsecWarningNotice";
+import { OpsecWarningList } from "./OpsecWarningNotice";
 import { countryNameFor, vpnProfileLabel } from "./vpn-labels";
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function StatusBadge({
+  label,
+  className,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  className?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const trigger = onClick ? (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-label font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  ) : (
+    <span
+      title={label}
+      className={cn(
+        "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-label font-medium outline-none",
+        className,
+      )}
+    >
+      {children}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+
   return (
-    <div className="flex min-h-9 items-center justify-between gap-3 py-1">
-      <span className="text-body-sm text-muted-foreground">{label}</span>
-      <span className="flex min-w-0 items-center gap-1.5 text-body-sm text-foreground">
-        {children}
-      </span>
-    </div>
+    <Tooltip>
+      <TooltipTrigger render={trigger} />
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -62,81 +98,152 @@ export function BotNetworkCard({
     // A dropped VPN already has its own alert at the top of the panel.
     (warning) => warning.kind !== "leak" && warning.botIds.includes(botId),
   );
+  const canToggleKillSwitch = Boolean(overview.killSwitchAvailable && status.vpnProfile);
+  const killSwitchBusy = vpn.pendingBotId === botId;
+  const killSwitchLabel = status.vpnLocked
+    ? "Kill Switch on: never online without the VPN"
+    : "Kill Switch off";
+  const backupsLabel = fallbackLabels.length
+    ? `Backups: ${fallbackLabels.join(", ")} (${status.autoFallback ? "auto" : "ask first"})`
+    : "No backup VPNs (ask before switching)";
+  const computerModeLabel =
+    status.computerMode === "team" ? "Team computer (shares its IP)" : "Own computer";
+
+  const dotTone =
+    status.state === "vpn"
+      ? "bg-success"
+      : status.state === "fallback" || status.state === "direct"
+        ? "bg-warning"
+        : status.state === "blocked"
+          ? "bg-destructive"
+          : "bg-muted-foreground/50";
 
   return (
     <div data-testid="bot-network-card" className="space-y-2">
-      <div className="rounded-xl bg-muted/50 px-4 py-1">
-        <Row label="Public IP">
-          {exitIp ? (
-            <>
-              <span className="truncate font-mono tabular-nums" data-testid="bot-network-ip">
+      <div className="rounded-xl bg-muted/50 px-3.5 py-2.5 space-y-2">
+        <div className="flex min-h-7 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-body-sm">
+            {country ? (
+              <span
+                className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground"
+                title={countryNameFor(country)}
+              >
+                <CountryFlag code={country} />
+                <span>{countryNameFor(country)}</span>
+              </span>
+            ) : null}
+            {exitIp ? (
+              <span
+                className="truncate font-mono tabular-nums text-foreground"
+                data-testid="bot-network-ip"
+              >
                 {exitIp}
               </span>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Copy IP address"
-                onClick={() => void copy(exitIp)}
-              >
-                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              </Button>
-            </>
-          ) : (
-            <span className="text-muted-foreground">
-              {status.state === "stopped" ? "Computer asleep" : "None"}
-            </span>
-          )}
-        </Row>
-        {country ? (
-          <Row label="Country">
-            <CountryFlag code={country} />
-            <span className="truncate">{countryNameFor(country)}</span>
-          </Row>
-        ) : null}
-        <Row label="Route">
-          <span
-            className={cn(
-              "shrink-0",
-              status.state === "vpn" && "text-success",
-              (status.state === "fallback" || status.state === "direct") && "text-warning",
+            ) : (
+              <span className="text-muted-foreground">
+                {status.state === "stopped" ? "Computer asleep" : "No public IP"}
+              </span>
             )}
-          >
-            {route}
-          </span>
-          {routeDetail ? (
-            <span className="truncate text-muted-foreground">{routeDetail}</span>
+          </div>
+          {exitIp ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Copy IP address"
+              onClick={() => void copy(exitIp)}
+            >
+              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            </Button>
           ) : null}
-        </Row>
-        <Row label="Kill Switch">
-          <span className="text-muted-foreground">
-            {status.vpnLocked ? "On: never online without the VPN" : "Off"}
-          </span>
-        </Row>
-        {status.vpnProfile ? (
-          <Row label="Backups">
-            <span className="truncate text-muted-foreground">
-              {fallbackLabels.length
-                ? `${fallbackLabels.join(", ")} (${status.autoFallback ? "auto" : "ask first"})`
-                : "None (ask before switching)"}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-body-sm">
+            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone)} />
+            <span
+              className={cn(
+                "shrink-0 font-medium",
+                status.state === "vpn" && "text-success",
+                (status.state === "fallback" || status.state === "direct") && "text-warning",
+                status.state === "blocked" && "text-foreground",
+              )}
+            >
+              {route}
             </span>
-          </Row>
-        ) : null}
-        <Row label="Computer">
-          <span className="truncate text-muted-foreground">
-            {status.computerMode === "team" ? "Team computer (shares its IP)" : "Own computer"}
-          </span>
-        </Row>
+            {routeDetail ? (
+              <span className="truncate text-muted-foreground">{routeDetail}</span>
+            ) : null}
+            {profile?.latencyMs != null ? (
+              <span className="shrink-0 text-label text-muted-foreground tabular-nums">
+                {profile.latencyMs}ms
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <StatusBadge
+              label={killSwitchLabel}
+              disabled={killSwitchBusy}
+              onClick={
+                canToggleKillSwitch
+                  ? () =>
+                      void vpn.setBotVpn({
+                        botId,
+                        profile: status.vpnProfile,
+                        locked: !status.vpnLocked,
+                        fallbackProfiles: status.fallbackProfiles,
+                        autoFallback: status.autoFallback,
+                      })
+                  : undefined
+              }
+              className={
+                status.vpnLocked
+                  ? "bg-success/15 text-success hover:bg-success/25"
+                  : "bg-background/60 text-muted-foreground hover:bg-background"
+              }
+            >
+              {status.vpnLocked ? (
+                <ShieldCheck className="size-3.5" aria-hidden />
+              ) : (
+                <ShieldOff className="size-3.5" aria-hidden />
+              )}
+            </StatusBadge>
+
+            {status.vpnProfile ? (
+              <StatusBadge label={backupsLabel} className="bg-background/60 text-muted-foreground">
+                <RefreshCw className="size-3.5" aria-hidden />
+                <span className="tabular-nums">{fallbackLabels.length}</span>
+              </StatusBadge>
+            ) : null}
+
+            <StatusBadge
+              label={computerModeLabel}
+              className="bg-background/60 text-muted-foreground"
+            >
+              {status.computerMode === "team" ? (
+                <Users className="size-3.5" aria-hidden />
+              ) : (
+                <Monitor className="size-3.5" aria-hidden />
+              )}
+            </StatusBadge>
+
+            {changeVpn
+              ? changeVpn(
+                  <Button variant="outline" size="xs" className="ms-0.5 text-label">
+                    Change VPN
+                  </Button>,
+                )
+              : null}
+          </div>
+        </div>
       </div>
-      {warnings.map((warning) => (
-        <OpsecWarningNotice key={warning.id} warning={warning} onIgnore={vpn.ignoreOpsecWarning} />
-      ))}
-      {changeVpn
-        ? changeVpn(
-            <Button variant="outline" size="sm">
-              Change VPN
-            </Button>,
-          )
-        : null}
+      <OpsecWarningList
+        warnings={warnings}
+        onDismiss={vpn.dismissOpsecWarning}
+        onDismissAll={vpn.dismissAllOpsecWarnings}
+        minForDismissAll={2}
+        dismissAllTestId="network-card-dismiss-all-warnings"
+      />
     </div>
   );
 }

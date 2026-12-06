@@ -51,6 +51,12 @@ describe("bundled desktop renderer", () => {
   it("assigns cache and content metadata", () => {
     expect(contentType("index.html")).toBe("text/html; charset=utf-8");
     expect(contentType("app.woff2")).toBe("font/woff2");
+    expect(contentType("avatar.webp")).toBe("image/webp");
+    expect(contentType("hero.avif")).toBe("image/avif");
+    expect(contentType("voice.m4a")).toBe("audio/mp4");
+    expect(contentType("ring.ogg")).toBe("audio/ogg");
+    expect(contentType("alert.wav")).toBe("audio/wav");
+    expect(contentType("engine.wasm")).toBe("application/wasm");
     expect(immutableRendererAsset(path.join(root, "assets/app-123.js"))).toBe(true);
     expect(immutableRendererAsset(path.join(root, "index.html"))).toBe(false);
   });

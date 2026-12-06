@@ -7,7 +7,7 @@ import {
   signupRequiresEmailVerification,
   suggestEmailCorrection,
 } from "@rakazo/core";
-import { Button, Field, FieldGroup, FieldLabel, Input, Label } from "@rakazo/ui-web";
+import { Button, Checkbox, Field, FieldGroup, FieldLabel, Input, Label } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -25,6 +25,11 @@ import {
   readFirstAccountSetupToken,
   storeFirstAccountSetupToken,
 } from "../../lib/auth/first-account-token";
+import {
+  readLastLoginEmail,
+  readRememberMePreference,
+  writeRememberMePreference,
+} from "../../lib/auth/remember-login";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
@@ -34,6 +39,9 @@ import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
 import "./landing/landing.css";
 import { CodeBackdrop } from "./landing/CodeBackdrop";
 import { RobotBackdrop } from "./landing/RobotBackdrop";
+import { useDesktopSavedLogin } from "./use-desktop-saved-login";
+
+export { PasswordResetPage } from "./PasswordResetPage";
 
 type AuthMode = "in" | "up" | "forgot";
 
@@ -61,9 +69,11 @@ export function AuthPage({
   kept.delete("error");
   if (next) kept.set("next", next);
   const nextQuery = kept.toString() ? `?${kept}` : "";
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => (mode === "up" ? "" : readLastLoginEmail()));
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [rememberMe, setRememberMe] = useState(() => readRememberMePreference());
+  const emailEditedRef = useRef(false);
   // A 6-digit PIN in place of the password. It is sent and stored as the password.
   const [usePin, setUsePin] = useState(false);
   const setupPage = mode !== "forgot" && !at;
@@ -189,9 +199,30 @@ export function AuthPage({
   }, [onlyProvider]);
 
   function updateEmail(value: string) {
+    emailEditedRef.current = true;
     setEmail(value);
     setEmailBlurred(false);
   }
+
+  function updateRememberMe(checked: boolean) {
+    setRememberMe(checked);
+    writeRememberMePreference(checked);
+  }
+
+  const { savedLogin, persistRememberedLogin, signInWithSavedCredentials } = useDesktopSavedLogin({
+    mode,
+    next,
+    firstAccountSetup,
+    passwordAuth: reset?.passwordAuth,
+    rememberMe,
+    setRememberMe,
+    setEmail,
+    emailEditedRef,
+    entering,
+    enterApp,
+    setPending,
+    setError,
+  });
 
   function clearSetupToken() {
     storeFirstAccountSetupToken(null);
@@ -269,12 +300,17 @@ export function AuthPage({
         }
         setupAccountCreated = true;
         storeFirstAccountSetupToken(null);
-        const result = await authClient.signIn.email({ email: email.trim(), password });
+        const result = await authClient.signIn.email({
+          email: email.trim(),
+          password,
+          rememberMe,
+        });
         setCapturedSetupToken(null);
         if (result.error) {
           goToSetupSignIn(true);
           return;
         }
+        await persistRememberedLogin(email, password);
         enterApp();
         return;
       }
@@ -315,11 +351,12 @@ export function AuthPage({
               password,
               name: name || trimmedEmail.split("@")[0] || "User",
             })
-          : await authClient.signIn.email({ email: trimmedEmail, password });
+          : await authClient.signIn.email({ email: trimmedEmail, password, rememberMe });
       if (result.error) {
         setError(authErrorText(result.error, t`Could not continue`));
         return;
       }
+      await persistRememberedLogin(trimmedEmail, password);
       if (mode === "up" && signupRequiresEmailVerification(result.data)) {
         setSearchParams({ verify: "email", ...(next ? { next } : {}) });
         return;
@@ -354,6 +391,7 @@ export function AuthPage({
         setCode("");
         return;
       }
+      await persistRememberedLogin(trimmedEmail);
       enterApp();
     } catch {
       setError(t`Could not reach the server`);
@@ -477,6 +515,20 @@ export function AuthPage({
                 />
               </Field>
             </FieldGroup>
+            <div className="mt-3 flex w-full items-center gap-2">
+              <Checkbox
+                id="setup-remember-me"
+                checked={rememberMe}
+                disabled={pending}
+                onCheckedChange={(checked) => updateRememberMe(checked === true)}
+              />
+              <Label
+                htmlFor="setup-remember-me"
+                className="cursor-pointer text-body text-muted-foreground"
+              >
+                <Trans>Remember me</Trans>
+              </Label>
+            </div>
             {setupError}
             <Button className={submitClass} type="submit" disabled={pending}>
               <Trans>Create account</Trans>
@@ -711,6 +763,22 @@ export function AuthPage({
                   </div>
                 </div>
               ) : null}
+              {mode === "in" && !codeStep ? (
+                <div className="mt-3 flex w-full items-center gap-2">
+                  <Checkbox
+                    id="remember-me"
+                    checked={rememberMe}
+                    disabled={pending}
+                    onCheckedChange={(checked) => updateRememberMe(checked === true)}
+                  />
+                  <Label
+                    htmlFor="remember-me"
+                    className="cursor-pointer text-body text-muted-foreground"
+                  >
+                    <Trans>Remember me</Trans>
+                  </Label>
+                </div>
+              ) : null}
               {error ? (
                 <p role="alert" className="mt-3 w-full text-body text-destructive">
                   {error}
@@ -734,6 +802,22 @@ export function AuthPage({
                   <Trans>Create account</Trans>
                 )}
               </Button>
+              {mode === "in" &&
+              !codeStep &&
+              savedLogin?.hasPassword &&
+              !savedLogin.autoSignIn &&
+              email.trim().toLowerCase() === savedLogin.email.toLowerCase() ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xl"
+                  disabled={pending}
+                  className={submitClass}
+                  onClick={() => void signInWithSavedCredentials()}
+                >
+                  <Trans>Continue as {savedLogin.email}</Trans>
+                </Button>
+              ) : null}
               {mode === "in" && !codeStep ? (
                 <PasskeySignIn
                   autoFillOnly={presented}
@@ -808,89 +892,6 @@ export function AuthPage({
   );
 }
 
-export function PasswordResetPage() {
-  const { t } = useLingui();
-  const [params] = useSearchParams();
-  const [password, setPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [pending, setPending] = useState(false);
-  const [complete, setComplete] = useState(false);
-  const [error, setError] = useState<string | null>(
-    params.get("error") || !params.get("token") ? t`This reset link is invalid or expired` : null,
-  );
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const token = params.get("token");
-    if (!token) return;
-    if (password !== confirmation) {
-      setError(t`Passwords do not match`);
-      return;
-    }
-    setPending(true);
-    setError(null);
-    try {
-      const result = await authClient.resetPassword({ newPassword: password, token });
-      if (result.error) {
-        setError(authErrorText(result.error, t`Could not reset password`));
-        return;
-      }
-      setComplete(true);
-    } catch {
-      setError(t`Could not reach the server`);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <AuthFrame onSubmit={submit} title={<Trans>Choose a new password</Trans>}>
-      {complete ? (
-        <div role="status" className="w-full text-center">
-          <p className="text-heading3">
-            <Trans>Password updated</Trans>
-          </p>
-          <Link to="/sign-in" className="mt-6 inline-block font-medium">
-            <Trans>Sign in</Trans>
-          </Link>
-        </div>
-      ) : (
-        <>
-          <PasswordField
-            id="new-password"
-            label={t`New password`}
-            value={password}
-            onChange={setPassword}
-          />
-          <PasswordField
-            id="confirm-password"
-            label={t`Confirm password`}
-            value={confirmation}
-            onChange={setConfirmation}
-            className="mt-4"
-          />
-          {error ? (
-            <p role="alert" className="mt-3 w-full text-body text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <Button
-            type="submit"
-            size="xl"
-            disabled={pending || !params.get("token")}
-            className={submitClass}
-          >
-            {pending ? <Trans>Working…</Trans> : <Trans>Reset password</Trans>}
-          </Button>
-          <Link to="/sign-in" className="mt-6 font-medium">
-            <Trans>Back to sign in</Trans>
-          </Link>
-        </>
-      )}
-    </AuthFrame>
-  );
-}
-
 export function AuthFrame({
   title,
   surface = false,
@@ -953,41 +954,6 @@ export function AuthFrame({
           </Button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function PasswordField({
-  id,
-  label,
-  value,
-  onChange,
-  className = "",
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  className?: string;
-}) {
-  return (
-    <div className={`w-full ${className}`}>
-      <Label htmlFor={id} className="text-muted-foreground">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        name={id}
-        autoComplete="new-password"
-        type="password"
-        required
-        minLength={PIN_LENGTH}
-        maxLength={MAX_PASSWORD_LENGTH}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        size="xl"
-        className={fieldClass}
-      />
     </div>
   );
 }

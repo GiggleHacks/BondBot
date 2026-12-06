@@ -3,6 +3,14 @@ import path from "node:path";
 import vm from "node:vm";
 import type { RakazoDesktop, RakazoSetup } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import type { HostBridgeApi } from "../main/host-bridge.js";
+
+type DesktopBridgeWithExtensions = RakazoDesktop & {
+  hostBridge?: HostBridgeApi;
+  server?: NonNullable<RakazoDesktop["server"]> & {
+    onVisibility?: (listener: (state: { visible: boolean }) => void) => () => void;
+  };
+};
 
 function runPreload(
   file: string,
@@ -51,15 +59,20 @@ describe("desktop preload bridge", () => {
     const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
 
     expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
-    const [globalName, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    const [globalName, bridge] = exposeInMainWorld.mock.calls[0] as [
+      string,
+      DesktopBridgeWithExtensions,
+    ];
     expect(globalName).toBe("rakazoDesktop");
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
+      "auth",
       "badge",
       "clipboard",
       "computer",
       "device",
+      "hostBridge",
       "locale",
       "mcpBrowser",
       "menu",
@@ -81,6 +94,12 @@ describe("desktop preload bridge", () => {
     ]);
     expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
 
+    await bridge.auth?.getSavedLogin();
+    await bridge.auth?.saveLogin({ email: "a@b.com", password: "pw", rememberMe: true });
+    await bridge.auth?.rememberEmail("a@b.com");
+    await bridge.auth?.markSignedOut();
+    await bridge.auth?.clearLogin();
+    await bridge.auth?.signInWithSaved();
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");
     expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
@@ -115,7 +134,21 @@ describe("desktop preload bridge", () => {
     await bridge.server!.remove!("https://two.example.com");
     await bridge.server!.switchTo!("https://two.example.com");
     await bridge.server!.setFace!({ name: "Ada", initials: "A", image: null });
+    await bridge.hostBridge!.status();
+    await bridge.hostBridge!.enable();
+    await bridge.hostBridge!.revoke();
+    await bridge.hostBridge!.authorizePath("/workspace");
+    await bridge.hostBridge!.listDirectory("/workspace");
+    await bridge.hostBridge!.readFile("/workspace/README.md");
+    await bridge.hostBridge!.runCommand({ command: "git", args: ["status"], cwd: "/workspace" });
+    await bridge.hostBridge!.auditLog();
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
+      "desktop.auth.getSavedLogin",
+      "desktop.auth.saveLogin",
+      "desktop.auth.rememberEmail",
+      "desktop.auth.markSignedOut",
+      "desktop.auth.clearLogin",
+      "desktop.auth.signInWithSaved",
       "desktop.appIcon.get",
       "desktop.appIcon.set",
       "desktop.badge.set",
@@ -140,6 +173,14 @@ describe("desktop preload bridge", () => {
       "desktop.server.remove",
       "desktop.server.switchTo",
       "desktop.server.setFace",
+      "desktop.hostBridge.status",
+      "desktop.hostBridge.enable",
+      "desktop.hostBridge.revoke",
+      "desktop.hostBridge.authorizePath",
+      "desktop.hostBridge.listDirectory",
+      "desktop.hostBridge.readFile",
+      "desktop.hostBridge.runCommand",
+      "desktop.hostBridge.auditLog",
     ]);
   });
 
@@ -190,6 +231,26 @@ describe("desktop preload bridge", () => {
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.server.transition", expect.any(Function));
+  });
+
+  it("forwards server visibility payloads without leaking the IPC event", () => {
+    const listeners: Array<(event: unknown, payload: unknown) => void> = [];
+    const on = vi.fn((_channel: string, handler: (event: unknown, payload: unknown) => void) => {
+      listeners.push(handler);
+    });
+    const off = vi.fn();
+    const { exposeInMainWorld } = runPreload("preload.cjs", { on, off });
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, DesktopBridgeWithExtensions];
+
+    const received: unknown[] = [];
+    const unsubscribe = bridge.server!.onVisibility!((payload) => received.push(payload));
+    expect(on).toHaveBeenCalledWith("desktop.server.visibility", expect.any(Function));
+    listeners[0]?.({ sender: "ipc-event" }, { visible: false });
+    listeners[0]?.({ sender: "ipc-event" }, { visible: true });
+    expect(received).toEqual([{ visible: false }, { visible: true }]);
+
+    unsubscribe();
+    expect(off).toHaveBeenCalledWith("desktop.server.visibility", expect.any(Function));
   });
 
   it("forwards captured codes without leaking the IPC event to the renderer", () => {

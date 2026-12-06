@@ -58,6 +58,7 @@ import {
   mapProductEvent,
   notifyCommittedEvent,
   notifyRealtime,
+  publishTransientRealtime,
 } from "./event-stream.js";
 import { readMessageBlocks } from "./message-blocks.js";
 import type { RunLease } from "./messages.js";
@@ -104,6 +105,11 @@ export interface AppendEventInput {
   allowCancelledRun?: boolean;
   /** The executing attempt's lease; a superseded attempt cannot write. Never serialized. */
   lease?: RunLease;
+  /**
+   * Broadcast directly via realtime fanout / `pg_notify` without persisting to `events` or
+   * locking `threads.nextEventSeq`. Used for high-frequency streaming updates.
+   */
+  ephemeral?: boolean;
 }
 
 /** Exact transient lifecycle payloads only: unrelated thread metadata must survive. */
@@ -137,6 +143,7 @@ export interface ThreadEvents {
   followOrganizationChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
   answerRunInput(input: AnswerRunInput): Promise<boolean>;
   append(input: AppendEventInput): Promise<ProductEvent>;
+  publishTransient?(input: AppendEventInput): Promise<ProductEvent>;
   claimSteering(input: ClaimSteeringInput): Promise<ClaimedSteeringMessage[]>;
   clearThread(input: ClearThreadInput): Promise<ClearThreadResult>;
   answerTakeoverRequest(input: AnswerTakeoverRequestInput): Promise<boolean>;
@@ -283,6 +290,7 @@ export function createThreadEvents(
       publishOrganizationChange(prisma, realtime, organizationId, alsoUserIds),
     answerRunInput: (input) => answerRunInput(prisma, input, realtime, options.runSecretWriter),
     append: (input) => appendEvent(prisma, input, realtime, options.analytics),
+    publishTransient: (input) => publishTransientEvent(prisma, input, realtime, options.analytics),
     claimSteering: (input) => claimSteering(prisma, input),
     clearThread: (input) => clearThread(prisma, input, realtime),
     answerTakeoverRequest: (input) => answerTakeoverRequest(prisma, input, realtime),
@@ -663,12 +671,54 @@ export async function sendUserMessage(
   };
 }
 
+const EPHEMERAL_STREAM_TYPES = new Set<ProductEvent["type"]>([
+  "thread.progress",
+  "thread.meta",
+  "computer.command",
+]);
+
+/**
+ * Publishes a transient streaming event (`thread.progress`, `thread.meta`, `computer.command`)
+ * directly via realtime fanout / `pg_notify` without locking `threads` or inserting into `events`.
+ * Falls back to durable persistence when realtime is absent or the payload exceeds `pg_notify` limits.
+ */
+export async function publishTransientEvent(
+  prisma: PrismaClient,
+  input: AppendEventInput,
+  realtime?: RealtimeFanout,
+  analytics?: ProductAnalytics,
+): Promise<ProductEvent> {
+  if (realtime && EPHEMERAL_STREAM_TYPES.has(input.type)) {
+    isActivityEvent(input);
+    const payload = sanitizeJsonValue(input.payload);
+    const event: ProductEvent = {
+      id: createRowId(),
+      spaceId: input.spaceId,
+      threadId: input.threadId,
+      botId: input.botId,
+      seq: 0,
+      type: input.type,
+      runId: input.runId,
+      createdAt: new Date().toISOString(),
+      payload,
+      ephemeral: true,
+    };
+    if (await publishTransientRealtime(realtime, event)) {
+      return event;
+    }
+  }
+  return appendEvent(prisma, { ...input, ephemeral: false }, realtime, analytics);
+}
+
 export async function appendEvent(
   prisma: PrismaClient,
   input: AppendEventInput,
   realtime?: RealtimeFanout,
   analytics?: ProductAnalytics,
 ): Promise<ProductEvent> {
+  if (input.ephemeral && realtime && EPHEMERAL_STREAM_TYPES.has(input.type)) {
+    return publishTransientEvent(prisma, input, realtime, analytics);
+  }
   const event = await insertEventAlone(prisma, input);
   if (
     input.runId &&
@@ -699,7 +749,7 @@ async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
   const { runId, lease } = input;
   if (input.type === "run.cancelled" && !runId) throw new RunHistoryWriteError();
   // Unpaired UTF-16 surrogates (e.g. a split emoji high half) are invalid JSON for Postgres.
-  const payload = sanitizeJsonValue(input.payload) as Record<string, unknown>;
+  const payload = sanitizeJsonValue(input.payload);
   const row = {
     id: createRowId(),
     spaceId: input.spaceId,

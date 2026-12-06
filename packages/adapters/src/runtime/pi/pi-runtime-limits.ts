@@ -5,6 +5,8 @@ import { LOCAL_PROVIDER_ID } from "./models/pi-local-provider-id.js";
 
 /** Per-attempt wait for response headers; this does not cap active streaming duration. */
 export const MODEL_STREAM_TIMEOUT_MS = 120_000;
+/** Faster header timeout when fallback models are configured so dead providers fail over quickly. */
+export const MODEL_FAILOVER_STREAM_TIMEOUT_MS = 30_000;
 /** Bound connection establishment independently of response streaming. */
 export const MODEL_CONNECT_TIMEOUT_MS = 30_000;
 /**
@@ -49,6 +51,15 @@ export function modelStreamTimeoutMs(): number {
   return timeoutMsFromEnv(
     process.env.MODEL_STREAM_TIMEOUT_MS,
     MODEL_STREAM_TIMEOUT_MS,
+    1_000,
+    2_147_483_647,
+  );
+}
+
+export function modelFailoverStreamTimeoutMs(): number {
+  return timeoutMsFromEnv(
+    process.env.MODEL_FAILOVER_STREAM_TIMEOUT_MS,
+    MODEL_FAILOVER_STREAM_TIMEOUT_MS,
     1_000,
     2_147_483_647,
   );

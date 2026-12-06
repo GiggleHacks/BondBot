@@ -59,13 +59,18 @@ export async function runModelTurn(
   };
   try {
     if (checkpointLoadError) throw checkpointLoadError;
-    // Recorded only once setup is done, so a setup failure is not charged to the prompt.
+    // Merged pre-stream run metadata write (promptVersion + unpinned resolved model).
     // A label for comparing releases: failing to record it never fails the run.
     await Promise.resolve()
       .then(() =>
         deps.prisma.run.updateMany({
           where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-          data: { promptVersion: promptVersion() },
+          data: {
+            promptVersion: promptVersion(),
+            ...(!hold.run.modelPinned
+              ? { modelProvider: turn.model.runModelProvider, modelId: turn.model.runModelId }
+              : {}),
+          },
         }),
       )
       .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));

@@ -6,6 +6,11 @@ import { uploadSizeFromEnv } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import Docker from "dockerode";
+import {
+  resolveComputerBotvaultUrl,
+  resolveComputerDisplayIdleSec,
+  resolveComputerDisplayMode,
+} from "./computer-display.js";
 import { resolveComputerGpu } from "./computer-gpu.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
@@ -20,6 +25,8 @@ import {
   resolveTeamScreenLimit,
 } from "./computer-spec.js";
 import { resolveComputerSubnets } from "./computer-subnets.js";
+import { resolveComputerGoldenHome } from "./home-snapshots.js";
+import { resolveWarmPoolSize } from "./warm-pool.js";
 
 loadRootEnv();
 
@@ -47,6 +54,11 @@ export function setEffectiveComputerDns(servers: string[] | undefined) {
 export const computerSubnets = resolveComputerSubnets();
 export const computerComputeGpus = resolveComputerComputeGpus();
 export const computerBrowserProxyPacUrl = resolveComputerBrowserProxyPacUrl();
+export const computerDisplayMode = resolveComputerDisplayMode();
+export const computerDisplayIdleSec = resolveComputerDisplayIdleSec();
+export const computerBotvaultUrl = resolveComputerBotvaultUrl();
+export const computerGoldenHome = resolveComputerGoldenHome();
+export const computerWarmPoolSize = resolveWarmPoolSize();
 export const computerMounts = resolveComputerMounts(undefined, [dataDir, dockerSocketPath]);
 // Docker follows symlinks in a bind source, so also check where a locally visible source points.
 assertComputerMountSources(

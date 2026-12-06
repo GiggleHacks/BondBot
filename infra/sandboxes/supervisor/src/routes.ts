@@ -8,7 +8,15 @@ import type Docker from "dockerode";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
+import { registerBrowserRoutes } from "./browser-routes.js";
+import { computerControlEndpoint, controlDesktop, controlPreview } from "./computer-control.js";
+import {
+  computerBotvaultUrlMatches,
+  computerDisplayModeMatches,
+  computerIpv6SysctlsMatch,
+  computerScreenGeometryMatches,
+  screenGeometryForBot,
+} from "./computer-display.js";
 import { computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
 import { computerUsage } from "./computer-limits.js";
 import {
@@ -38,14 +46,16 @@ import {
   hostComputerUser,
   resolveSpaceComputerLimit,
   screenPorts,
-  screenUrlWithToken,
-  xdotoolCommand,
 } from "./computer-spec.js";
 import { computerSudoMatches } from "./computer-sudo.js";
 import {
+  computerBotvaultUrl,
   computerBrowserProxyPacUrl,
   computerComputeGpus,
+  computerDisplayIdleSec,
+  computerDisplayMode,
   computerDns,
+  computerGoldenHome,
   computerGpu,
   computerMounts,
   controlViaLoopback,
@@ -56,14 +66,11 @@ import {
   supervisorToken,
 } from "./context.js";
 import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "./egress.js";
-import {
-  applyContainerActions,
-  observeContainer,
-  runContainerCommand,
-  writeContainerFile,
-  writeContainerFilePart,
-} from "./exec.js";
+import { applyContainerActions, observeContainer, runContainerCommand } from "./exec.js";
+import { registerFileRoutes } from "./file-routes.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
+import { registerHomeSnapshotRoutes } from "./home-snapshot-routes.js";
+import { seedHomeFromGolden } from "./home-snapshots.js";
 import {
   assertBotHomePath,
   ComputerIdentityError,
@@ -82,44 +89,31 @@ import {
   removeBotNetwork,
   removeUnusedComputerNetwork,
 } from "./networks.js";
-import { publishedScreenUrl } from "./readiness.js";
 import { logRequestFailure } from "./request-failures.js";
-import { limitSupervisorRequestBody, supervisorFileWriteSchema } from "./request-limits.js";
+import { limitSupervisorRequestBody } from "./request-limits.js";
+import { registerScreenRoutes } from "./screen-routes.js";
 import {
   computerScreenBoots,
   computerScreens,
-  ensureManagedScreen,
   managedScreen,
-  setInteractiveScreen,
   withComputerScreenLock,
 } from "./screens.js";
 import {
   assertRequestIdentity,
   attemptComputerControl,
+  ComputerControlUnavailableError,
   clearComputerScreenRegistry,
-  completeWarmReleasedScreen,
   computerActionSchema,
   computerCommandEnv,
   controlHandlesActions,
   createComputerWithNameRetry,
-  currentComputerScreens,
   hasValidBearerToken,
-  interactiveScreenCommand,
-  normalizeWorkspaceRelative,
-  pageBrowserNotReady,
   preferComputerControl,
   quiesceBrowserProfilesCommand,
-  refusedCommand,
-  releaseAssignedScreen,
   removeOwnedComputer,
-  screenReleaseStopCommand,
   shouldReplayComputerActions,
-  stopExtraScreenCommand,
-  teardownReleasedScreen,
-  terminalCommand,
-  toSandboxInput,
-  workspaceTarget,
 } from "./supervisor-logic.js";
+import { syncBotVpnGeoOnBoot, verifyBotVpnBeforeStart } from "./vpn-boot.js";
 import { registerVpnRoutes } from "./vpn-routes.js";
 
 const app = new Hono();
@@ -159,6 +153,11 @@ registerVpnRoutes(app);
 app.use("/computers", limitSupervisorRequestBody);
 app.use("/computers/*", limitSupervisorRequestBody);
 
+registerHomeSnapshotRoutes(app);
+registerBrowserRoutes(app);
+registerFileRoutes(app);
+registerScreenRoutes(app);
+
 app.post("/computers", async (c) => {
   const headers = identityHeaders(c);
   const body = z
@@ -177,6 +176,9 @@ app.post("/computers", async (c) => {
     });
     return await withBotLifecycleLock(body.botId, async () => {
       await ensureComputerEgress();
+      const vpnGeo = await verifyBotVpnBeforeStart(body.botId);
+      const disableIpv6 = computerEgressMode === "restricted";
+      const screenGeometry = screenGeometryForBot(body.botId);
       // Docker resolves the render node anew on every start, so check it again now.
       const gpu = computerGpu && resolveComputerGpu();
       const runtimeInfo = await inspectSupervisorContainer();
@@ -282,6 +284,15 @@ app.post("/computers", async (c) => {
           computerLocaleMatches(info.Config.Env, locale) &&
           // And the bot browser's proxy auto-config.
           computerBrowserProxyPacMatches(info.Config.Env, computerBrowserProxyPacUrl) &&
+          // Display lifecycle mode, botvault URL, per-bot screen geometry, and IPv6 sysctls.
+          computerDisplayModeMatches(
+            info.Config.Env,
+            computerDisplayMode,
+            computerDisplayIdleSec,
+          ) &&
+          computerBotvaultUrlMatches(info.Config.Env, computerBotvaultUrl) &&
+          computerScreenGeometryMatches(info.Config.Env, screenGeometry) &&
+          computerIpv6SysctlsMatch(info.HostConfig.Sysctls, disableIpv6) &&
           controlPublishOk &&
           (!storage.homeVolume || homeVolumeMatches(info.HostConfig.Mounts, storage.homeVolume)) &&
           // A computer that cannot rejoin its network is replaced below instead.
@@ -290,6 +301,7 @@ app.post("/computers", async (c) => {
         ) {
           const started = !info.State.Running;
           if (started) await existing.start();
+          await syncBotVpnGeoOnBoot(body.botId, existing, vpnGeo);
           return c.json({
             id: existing.id,
             image: COMPUTER_IMAGE,
@@ -327,6 +339,7 @@ app.post("/computers", async (c) => {
           runtimeInfo || hostUid === undefined || hostGid === undefined || hostUid === 0
             ? COMPUTER_GID
             : hostGid;
+        await seedHomeFromGolden(serviceHomePath, computerGoldenHome);
         await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
         const name = containerNameFor(body.botId);
         const createdNetwork =
@@ -349,6 +362,11 @@ app.post("/computers", async (c) => {
           computeGpus: computerComputeGpus,
           browserProxyPacUrl: computerBrowserProxyPacUrl,
           locale,
+          displayMode: computerDisplayMode,
+          displayIdleSec: computerDisplayIdleSec,
+          botvaultUrl: computerBotvaultUrl,
+          screenGeometry,
+          disableIpv6,
         });
         let container: Docker.Container | undefined;
         const removeNamedComputer = () =>
@@ -378,6 +396,7 @@ app.post("/computers", async (c) => {
             removeNamedComputer,
           );
           await container.start();
+          await syncBotVpnGeoOnBoot(body.botId, container, vpnGeo);
         } catch (error) {
           // Never force removal: a lost start response may hide a running computer.
           // Docker also refuses network removal while any endpoint is attached.
@@ -555,232 +574,122 @@ app.post("/computers/:id/exec", async (c) => {
   });
 });
 
-// The bot's folder in the computer's home that files its page downloads, and PDFs its tabs show, are saved to.
-const downloadFolder = z.string().min(1).max(1024).optional();
-
-app.post("/computers/:id/browser", async (c) => {
+app.get("/computers/:id/preview", async (c) => {
   const headers = identityHeaders(c);
-  // Read eagerly so the Node HTTP adapter observes disconnects during screen setup too.
-  const signal = c.req.raw.signal;
-  signal.throwIfAborted();
-  const parsed = z
-    .discriminatedUnion("command", [
-      z.object({
-        command: z.literal("navigate"),
-        url: z
-          .string()
-          .url()
-          .max(8192)
-          .refine((value) => {
-            if (!URL.canParse(value)) return false;
-            const url = new URL(value);
-            return /^https?:$/.test(url.protocol) && !url.username && !url.password;
-          }),
-        downloads: downloadFolder,
-      }),
-      z.object({
-        command: z.literal("snapshot"),
-        query: z.string().max(200).optional(),
-        downloads: downloadFolder,
-      }),
-      z.object({
-        command: z.literal("purchase_check"),
-        // Only clicks are looked at; `desktop` asks about a click or key on the screen instead.
-        actions: z
-          .array(z.object({ kind: z.string().max(40), ref: z.string().max(200).optional() }))
-          .max(24)
-          .optional(),
-        desktop: z.boolean().optional(),
-        enter: z.boolean().optional(),
-        unplaced: z.boolean().optional(),
-        points: z
-          .array(z.object({ x: z.number().finite(), y: z.number().finite() }))
-          .max(24)
-          .optional(),
-      }),
-      z.object({
-        command: z.literal("act"),
-        downloads: downloadFolder,
-        actions: z
-          .array(
-            z.discriminatedUnion("kind", [
-              z.object({
-                kind: z.literal("click"),
-                ref: z.string().min(1).max(200),
-                // The user approved a purchase click on this site (see rakazo-page-browser).
-                approved: z.boolean().optional(),
-                // Empty for a page without a host (about:blank, data:, file:).
-                site: z.string().max(253).optional(),
-                label: z.string().max(200).optional(),
-                amount: z.string().max(100).optional(),
-              }),
-              z.object({
-                kind: z.literal("upload"),
-                ref: z.string().min(1).max(200),
-                paths: z.array(z.string().min(1).max(1024)).min(1).max(10),
-                roots: z.array(z.string().min(1).max(1024)).max(2).optional(),
-              }),
-              z.object({
-                kind: z.literal("pay_token"),
-                text: z.string().min(1).max(4096),
-                origin: z.string().url().max(2048),
-                merchantAccountId: z.string().min(1).max(128),
-              }),
-              z
-                .object({
-                  kind: z.enum(["fill", "type"]),
-                  ref: z.string().min(1).max(200).optional(),
-                  text: z.string().max(32_000),
-                  origin: z.string().url().max(2048).optional(),
-                  field: z.enum(["username", "password", "card", "code"]).optional(),
-                  cardField: z.enum(["number", "expiry", "cvc", "postal_code"]).optional(),
-                })
-                // The field decides which input types the helper accepts for a saved login or card.
-                .refine((step) => !step.origin || step.field, "A saved login fill needs its field")
-                // A card detail is hidden and checked only when bound to the merchant's origin.
-                .refine(
-                  (step) => step.field !== "card" || step.origin,
-                  "A card fill needs its origin",
-                )
-                // A one-time code goes into one field of the site that asked for it.
-                .refine(
-                  (step) =>
-                    step.field !== "code" || (step.kind === "fill" && step.ref && step.origin),
-                  "A code fill needs its ref and origin",
-                )
-                .refine(
-                  (step) =>
-                    step.cardField
-                      ? step.kind === "fill" && step.field === "card" && !step.ref
-                      : Boolean(step.ref),
-                  "A fill needs either its ref or, for a card, its card field",
-                ),
-            ]),
-          )
-          .min(1)
-          .max(24),
-      }),
-    ])
-    .safeParse(await c.req.json());
-  // Refused here, before anything reaches the computer: the caller learns by this code alone that
-  // nothing ran, and may keep a one-time code for another try.
-  if (!parsed.success) {
-    return c.json(
-      { ok: false, code: "invalid_browser_request", error: "Invalid page browser request" },
-      400,
+  const width = Math.max(
+    64,
+    Math.min(Number(c.req.query("w") ?? c.req.query("width") ?? "480") || 480, 1920),
+  );
+  const quality = Math.max(
+    10,
+    Math.min(Number(c.req.query("q") ?? c.req.query("quality") ?? "65") || 65, 95),
+  );
+  try {
+    const { info, layout } = await managedScreen(
+      c.req.param("id"),
+      headers.botId,
+      headers.spaceId,
+      headers.screenId,
+      headers.screenLeaseId,
+      false,
+      true,
     );
+    const control = computerControlEndpoint(info);
+    if (!control) return c.json({ error: "computer preview unavailable" }, 503);
+    const preview = await controlPreview(control, {
+      display: layout.display,
+      width,
+      quality,
+    });
+    if (preview === "sleeping") return c.body(null, 204);
+    if (!preview) return c.json({ error: "computer preview unavailable" }, 503);
+    return new Response(new Uint8Array(preview.bytes), {
+      status: 200,
+      headers: {
+        "content-type": "image/jpeg",
+        "cache-control": "no-store",
+        "x-preview-width": String(preview.width),
+        "x-preview-height": String(preview.height),
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logRequestFailure(error);
+    return c.json({ error: message }, 500);
   }
-  const body = parsed.data;
-  const carriesSavedLogin =
-    body.command === "act" && body.actions.some((step) => "origin" in step && step.origin);
-  const screen = (reuseRecent: boolean) =>
-    managedScreen(
+});
+
+app.post("/computers/:id/observe", async (c) => {
+  const headers = identityHeaders(c);
+  let format: "png" | "jpeg" | undefined;
+  let quality: number | undefined;
+  try {
+    const raw = await c.req.text();
+    if (raw.trim()) {
+      const parsed = z
+        .object({
+          format: z.enum(["png", "jpeg"]).optional(),
+          quality: z.number().int().min(10).max(95).optional(),
+        })
+        .safeParse(JSON.parse(raw));
+      if (parsed.success) {
+        format = parsed.data.format;
+        quality = parsed.data.quality;
+      }
+    }
+  } catch {
+    // Empty or non-JSON body defaults to PNG observation.
+  }
+  const desktopOptions = format || quality !== undefined ? { format, quality } : undefined;
+  try {
+    let screen = await managedScreen(
       c.req.param("id"),
       headers.botId,
       headers.spaceId,
       headers.screenId,
       headers.screenLeaseId,
       true,
-      reuseRecent,
+      true,
     );
-  const runHelper = ({ container, layout }: Awaited<ReturnType<typeof screen>>) =>
-    runContainerCommand(
-      container,
-      // Arguments go over stdin: origin-bound fills carry saved logins and cards, and argv is
-      // readable by any process in the computer, including the bot's own shell. Other commands
-      // also keep the argv copy so a computer still on an older image keeps working until it is
-      // replaced.
-      [
-        "/usr/local/bin/rakazo-page-browser",
-        body.command,
-        ...(carriesSavedLogin ? [] : [JSON.stringify(body)]),
-      ],
-      {
-        env: [
-          `DISPLAY=${layout.display}`,
-          `RAKAZO_CDP_PORT=${layout.debugPort}`,
-          "HOME=/home/rakazo",
-          "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-          "RAKAZO_BROWSER_WATCH_STDIN=1",
-          "RAKAZO_BROWSER_ARGS_STDIN=1",
-          ...(process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES !== undefined
-            ? [`RAKAZO_BROWSER_UPLOAD_MAX_BYTES=${process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES}`]
-            : []),
-        ],
-        timeoutMs: 25_000,
-        signal,
-        stdin: `${JSON.stringify(body)}\n`,
-      },
-    );
-  try {
-    const reusable = await screen(true);
-    let result = await runHelper(reusable);
-    // A reused screen skipped setup, so a browser that has since exited gets it before one retry. A
-    // purchase check presses nothing and never starts the browser again: no browser has nothing to buy.
-    if (reusable.reused && body.command !== "purchase_check" && pageBrowserNotReady(result))
-      result = await runHelper(await screen(false));
-    // Exit 2 is the page browser refusing the command before touching the page (an older
-    // computer image does not know it). Pass its reply on, as LinuxDesktop does, so a caller
-    // can tell "cannot check" from a check that failed.
-    if (result.code === 2 && Buffer.byteLength(result.stdout) <= 512 * 1024) {
-      const refused = refusedCommand(result.stdout);
-      if (refused) return c.json(refused);
-    }
-    // A nonzero exit or malformed output cannot establish which mutations ran.
-    if (result.code !== 0 || Buffer.byteLength(result.stdout) > 512 * 1024) {
-      throw new Error(
-        /command timed out/.test(result.stderr)
-          ? `Page browser timed out; the page may be busy or blocked by a dialog. ${
-              body.command === "act"
-                ? "Inspect the screen before continuing."
-                : "Retry once before using other tools."
-            }`
-          : "Page browser unavailable or interrupted",
+    const callControl = async (target: typeof screen) => {
+      const control = computerControlEndpoint(target.info);
+      if (!control) return undefined;
+      const result = await controlDesktop(
+        control,
+        [],
+        target.layout.display,
+        target.browserProfile,
+        true,
+        0,
+        desktopOptions,
       );
-    }
-    return c.json(JSON.parse(result.stdout));
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({
-      ok: false,
-      fallback: "computer_act",
-      uncertain: body.command === "act",
-      error:
-        detail && detail !== "Page browser unavailable or interrupted"
-          ? detail
-          : "Page browser unavailable or interrupted. Inspect the screen before continuing.",
-    });
-  }
-});
-
-app.post("/computers/:id/observe", async (c) => {
-  const headers = identityHeaders(c);
-  try {
-    const { container, info, layout, browserProfile } = await managedScreen(
-      c.req.param("id"),
-      headers.botId,
-      headers.spaceId,
-      headers.screenId,
-      headers.screenLeaseId,
-    );
-    const control = computerControlEndpoint(info);
+      if (!result.observation) throw new Error("computer control returned no observation");
+      return result.observation;
+    };
     const observation = await preferComputerControl(
-      control
-        ? async () => {
-            const result = await controlDesktop(
-              control,
-              [],
-              layout.display,
-              browserProfile,
+      async () => {
+        try {
+          const direct = await callControl(screen);
+          if (direct !== undefined) return direct;
+        } catch (error) {
+          if (screen.reused && error instanceof ComputerControlUnavailableError) {
+            screen = await managedScreen(
+              c.req.param("id"),
+              headers.botId,
+              headers.spaceId,
+              headers.screenId,
+              headers.screenLeaseId,
               true,
-              0,
+              false,
             );
-            if (!result.observation) throw new Error("computer control returned no observation");
-            return result.observation;
+            const retried = await callControl(screen);
+            if (retried !== undefined) return retried;
           }
-        : undefined,
-      () => observeContainer(container, layout.display),
+          throw error;
+        }
+        throw new ComputerControlUnavailableError("computer control endpoint unavailable");
+      },
+      () => observeContainer(screen.container, screen.layout.display),
     );
     return c.json(observation);
   } catch (error) {
@@ -797,36 +706,67 @@ app.post("/computers/:id/actions", async (c) => {
       actions: z.array(computerActionSchema).max(24),
       observe: z.boolean().optional(),
       settleMs: z.number().min(0).max(5_000).optional(),
+      format: z.enum(["png", "jpeg"]).optional(),
+      quality: z.number().int().min(10).max(95).optional(),
     })
     .parse(await c.req.json());
+  const desktopOptions =
+    body.format || body.quality !== undefined
+      ? { format: body.format, quality: body.quality }
+      : undefined;
   try {
-    const { container, info, layout, browserProfile } = await managedScreen(
+    let screen = await managedScreen(
       c.req.param("id"),
       headers.botId,
       headers.spaceId,
       headers.screenId,
       headers.screenLeaseId,
+      true,
+      true,
     );
-    const endpoint = computerControlEndpoint(info);
-    const control =
-      endpoint && controlHandlesActions(info.Config.Labels, body.actions) ? endpoint : undefined;
-    const attempt = await attemptComputerControl(
-      control
-        ? () =>
-            controlDesktop(
-              control,
-              body.actions,
-              layout.display,
-              browserProfile,
-              body.observe !== false,
-              body.settleMs ?? 0,
-            )
-        : undefined,
-    );
+    const runControl = (target: typeof screen) => {
+      const endpoint = computerControlEndpoint(target.info);
+      const control =
+        endpoint && controlHandlesActions(target.info.Config.Labels, body.actions)
+          ? endpoint
+          : undefined;
+      return attemptComputerControl(
+        control
+          ? () =>
+              controlDesktop(
+                control,
+                body.actions,
+                target.layout.display,
+                target.browserProfile,
+                body.observe !== false,
+                body.settleMs ?? 0,
+                desktopOptions,
+              )
+          : undefined,
+      );
+    };
+    let attempt = await runControl(screen);
+    if (screen.reused && attempt.status === "unavailable") {
+      screen = await managedScreen(
+        c.req.param("id"),
+        headers.botId,
+        headers.spaceId,
+        headers.screenId,
+        headers.screenLeaseId,
+        true,
+        false,
+      );
+      attempt = await runControl(screen);
+    }
     if (attempt.status === "failed") throw attempt.error;
     const controlResult = attempt.status === "ok" ? attempt.value : undefined;
     if (shouldReplayComputerActions(attempt) && body.actions.length)
-      await applyContainerActions(container, body.actions, layout.display, browserProfile);
+      await applyContainerActions(
+        screen.container,
+        body.actions,
+        screen.layout.display,
+        screen.browserProfile,
+      );
     if (shouldReplayComputerActions(attempt) && body.settleMs)
       await new Promise((resolve) => setTimeout(resolve, body.settleMs));
     return c.json({
@@ -835,374 +775,14 @@ app.post("/computers/:id/actions", async (c) => {
         ? {}
         : {
             observation:
-              controlResult?.observation ?? (await observeContainer(container, layout.display)),
+              controlResult?.observation ??
+              (await observeContainer(screen.container, screen.layout.display)),
           }),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logRequestFailure(error);
     return c.json({ error: message }, 500);
-  }
-});
-
-app.get("/computers/:id/files", async (c) => {
-  const headers = identityHeaders(c);
-  try {
-    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
-    const relative = normalizeWorkspaceRelative(c.req.query("path") ?? "");
-    const target = workspaceTarget(relative);
-    if (c.req.query("mode") === "read") {
-      const maxBytesRaw = c.req.query("maxBytes");
-      const maxBytes = maxBytesRaw === undefined ? undefined : Number(maxBytesRaw);
-      if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
-        return c.json({ error: "invalid maxBytes" }, 400);
-      }
-      const script = [
-        "import base64, sys",
-        "target, limit = sys.argv[1], int(sys.argv[2])",
-        "with open(target, 'rb') as source:",
-        "  content = source.read() if limit < 0 else source.read(limit + 1)",
-        "if limit >= 0 and len(content) > limit: sys.exit(42)",
-        "sys.stdout.write(base64.b64encode(content).decode())",
-      ].join("\n");
-      const result = await runContainerCommand(container, [
-        "python3",
-        "-c",
-        script,
-        target,
-        String(maxBytes ?? -1),
-      ]);
-      if (result.code === 42) {
-        return c.json({ error: `computer file exceeds ${maxBytes} bytes` }, 413);
-      }
-      if (result.code !== 0) return c.json({ error: result.stderr || "file not found" }, 404);
-      return c.json({ content: result.stdout.trim() });
-    }
-    const script = [
-      "import json, os, stat, sys",
-      "root, rel = sys.argv[1], sys.argv[2]",
-      "out = []",
-      "for item in os.scandir(root):",
-      "  if item.is_symlink(): continue",
-      "  info = item.stat(follow_symlinks=False)",
-      "  child = '/'.join(x for x in (rel, item.name) if x)",
-      "  out.append({'path': child, 'kind': 'dir' if item.is_dir(follow_symlinks=False) else 'file', 'size': info.st_size, **({'executable': True} if item.is_file(follow_symlinks=False) and bool(info.st_mode & stat.S_IXUSR) else {})})",
-      "print(json.dumps(sorted(out, key=lambda x: x['path'])))",
-    ].join("\n");
-    const result = await runContainerCommand(container, [
-      "python3",
-      "-c",
-      script,
-      target,
-      relative,
-    ]);
-    if (result.code !== 0) return c.json({ error: result.stderr || "directory not found" }, 404);
-    return c.json(JSON.parse(result.stdout));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
-});
-
-app.post("/computers/:id/files", async (c) => {
-  const headers = identityHeaders(c);
-  const body = supervisorFileWriteSchema().parse(await c.req.json());
-  try {
-    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
-    const target = workspaceTarget(normalizeWorkspaceRelative(body.path));
-    await writeContainerFile(
-      container,
-      target,
-      Buffer.from(body.content, "base64"),
-      body.executable,
-    );
-    return c.json({ ok: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
-});
-
-app.put("/computers/:id/files/parts", async (c) => {
-  const headers = identityHeaders(c);
-  const offset = Number(c.req.query("offset") ?? "");
-  if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: "invalid offset" }, 400);
-  const content = Buffer.from(await c.req.arrayBuffer());
-  try {
-    const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
-    const target = workspaceTarget(normalizeWorkspaceRelative(c.req.query("path") ?? ""));
-    await writeContainerFilePart(container, target, content, offset, c.req.query("final") === "1");
-    return c.json({ ok: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
-});
-
-app.get("/computers/:id/screen", async (c) => {
-  const headers = identityHeaders(c);
-  const id = c.req.param("id");
-  try {
-    const { container, info, layout, viewToken } = await managedScreen(
-      id,
-      headers.botId,
-      headers.spaceId,
-      headers.screenId,
-      headers.screenLeaseId,
-      false,
-    );
-    const screenUrl = await publishedScreenUrl(container, info, layout.viewPort);
-    return c.redirect(screenUrlWithToken(screenUrl, viewToken));
-  } catch (error) {
-    logRequestFailure(error);
-    return c.json({ error: "computer not found" }, 404);
-  }
-});
-
-app.post("/computers/:id/screen-mode", async (c) => {
-  const body = z
-    .object({
-      interactive: z.boolean(),
-      controlToken: z
-        .string()
-        .regex(/^[A-Za-z0-9_-]{1,128}$/)
-        .optional(),
-      revokeControl: z.boolean().optional(),
-    })
-    .refine((value) => !value.interactive || value.controlToken, {
-      message: "interactive screen requires a control token",
-    })
-    .parse(await c.req.json());
-  try {
-    const id = c.req.param("id");
-    const { botId, spaceId, screenId, screenLeaseId } = identityHeaders(c);
-    const { container, info } = await managedContainer(id, botId, spaceId);
-    const { layout, viewToken } = await withComputerScreenLock(id, async () => {
-      const screen = await ensureManagedScreen(
-        id,
-        container,
-        botId,
-        screenId,
-        screenLeaseId,
-        !body.interactive && body.revokeControl === false,
-      );
-      if (body.interactive || body.revokeControl !== false) {
-        const changed = await setInteractiveScreen(
-          container,
-          body.interactive,
-          body.controlToken,
-          screen.layout,
-        );
-        const slot = computerScreens.get(id)?.get(screen.screenKey);
-        if (slot && changed) {
-          if (body.interactive) {
-            slot.controlled = true;
-            slot.controlToken = body.controlToken;
-          } else {
-            delete slot.controlled;
-            delete slot.controlToken;
-            if (slot.idleAt !== undefined) slot.idleAt = Date.now();
-          }
-        }
-      }
-      return screen;
-    });
-    const screenUrl = await publishedScreenUrl(
-      container,
-      info,
-      body.interactive ? layout.controlPort : layout.viewPort,
-    );
-    return c.json({
-      screenUrl: screenUrlWithToken(screenUrl, body.interactive ? body.controlToken! : viewToken),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
-});
-
-app.post("/computers/:id/terminal", async (c) => {
-  const body = z
-    .object({
-      controlToken: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-      cwd: z.string().max(4096).default(""),
-    })
-    .parse(await c.req.json());
-  try {
-    const id = c.req.param("id");
-    const { botId, spaceId, screenId, screenLeaseId } = identityHeaders(c);
-    const { container, info } = await managedContainer(id, botId, spaceId);
-    const cwd = workspaceTarget(normalizeWorkspaceRelative(body.cwd));
-    const terminalToken = randomUUID();
-    const layout = await withComputerScreenLock(id, async () => {
-      const screen = await ensureManagedScreen(
-        id,
-        container,
-        botId,
-        screenId,
-        screenLeaseId,
-        false,
-      );
-      const result = await runContainerCommand(
-        container,
-        [
-          "bash",
-          "-c",
-          terminalCommand(body.controlToken, terminalToken, cwd, undefined, screen.layout),
-        ],
-        { env: computerCommandEnv(screen.layout) },
-      );
-      if (result.code === 75) throw new TerminalControlReleasedError();
-      if (result.code !== 0) throw new Error(result.stderr || "terminal failed to start");
-      return screen.layout;
-    });
-    const screenUrl = await publishedScreenUrl(container, info, layout.controlPort);
-    return c.json({ terminalUrl: screenUrlWithToken(screenUrl, terminalToken) });
-  } catch (error) {
-    if (error instanceof TerminalControlReleasedError) {
-      return c.json({ error: "screen control is not active" }, 409);
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message }, 400);
-  }
-});
-
-class TerminalControlReleasedError extends Error {}
-
-app.post("/computers/:id/input", async (c) => {
-  const headers = identityHeaders(c);
-  const id = c.req.param("id");
-  const body = z
-    .object({
-      input: z.object({
-        kind: z.enum(["key", "pointer", "clipboard"]),
-        key: z.string().optional(),
-        modifiers: z.array(z.string()).optional(),
-        x: z.number().optional(),
-        y: z.number().optional(),
-        button: z.enum(["left", "right"]).optional(),
-        type: z.enum(["move", "down", "up", "click"]).optional(),
-        text: z.string().optional(),
-      }),
-      leaseId: z.string().optional(),
-    })
-    .parse(await c.req.json());
-  const input = toSandboxInput(body.input);
-  try {
-    const { container, layout } = await managedScreen(
-      id,
-      headers.botId,
-      headers.spaceId,
-      headers.screenId,
-      headers.screenLeaseId,
-    );
-    const result = await runContainerCommand(container, [
-      "env",
-      `DISPLAY=${layout.display}`,
-      ...xdotoolCommand(input),
-    ]);
-    if (result.code !== 0) {
-      return c.json({ ok: false, error: "input failed" }, 500);
-    }
-    return c.json({ ok: true, leaseId: body.leaseId ?? null });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ ok: false, error: message }, 500);
-  }
-});
-
-app.delete("/computers/:id/screen", async (c) => {
-  const headers = identityHeaders(c);
-  // A later exec 404 ("no such exec") is a failed stop, not a missing computer.
-  let containerFound = false;
-  try {
-    const id = c.req.param("id");
-    const { container } = await managedContainer(id, headers.botId, headers.spaceId);
-    containerFound = true;
-    const screenId = headers.screenId || headers.botId || id;
-    const cancelRunWork = c.req.header("x-rakazo-cancel-run-work") === "1";
-    const keepScreenWarm = c.req.header("x-rakazo-preserve-screen") === "1" && !cancelRunWork;
-    const screenLeaseId = headers.screenLeaseId;
-    await withComputerScreenLock(id, async () => {
-      const info = await container.inspect();
-      const assigned = currentComputerScreens(
-        computerScreens,
-        computerScreenBoots,
-        id,
-        info.State?.StartedAt,
-      );
-      const index = assigned ? releaseAssignedScreen(assigned, screenId, screenLeaseId) : undefined;
-      if (keepScreenWarm) {
-        if (assigned && index !== undefined) {
-          let controlReleased = false;
-          try {
-            const control = await runContainerCommand(container, [
-              "bash",
-              "-c",
-              interactiveScreenCommand(false, undefined, screenPorts(index)),
-            ]);
-            controlReleased = control.code === 0;
-          } catch {
-            // If revocation is uncertain, full teardown is safer than retaining control.
-          }
-          if (controlReleased) {
-            completeWarmReleasedScreen(assigned, screenId, index, Date.now());
-          } else {
-            await teardownReleasedScreen(assigned, screenId, index, () =>
-              runContainerCommand(container, [
-                "bash",
-                "-c",
-                stopExtraScreenCommand(index, screenId),
-              ]),
-            );
-          }
-        }
-      } else {
-        const stop = screenReleaseStopCommand(index, {
-          hasRegistry: Boolean(assigned),
-          cancelRunWork,
-          screenId,
-        });
-        if (assigned && index !== undefined) {
-          await teardownReleasedScreen(
-            assigned,
-            screenId,
-            index,
-            () => runContainerCommand(container, ["bash", "-c", stop]),
-            { retainBrowser: !cancelRunWork },
-          );
-        } else if (stop) {
-          const result = await runContainerCommand(container, ["bash", "-c", stop]);
-          if (result.code !== 0) {
-            throw new Error(result.stderr || "computer screen failed to stop");
-          }
-        }
-      }
-      // Ordinary release retains the browser's slot; cancellation can empty the registry.
-      // Keep an emptied registry. A missing one means the supervisor lost track of the
-      // container, and the next screen request then resets every desktop process in it.
-    });
-    return c.json({ ok: true });
-  } catch (error) {
-    if (error instanceof ComputerIdentityError)
-      return c.json({ error: "invalid computer identity" }, 403);
-    if (
-      !containerFound &&
-      error &&
-      typeof error === "object" &&
-      "statusCode" in error &&
-      error.statusCode === 404
-    )
-      return c.json({ error: "computer not found" }, 404);
-    const message = error instanceof Error ? error.message : String(error);
-    logRequestFailure(error);
-    return c.json({ error: message || "computer screen failed to stop" }, 500);
   }
 });
 

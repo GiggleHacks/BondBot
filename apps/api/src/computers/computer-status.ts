@@ -109,6 +109,11 @@ export function toComputerStatus(
     diskPercent !== null &&
     diskPercent >= DISK_WARNING_PERCENT &&
     diskPercent > (computer?.diskDismissedPercent ?? 0);
+  const controlHolder = (
+    computer?.controlHolder === "bot" && !work.busyBotName
+      ? "none"
+      : (computer?.controlHolder ?? "none")
+  ) as ComputerStatus["controlHolder"];
   return {
     botId,
     ...(shared ? { shared } : {}),
@@ -117,7 +122,7 @@ export function toComputerStatus(
     mode: computer?.scope === "dedicated" ? "dedicated" : "team",
     kind,
     state,
-    controlHolder: (computer?.controlHolder ?? "none") as ComputerStatus["controlHolder"],
+    controlHolder,
     controlBotId: computer?.controlBotId ?? null,
     // Skip and I'm done are answered only by the person the bot asked, so anyone else is told
     // nothing is pending for them and offers Hand back control instead.

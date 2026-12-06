@@ -3,7 +3,12 @@ import {
   compareBondbotSemver,
   extractLatestChangelogNotes,
   isBondbotVersionNewer,
+  isRakazoUpdateSignificant,
+  normalizeSemverTag,
   parseBondbotVersionFile,
+  RAKAZO_BASE_COMMIT,
+  RAKAZO_SIGNIFICANT_AHEAD_COMMITS,
+  rakazoCompareUrl,
 } from "./bondbot-update.js";
 
 describe("bondbot-update helpers", () => {
@@ -63,5 +68,34 @@ describe("bondbot-update helpers", () => {
     expect(extractLatestChangelogNotes(changelog, "0.4.0")).toContain("One-click updater");
     expect(extractLatestChangelogNotes(changelog, "0.3.0")).toBe("- Multiview screens");
     expect(extractLatestChangelogNotes(changelog)).toContain("One-click updater");
+  });
+
+  it("treats Rakazo upstream updates as significant only at threshold or newer release", () => {
+    expect(normalizeSemverTag("v0.21.0")).toBe("0.21.0");
+    expect(rakazoCompareUrl()).toContain(`/compare/${RAKAZO_BASE_COMMIT}...main`);
+
+    expect(
+      isRakazoUpdateSignificant({
+        baseVersion: "0.20.0",
+        latestVersion: "0.20.0",
+        aheadBy: RAKAZO_SIGNIFICANT_AHEAD_COMMITS - 1,
+      }),
+    ).toBe(false);
+
+    expect(
+      isRakazoUpdateSignificant({
+        baseVersion: "0.20.0",
+        latestVersion: "0.20.0",
+        aheadBy: RAKAZO_SIGNIFICANT_AHEAD_COMMITS,
+      }),
+    ).toBe(true);
+
+    expect(
+      isRakazoUpdateSignificant({
+        baseVersion: "0.20.0",
+        latestVersion: "0.21.0",
+        aheadBy: 4,
+      }),
+    ).toBe(true);
   });
 });

@@ -381,52 +381,55 @@ export async function buildTurnPrompt(
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );
-  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
-  let userTimeZone: string | null | undefined;
-  try {
-    userTimeZone = (
-      await deps.prisma.user.findUnique({
-        where: { id: run.userId },
-        select: { timezone: true },
-      })
-    )?.timezone;
-  } catch {
-    // Timezone is optional context; a lookup failure must not prevent a run.
-  }
+  const lateSince = current.lateSince ?? firstLateSince;
+  const [replyCtxRow, userRow, routineRow, sharedSpaceNote, groupDirectory] = await Promise.all([
+    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
+    bestEffort(
+      "load the user's timezone for its run's prompt",
+      deps.prisma.user.findUnique({ where: { id: run.userId }, select: { timezone: true } }),
+    ),
+    run.trigger === "routine" && run.routineId
+      ? bestEffort(
+          "load the routine for its run's prompt",
+          deps.prisma.routine.findUnique({
+            where: { id: run.routineId },
+            select: {
+              name: true,
+              timezone: true,
+              crons: true,
+              watch: true,
+              endsAt: true,
+              active: true,
+              nextRunAt: true,
+            },
+          }),
+        )
+      : Promise.resolve(undefined),
+    people && !ownerComputerRoutine
+      ? loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
+      : Promise.resolve(undefined),
+    conversationThread.groupId || ownerComputerRoutine
+      ? Promise.resolve(undefined)
+      : loadBotGroupDirectory(deps.prisma, run),
+  ]);
+  const replyContext = replyCtxRow?.note;
+  const userTimeZone = userRow?.timezone;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
-  const lateSince = current.lateSince ?? firstLateSince;
-  // Daily check-ins share the routine trigger but belong to no routine.
   if (run.trigger === "routine" && run.routineId) {
-    const routine = await bestEffort(
-      "load the routine for its run's prompt",
-      deps.prisma.routine.findUnique({
-        where: { id: run.routineId },
-        select: {
-          name: true,
-          timezone: true,
-          crons: true,
-          watch: true,
-          endsAt: true,
-          active: true,
-          nextRunAt: true,
-        },
-      }),
-    );
     // The name is not part of what the owner approved, and any of their runs can rename it.
     routineNote = routineRunInstruction(
-      ownerComputerRoutine ? undefined : routine?.name,
+      ownerComputerRoutine ? undefined : routineRow?.name,
       parts.records.historyReach === "recent",
-      routine ? routineEnded(routine) : false,
+      routineRow ? routineEnded(routineRow) : false,
     );
-    if (routine && lateSince)
-      lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
+    if (routineRow && lateSince)
+      lateRoutineNote = lateRoutineRunInstruction(
+        lateSince,
+        executionStartedAt,
+        routineRow.timezone,
+      );
   }
-  // Other members' account names are text the owner of a routine with their computer never approved.
-  const sharedSpaceNote =
-    people && !ownerComputerRoutine
-      ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
-      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,
@@ -501,10 +504,6 @@ export async function buildTurnPrompt(
       )
     : replayHistory;
   const runtimeHistory = [...historicalContext, ...historyWithImages, ...recalledContext];
-  const groupDirectory =
-    conversationThread.groupId || ownerComputerRoutine
-      ? undefined
-      : await loadBotGroupDirectory(deps.prisma, run);
   const botDirectory =
     [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
       .filter(Boolean)

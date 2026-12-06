@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Browser-parity TLS/JA4 HTTP fetch helper for Rakazo bot computers.
+
+Uses `curl_cffi` (directly if installed, or via `uv run --with curl-cffi`) to impersonate
+Chrome's TLS/HTTP2/JA4 fingerprint and automatically applies `/tmp/rakazo/geo-profile.json`'s
+`Accept-Language` header. Falls back cleanly to `/usr/bin/curl` if `curl_cffi` is unavailable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+GEO_PROFILE_PATH = os.environ.get("RAKAZO_GEO_PROFILE_PATH") or "/tmp/rakazo/geo-profile.json"
+
+
+def _geo_accept_language() -> str | None:
+    try:
+        with open(GEO_PROFILE_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        val = str(data.get("acceptLanguage") or "").strip()
+        return val or None
+    except Exception:
+        return None
+
+
+def _parse_headers(raw_headers: list[str]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for entry in raw_headers:
+        if ":" not in entry:
+            continue
+        k, v = entry.split(":", 1)
+        headers[k.strip()] = v.strip()
+    if not any(k.lower() == "accept-language" for k in headers):
+        al = _geo_accept_language()
+        if al:
+            headers["Accept-Language"] = al
+    return headers
+
+
+def _run_with_curl_cffi(
+    url: str,
+    method: str,
+    headers: dict[str, str],
+    data: str | None,
+    impersonate: str,
+    timeout: float,
+    output: str | None,
+    include_headers: bool,
+) -> int:
+    from curl_cffi import requests as cffi_requests  # type: ignore[import-not-found]
+
+    resp = cffi_requests.request(
+        method=method.upper(),
+        url=url,
+        headers=headers,
+        data=data.encode("utf-8") if data is not None else None,
+        impersonate=impersonate,
+        timeout=timeout,
+    )
+    payload = b""
+    if include_headers:
+        lines = [f"HTTP {resp.status_code}"]
+        for k, v in resp.headers.items():
+            lines.append(f"{k}: {v}")
+        payload += ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8")
+    payload += resp.content
+    if output:
+        with open(output, "wb") as fh:
+            fh.write(payload)
+    else:
+        sys.stdout.buffer.write(payload)
+    return 0 if resp.status_code < 400 else 22
+
+
+def _run_with_uv(argv: list[str]) -> int | None:
+    uv = shutil.which("uv")
+    if not uv or os.environ.get("RAKAZO_FETCH_STEALTH_IN_UV") == "1":
+        return None
+    env = dict(os.environ)
+    env["RAKAZO_FETCH_STEALTH_IN_UV"] = "1"
+    proc = subprocess.run(
+        [uv, "run", "--quiet", "--with", "curl-cffi", "python3", os.path.abspath(__file__), *argv],
+        env=env,
+    )
+    if proc.returncode in (0, 22):
+        return proc.returncode
+    return None
+
+
+def _fallback_curl(
+    url: str,
+    method: str,
+    headers: dict[str, str],
+    data: str | None,
+    timeout: float,
+    output: str | None,
+    include_headers: bool,
+) -> int:
+    cmd = ["/usr/bin/curl", "-sS", "-L", "-X", method.upper(), "--max-time", str(int(max(1, timeout)))]
+    if include_headers:
+        cmd.append("-i")
+    for k, v in headers.items():
+        cmd.extend(["-H", f"{k}: {v}"])
+    if data is not None:
+        cmd.extend(["--data-raw", data])
+    if output:
+        cmd.extend(["-o", output])
+    cmd.append(url)
+    return subprocess.run(cmd).returncode
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="rakazo-fetch-stealth",
+        description="Fetch a URL with Chrome-parity TLS/JA4 fingerprint and VPN geo-aligned Accept-Language.",
+    )
+    parser.add_argument("url", help="Target http(s) URL")
+    parser.add_argument("-X", "--method", default="GET", help="HTTP method (default: GET)")
+    parser.add_argument("-H", "--header", action="append", default=[], help="Extra header 'Name: Value'")
+    parser.add_argument("-d", "--data", default=None, help="Request body string")
+    parser.add_argument("--impersonate", default="chrome", help="curl_cffi browser impersonation target")
+    parser.add_argument("--timeout", type=float, default=30.0, help="Timeout in seconds")
+    parser.add_argument("-o", "--output", default=None, help="Write response body to file")
+    parser.add_argument("-i", "--include", action="store_true", help="Include status and headers in output")
+    args = parser.parse_args(argv)
+
+    headers = _parse_headers(args.header)
+    try:
+        return _run_with_curl_cffi(
+            args.url, args.method, headers, args.data, args.impersonate, args.timeout, args.output, args.include
+        )
+    except ImportError:
+        uv_rc = _run_with_uv(argv)
+        if uv_rc is not None:
+            return uv_rc
+        return _fallback_curl(args.url, args.method, headers, args.data, args.timeout, args.output, args.include)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { CheckSquare, LayoutGrid, Plus, Search } from "lucide-react";
+import { Activity, Bell, LayoutGrid, Plus, Search } from "lucide-react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
@@ -22,10 +22,6 @@ export function SidebarHeader({
   onToggleMultiview,
   searchOpen = false,
   onSearch,
-  allSelected = false,
-  hasSelection = false,
-  hasSelectableBots,
-  onToggleSelectAll,
   bots,
   setMobileSidebarOpen,
   setPanel,
@@ -33,6 +29,9 @@ export function SidebarHeader({
   setNewSpaceOpen,
   openAgentImport,
   setCreateBotOpen,
+  onOpenMissionControl,
+  onOpenInbox,
+  inboxCount = 0,
 }: {
   mini?: boolean;
   createMenuOpen: boolean;
@@ -41,10 +40,6 @@ export function SidebarHeader({
   onToggleMultiview?: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
-  allSelected?: boolean;
-  hasSelection?: boolean;
-  hasSelectableBots?: boolean;
-  onToggleSelectAll?: () => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
@@ -52,6 +47,9 @@ export function SidebarHeader({
   setNewSpaceOpen: (open: boolean) => void;
   openAgentImport: () => void;
   setCreateBotOpen: (open: boolean) => void;
+  onOpenMissionControl?: () => void;
+  onOpenInbox?: () => void;
+  inboxCount?: number;
 }) {
   const { t } = useLingui();
   const chromeKind = windowChromeKind(desktopBridge());
@@ -88,30 +86,6 @@ export function SidebarHeader({
             </Button>
           </IconTooltip>
         ) : null}
-        {onToggleSelectAll && !mini && !searchOpen && (hasSelectableBots ?? bots.length > 0) ? (
-          <IconTooltip
-            label={allSelected ? t`Clear selection` : t`Select all bots`}
-            side={labelSide}
-          >
-            <Button
-              variant="floating"
-              size="icon"
-              aria-label={allSelected ? t`Clear selection` : t`Select all bots`}
-              aria-pressed={allSelected}
-              data-testid="sidebar-select-toggle"
-              onClick={onToggleSelectAll}
-              className={`app-no-drag ${
-                allSelected
-                  ? "text-primary ring-1 ring-primary/60"
-                  : hasSelection
-                    ? "text-primary"
-                    : ""
-              }`}
-            >
-              <CheckSquare className={ICON} strokeWidth={STROKE} aria-hidden="true" />
-            </Button>
-          </IconTooltip>
-        ) : null}
         {onToggleMultiview && mini ? (
           <IconTooltip label={t`Multiview`} side={labelSide}>
             <Button
@@ -124,6 +98,42 @@ export function SidebarHeader({
               className={`app-no-drag ${railTile} ${multiviewOpen ? "text-foreground ring-1 ring-border" : ""}`}
             >
               <LayoutGrid className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
+        {onOpenMissionControl && !mini ? (
+          <IconTooltip label="Mission Control" side={labelSide}>
+            <Button
+              variant="floating"
+              size="icon"
+              aria-label="Mission Control"
+              data-testid="open-mission-control-btn"
+              onClick={onOpenMissionControl}
+              className="app-no-drag max-md:hidden"
+            >
+              <Activity className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
+        {onOpenInbox && !mini ? (
+          <IconTooltip label="Approvals Inbox" side={labelSide}>
+            <Button
+              variant="floating"
+              size="icon"
+              aria-label="Approvals Inbox"
+              data-testid="open-approvals-inbox-btn"
+              onClick={onOpenInbox}
+              className="app-no-drag relative max-md:hidden"
+            >
+              <Bell className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+              {inboxCount > 0 ? (
+                <span
+                  data-testid="fleet-inbox-badge"
+                  className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-[9px] font-bold leading-4 text-zinc-950 tabular-nums"
+                >
+                  {inboxCount}
+                </span>
+              ) : null}
             </Button>
           </IconTooltip>
         ) : null}
