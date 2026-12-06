@@ -11,7 +11,7 @@ import {
 } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
-const SYNC_INTERVAL_MS = 15 * 60 * 1000;
+const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 const MANIFEST_TIMEOUT_MS = 15_000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const VALID_SHA256 = /^[a-fA-F0-9]{64}$/;

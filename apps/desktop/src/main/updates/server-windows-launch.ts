@@ -29,12 +29,17 @@ function configuredRemoteOrigin(): string | null {
   }
 }
 
-function launchWindowsInstaller(installerPath: string, options?: { silent?: boolean }) {
+function launchWindowsInstaller(
+  installerPath: string,
+  options: { silent: boolean; relaunch: boolean },
+) {
   // A temp cleaner or antivirus can take the file while a finished download waits to be installed.
   if (!existsSync(installerPath)) {
     throw new Error("The downloaded update is no longer on disk. Check for updates again.");
   }
-  const args = options?.silent ? ["--updated", "/S"] : ["--updated", "--force-run"];
+  const args = ["--updated"];
+  if (options.silent) args.push("/S");
+  if (options.relaunch) args.push("--force-run");
   const child = spawn(installerPath, args, { detached: true, stdio: "ignore" });
   child.once("error", (error) => reportDesktopError(error, "desktop.update"));
   child.unref();
