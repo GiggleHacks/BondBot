@@ -133,26 +133,6 @@ export function useReportServerFace(name: string, initials: string | null, image
   }, [name, initials, image]);
 }
 
-/** Which server a face belongs to, pinned to the avatar's corner. */
-export function ServerBadge({
-  server,
-  small = false,
-}: {
-  server: DesktopServerSummary;
-  small?: boolean;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      // off-scale: pixel-sized server marker pinned to a 38px or 30px avatar.
-      className={`pointer-events-none absolute -end-0.5 -bottom-0.5 grid place-items-center rounded-[3px] font-mono font-bold leading-none text-white ring-2 ring-sidebar ${small ? "size-3 text-[7px]" : "size-3.5 text-[8px]"}`}
-      style={{ backgroundColor: server.accentColor }}
-    >
-      {server.shortLabel.charAt(0).toUpperCase()}
-    </span>
-  );
-}
-
 /**
  * The other connected servers, one avatar each, beside the account avatar. Clicking one
  * switches to that server; the order never changes, so an avatar stays where it was.
@@ -207,7 +187,6 @@ export function DesktopServerAvatars({
                     (face?.initials ?? server.initials)
                   )}
                 </span>
-                <ServerBadge server={server} small />
               </button>
             </IconTooltip>
           );
