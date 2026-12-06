@@ -66,6 +66,8 @@ let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -244,5 +246,73 @@ describe("useComputerVpn outage alerts", () => {
       targetProfile: "wg-br-11",
     });
     expect(mocks.playVpnSound).toHaveBeenCalledWith("vpn-on");
+  });
+
+  it("dismisses individual and all non-leak privacy warnings and persists across reloads", async () => {
+    const overview = overviewWith("vpn");
+    overview.bots["bot-de"] = {
+      botId: "bot-de",
+      computerId: "comp-de",
+      computerMode: "dedicated",
+      vpnProfile: "wg-br-11",
+      vpnLocked: false,
+      state: "vpn",
+      exitIp: "188.241.177.226",
+      exitCountry: "US",
+    };
+    overview.bots["bot-direct"] = {
+      botId: "bot-direct",
+      computerId: "comp-direct",
+      computerMode: "dedicated",
+      vpnProfile: null,
+      vpnLocked: false,
+      state: "direct",
+      exitIp: null,
+      exitCountry: "US",
+    };
+    const vpnState = vi.fn(async () => overview);
+    const botNames = new Map([
+      ["bot-br", "BrazilFriend"],
+      ["bot-de", "GermanyFriend"],
+      ["bot-direct", "DirectFriend"],
+    ]);
+    const ref: { current: ReturnType<typeof useComputerVpn> | null } = { current: null };
+
+    function Harness() {
+      ref.current = useComputerVpn({
+        rpc: { computer: { vpnState, setVpn: vi.fn() } } as unknown as Parameters<
+          typeof useComputerVpn
+        >[0]["rpc"],
+        spaceId: "space-1",
+        refreshBots: async () => undefined,
+        botNames,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+
+    expect(ref.current?.opsec?.length).toBeGreaterThanOrEqual(3);
+    const shared = ref.current?.opsec?.find((w) => w.kind === "shared-ip");
+    expect(shared).toBeDefined();
+
+    await act(async () => {
+      ref.current?.dismissOpsecWarning?.(shared!.id);
+    });
+    expect(ref.current?.opsec?.some((w) => w.id === shared!.id)).toBe(false);
+    expect(mocks.toastDismiss).toHaveBeenCalledWith(`opsec-${shared!.id}`);
+
+    await act(async () => {
+      ref.current?.dismissAllOpsecWarnings?.();
+    });
+    expect(ref.current?.opsec).toEqual([]);
+
+    // Re-mounting the hook reads localStorage and keeps warnings dismissed.
+    await act(async () => {
+      root.render(<Harness key="reload" />);
+    });
+    expect(ref.current?.opsec).toEqual([]);
   });
 });
