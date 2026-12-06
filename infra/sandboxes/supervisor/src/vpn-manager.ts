@@ -2,6 +2,14 @@ import { existsSync } from "node:fs";
 import http from "node:http";
 import { computerBridgeNameFor } from "./computer-spec.js";
 
+export interface HostVpnCooldown {
+  scope: string;
+  reason: string;
+  until: number;
+  remainingSec: number;
+  domains: string[];
+}
+
 export interface HostVpnProfile {
   id: string;
   name?: string;
@@ -18,6 +26,16 @@ export interface HostVpnProfile {
   exitCountry?: string | null;
   latencyMs?: number | null;
   failReason?: string | null;
+  cooldown?: HostVpnCooldown | null;
+}
+
+export interface HostVpnRotateResult {
+  previousProfile: string | null;
+  profile: string;
+  profileName: string;
+  countryCode: string;
+  countryName: string;
+  bridge: HostVpnBridgeState;
 }
 
 export interface HostVpnBridgeState {
@@ -233,6 +251,32 @@ export async function removeHostVpnProfile(id: string, owner: string): Promise<v
 export function testHostVpnProfile(id: string): Promise<HostVpnTestResult> {
   // One request through the tunnel (8 s), plus bringing it up and the host's own address.
   return hostVpnCall("POST", `/profiles/${encodeURIComponent(id)}/test`, {}, 30_000);
+}
+
+export function rotateHomeVpnPolicy(
+  homeKey: string,
+  input: {
+    country?: string;
+    reason?: "403" | "captcha" | "timeout" | "burned" | "collision" | "manual";
+    domain?: string;
+    cooldownSec?: number;
+    owner?: string;
+  } = {},
+): Promise<HostVpnRotateResult> {
+  const bridge = computerBridgeNameFor(homeKey);
+  return hostVpnCall("POST", `/bridges/${encodeURIComponent(bridge)}/rotate`, input, 20_000);
+}
+
+export function clearHostVpnCooldown(
+  id: string,
+  domain?: string,
+): Promise<{ ok: boolean; profile: string; cleared: boolean }> {
+  return hostVpnCall(
+    "POST",
+    `/profiles/${encodeURIComponent(id)}/clear-cooldown`,
+    domain ? { domain } : {},
+    10_000,
+  );
 }
 
 /**

@@ -131,6 +131,26 @@ export interface SandboxProvider {
     request: PageBrowserCommand,
     context: AdapterContext,
   ): Promise<PageBrowserResult>;
+  /** Optional VPN exit rotation on Docker-hosted computers with the host VPN manager. */
+  rotateVpn?(
+    homeKey: string,
+    request: {
+      country?: string;
+      reason?: "403" | "captcha" | "timeout" | "burned" | "collision" | "manual";
+      domain?: string;
+      cooldownSec?: number;
+      owner?: string;
+    },
+    context: AdapterContext,
+  ): Promise<{
+    previousProfile: string | null;
+    profile: string;
+    profileName: string;
+    countryCode: string;
+    countryName: string;
+    exitIp: string | null;
+    exitCountry: string | null;
+  }>;
   /** Allocate or reconnect the computer, returning its reference before fallible setup. */
   provision(
     request: {

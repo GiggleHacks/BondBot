@@ -217,6 +217,7 @@ export async function refreshComputerProvider(sandbox: SandboxProvider) {
 /** Resolve settings per operation; retain only the adapter for each current ciphertext. */
 export class ConfiguredSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly rotateVpn?: SandboxProvider["rotateVpn"];
   private selection: ComputerProviderSelection = { provider: "default", settings: null };
   private selectionLoadedAt = 0;
   private selected?: SandboxProvider;
@@ -267,6 +268,8 @@ export class ConfiguredSandbox implements SandboxProvider {
               error: "Page browser is unavailable on this computer.",
             };
       };
+    if (primary.rotateVpn)
+      this.rotateVpn = (homeKey, request, context) => primary.rotateVpn!(homeKey, request, context);
   }
   /** Rereads everything now; a save on this instance calls it so its change applies at once. */
   async refresh() {

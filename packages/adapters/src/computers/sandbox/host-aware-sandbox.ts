@@ -152,6 +152,7 @@ async function createBaseRunSandbox(
 
 export class HostAwareSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly rotateVpn?: SandboxProvider["rotateVpn"];
 
   constructor(
     private readonly isolated: SandboxProvider,
@@ -170,6 +171,10 @@ export class HostAwareSandbox implements SandboxProvider {
               error: "Page browser is unavailable on this computer.",
             });
       };
+    }
+    if (isolated.rotateVpn) {
+      this.rotateVpn = (homeKey, request, context) =>
+        isolated.rotateVpn!(homeKey, request, context);
     }
   }
 

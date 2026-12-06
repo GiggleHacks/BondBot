@@ -469,24 +469,57 @@ fi
 # only when it creates a profile and keeps that profile's list afterwards, so a
 # saved profile gets the account's language through --accept-lang on each start.
 LANGUAGE_FLAGS=""
-language="${LANGUAGE:-}"
-language="$(printf '%s' "${language%%:*}" | tr _ -)"
-case "$language" in
-  ''|-*|*[!A-Za-z0-9-]*) ;;
-  [Ee][Nn])
-    LANGUAGE_FLAGS="--accept-lang=en-US,en"
-    ;;
-  *)
-    base="${language%%-*}"
-    languages="$language"
-    [ "$base" = "$language" ] || languages="$languages,$base"
-    case "$base" in
-      [Ee][Nn]) ;;
-      *) languages="$languages,en-US,en" ;;
-    esac
-    LANGUAGE_FLAGS="--accept-lang=$languages"
-    ;;
-esac
+GEO_PROFILE_PATH="${RAKAZO_GEO_PROFILE_PATH:-/tmp/rakazo/geo-profile.json}"
+if [ -r "$GEO_PROFILE_PATH" ]; then
+  _geo_vals="$(/usr/bin/python3 -I - "$GEO_PROFILE_PATH" <<'PY' 2>/dev/null || true
+import json, re, sys
+try:
+    d = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+tz = str(d.get("timezone") or "").strip()
+al = str(d.get("acceptLanguage") or "").strip()
+if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){0,2}", tz):
+    tz = ""
+if not re.fullmatch(r"[A-Za-z0-9,;=. -]{1,120}", al):
+    al = ""
+print(tz + "\t" + al)
+PY
+)"
+  case "$_geo_vals" in
+    *"	"*)
+      _geo_tz="${_geo_vals%%	*}"
+      _geo_al="${_geo_vals#*	}"
+      if [ -n "$_geo_tz" ]; then
+        export TZ="$_geo_tz"
+      fi
+      if [ -n "$_geo_al" ]; then
+        LANGUAGE_FLAGS="--accept-lang=$_geo_al"
+      fi
+      ;;
+  esac
+  unset _geo_vals _geo_tz _geo_al
+fi
+if [ -z "$LANGUAGE_FLAGS" ]; then
+  language="${LANGUAGE:-}"
+  language="$(printf '%s' "${language%%:*}" | tr _ -)"
+  case "$language" in
+    ''|-*|*[!A-Za-z0-9-]*) ;;
+    [Ee][Nn])
+      LANGUAGE_FLAGS="--accept-lang=en-US,en"
+      ;;
+    *)
+      base="${language%%-*}"
+      languages="$language"
+      [ "$base" = "$language" ] || languages="$languages,$base"
+      case "$base" in
+        [Ee][Nn]) ;;
+        *) languages="$languages,en-US,en" ;;
+      esac
+      LANGUAGE_FLAGS="--accept-lang=$languages"
+      ;;
+  esac
+fi
 # An operator may send some sites through a proxy with a PAC script
 # (SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL on the supervisor). It is passed as
 # one quoted argument, so a data: URL's * is never globbed; a value with
@@ -495,7 +528,11 @@ PROXY_PAC_URL="${RAKAZO_BROWSER_PROXY_PAC_URL:-}"
 case "$PROXY_PAC_URL" in
   *[[:space:]]*) PROXY_PAC_URL="" ;;
 esac
-FLAGS="--test-type --no-sandbox --disable-dev-shm-usage $GPU_FLAGS $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
+HEADLESS_FLAGS=""
+if [ "${RAKAZO_COMPUTER_DISPLAY_MODE:-always}" = "on-demand" ] && ! xdpyinfo -display "${DISPLAY:-:1}" >/dev/null 2>&1; then
+  HEADLESS_FLAGS="--headless=new --window-size=1280,800"
+fi
+FLAGS="--test-type --no-sandbox --disable-dev-shm-usage $HEADLESS_FLAGS $GPU_FLAGS $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
 if [ "$USER_DATA_DIR_SET" -eq 0 ]; then
   exec "$BIN" $FLAGS ${PROXY_PAC_URL:+"--proxy-pac-url=$PROXY_PAC_URL"} --user-data-dir="$PROFILE" "$@"
 fi

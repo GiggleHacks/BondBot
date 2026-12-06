@@ -20,8 +20,12 @@ cd "$AGENT_HOME"
 # its grace period. Install the handler before any child starts so a stop during startup is
 # honoured too.
 XVFB_PID=""
+CONTROL_LOOP_PID=""
 shutdown() {
   trap - TERM INT
+  if [[ -x /usr/local/bin/rakazo-display-ctl ]]; then
+    /usr/local/bin/rakazo-display-ctl stop >/dev/null 2>&1 || true
+  fi
   if [[ -n "$XVFB_PID" ]]; then
     kill -TERM "$XVFB_PID" 2>/dev/null || true
   fi
@@ -38,6 +42,20 @@ if [[ -n "${RAKAZO_COMPUTER_CONTROL_TOKEN:-}" ]]; then
     /usr/local/bin/rakazo-computer-control
     sleep 1
   done >/tmp/rakazo/control.log 2>&1 &
+  CONTROL_LOOP_PID=$!
+fi
+
+# In on-demand display mode, skip booting Xvfb/fluxbox/x11vnc/websockify until a screen or
+# visual tool wakes them via rakazo-display-ctl, saving RAM/CPU for headless and shell bots.
+if [[ "${RAKAZO_COMPUTER_DISPLAY_MODE:-always}" == "on-demand" ]]; then
+  if [[ -n "$CONTROL_LOOP_PID" ]]; then
+    wait "$CONTROL_LOOP_PID"
+    exit 1
+  fi
+  while true; do
+    sleep 3600 &
+    wait $! || true
+  done
 fi
 
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1

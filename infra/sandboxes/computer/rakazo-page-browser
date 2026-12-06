@@ -1594,6 +1594,76 @@ class CdpClient(page_secrets.CdpClient):
                 self._handle_event(message)
 
 
+GEO_PROFILE_PATH = os.environ.get("RAKAZO_GEO_PROFILE_PATH") or "/tmp/rakazo/geo-profile.json"
+_GEO_CACHE: tuple[float, dict[str, str] | None] | None = None
+
+
+def load_geo_profile() -> dict[str, str] | None:
+    """Read the supervisor-written VPN geo profile (timezone, language, acceptLanguage), cached by mtime."""
+    global _GEO_CACHE
+    try:
+        mtime = os.path.getmtime(GEO_PROFILE_PATH)
+    except OSError:
+        _GEO_CACHE = None
+        return None
+    if _GEO_CACHE is not None and _GEO_CACHE[0] == mtime:
+        return _GEO_CACHE[1]
+    try:
+        with open(GEO_PROFILE_PATH, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, dict):
+            _GEO_CACHE = (mtime, None)
+            return None
+        parsed: dict[str, str] = {}
+        for key in ("timezone", "language", "acceptLanguage", "countryCode"):
+            val = raw.get(key)
+            if isinstance(val, str) and val.strip():
+                parsed[key] = val.strip()
+        result = parsed or None
+    except Exception:  # noqa: BLE001
+        result = None
+    _GEO_CACHE = (mtime, result)
+    return result
+
+
+def apply_geo_profile(client: CdpClient | None, session: str | None) -> bool:
+    """Apply VPN-aligned timezone, locale, and Accept-Language overrides to a CDP target session."""
+    if client is None or not session:
+        return False
+    geo = load_geo_profile()
+    if not geo:
+        return False
+    applied = False
+    tz = geo.get("timezone")
+    if tz:
+        try:
+            client.call("Emulation.setTimezoneOverride", {"timezoneId": tz}, session_id=session, timeout_s=2.0)
+            applied = True
+        except Exception:  # noqa: BLE001
+            pass
+    lang = geo.get("language")
+    if lang:
+        try:
+            client.call("Emulation.setLocaleOverride", {"locale": lang}, session_id=session, timeout_s=2.0)
+            applied = True
+        except Exception:  # noqa: BLE001
+            pass
+    accept_lang = geo.get("acceptLanguage")
+    if accept_lang:
+        try:
+            client.call("Network.enable", {"maxPostDataSize": 1}, session_id=session, timeout_s=2.0)
+            client.call(
+                "Network.setExtraHTTPHeaders",
+                {"headers": {"Accept-Language": accept_lang}},
+                session_id=session,
+                timeout_s=2.0,
+            )
+            applied = True
+        except Exception:  # noqa: BLE001
+            pass
+    return applied
+
+
 class PageLoad:
     """Chromium's own record of the page's load, which covers requests made before agent-browser attached."""
 
@@ -1608,6 +1678,7 @@ class PageLoad:
             self.client.call("Page.enable", session_id=self.session, timeout_s=2.0)
             # Enabling lifecycle events replays the ones the current document has already reached.
             self.client.call("Page.setLifecycleEventsEnabled", {"enabled": True}, session_id=self.session, timeout_s=2.0)
+            apply_geo_profile(self.client, self.session)
         except Exception:  # noqa: BLE001
             self.session = None
 
@@ -2770,7 +2841,22 @@ def run(argv: list[str]) -> int:
             frame = client.call("Page.getFrameTree", session_id=session)["frameTree"]["frame"]
             client.download_frame = frame["id"]
             client.call("Network.enable", {"maxPostDataSize": 1}, session_id=session)
+            apply_geo_profile(client, session)
             page.downloads = downloads
+        elif load_geo_profile():
+            geo_client: CdpClient | None = None
+            try:
+                geo_client = CdpClient(discover_ws_url(port))
+                geo_client.connect()
+                geo_session = geo_client.call(
+                    "Target.attachToTarget", {"targetId": target, "flatten": True}, timeout_s=2.0
+                )["sessionId"]
+                apply_geo_profile(geo_client, geo_session)
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                if geo_client is not None:
+                    geo_client.close()
         if command == "navigate":
             result = page.navigate(str(args.get("url") or ""), opened=opened)
         elif command == "purchase_check":

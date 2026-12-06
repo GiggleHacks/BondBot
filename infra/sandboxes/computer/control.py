@@ -13,6 +13,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("RAKAZO_COMPUTER_CONTROL_TOKEN", "")
+DISPLAY_MODE = (os.environ.get("RAKAZO_COMPUTER_DISPLAY_MODE") or "always").strip().lower()
+DISPLAY_CTL = os.environ.get("RAKAZO_DISPLAY_CTL") or "/usr/local/bin/rakazo-display-ctl"
+try:
+    DISPLAY_IDLE_SEC = max(0, int(os.environ.get("RAKAZO_COMPUTER_DISPLAY_IDLE_SEC") or "300"))
+except ValueError:
+    DISPLAY_IDLE_SEC = 300
+LAST_DISPLAY_ACTIVITY = time.monotonic()
+DISPLAY_ACTIVITY_LOCK = threading.Lock()
 # Commands this server starts are found only in the image's folders, never in the user's
 # ~/.local/bin, and never get the control token.
 CHILD_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -355,15 +363,122 @@ def capture(display):
     }
 
 
+def mark_display_activity():
+    global LAST_DISPLAY_ACTIVITY
+    with DISPLAY_ACTIVITY_LOCK:
+        LAST_DISPLAY_ACTIVITY = time.monotonic()
+
+
+def run_display_ctl(*args, timeout=20):
+    env = {key: value for key, value in os.environ.items() if key != "RAKAZO_COMPUTER_CONTROL_TOKEN"}
+    env["PATH"] = CHILD_PATH
+    result = subprocess.run([DISPLAY_CTL, *args], env=env, capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or "display control failed").strip())
+    text = result.stdout.strip()
+    if not text:
+        return {"ok": True}
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return {"ok": True, "output": text}
+
+
+def ensure_primary_display_awake(display):
+    """Wake primary Xvfb/noVNC stack on demand when running in headless-first mode."""
+    mark_display_activity()
+    if DISPLAY_MODE != "on-demand" or display != ":1":
+        return
+    if not os.path.exists(DISPLAY_CTL):
+        return
+    run_display_ctl("start", timeout=25)
+
+
+def display_idle_watchdog():
+    """Put lazily-woken :1 display back to sleep when idle and no VNC viewer is attached."""
+    while True:
+        time.sleep(min(30, max(5, DISPLAY_IDLE_SEC // 4)))
+        with DISPLAY_ACTIVITY_LOCK:
+            idle_for = time.monotonic() - LAST_DISPLAY_ACTIVITY
+        if idle_for < DISPLAY_IDLE_SEC:
+            continue
+        try:
+            with display_lock(":1"):
+                with DISPLAY_ACTIVITY_LOCK:
+                    if time.monotonic() - LAST_DISPLAY_ACTIVITY < DISPLAY_IDLE_SEC:
+                        continue
+                status = run_display_ctl("status", timeout=10)
+                if not status.get("running") or status.get("viewerConnected"):
+                    continue
+                result = run_display_ctl("stop", "--if-idle", timeout=15)
+                if result.get("stopped"):
+                    with NATIVE_LOCK:
+                        drop_native_capture(":1")
+        except Exception:
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
-    def do_POST(self):
-        if self.path != "/v1/desktop" or not TOKEN or not hmac.compare_digest(
+    def _authorized(self):
+        return bool(TOKEN) and hmac.compare_digest(
             self.headers.get("Authorization", "").removeprefix("Bearer "), TOKEN
-        ):
+        )
+
+    def _send_json(self, code, payload):
+        encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def do_GET(self):
+        if not self._authorized():
             self.send_error(401)
+            return
+        if self.path == "/v1/display/status":
+            try:
+                self._send_json(200, run_display_ctl("status", timeout=10))
+            except Exception as error:
+                self._send_json(500, {"error": str(error)})
+            return
+        self.send_error(404)
+
+    def do_POST(self):
+        if not self._authorized():
+            self.send_error(401)
+            return
+        if self.path == "/v1/display/wake":
+            try:
+                with display_lock(":1"):
+                    mark_display_activity()
+                    run_display_ctl("start", timeout=25)
+                    status = run_display_ctl("status", timeout=10)
+                self._send_json(200, status)
+            except Exception as error:
+                self._send_json(500, {"error": str(error)})
+            return
+        if self.path == "/v1/display/sleep":
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                if length < 0 or length > MAX_BODY_BYTES:
+                    raise RuntimeError("request body too large")
+                body = json.loads(self.rfile.read(length)) if length > 0 else {}
+                args = ("stop", "--if-idle") if isinstance(body, dict) and body.get("ifIdle") else ("stop",)
+                with display_lock(":1"):
+                    result = run_display_ctl(*args, timeout=15)
+                    if result.get("stopped"):
+                        with NATIVE_LOCK:
+                            drop_native_capture(":1")
+                self._send_json(200, result)
+            except Exception as error:
+                self._send_json(500, {"error": str(error)})
+            return
+        if self.path != "/v1/desktop":
+            self.send_error(404)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -374,6 +489,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(display, str) or not re.fullmatch(r":[0-9]+", display):
                 raise RuntimeError("invalid display")
             with display_lock(display):
+                ensure_primary_display_awake(display)
                 for step in body.get("steps", []):
                     if "waitMs" in step:
                         time.sleep(max(0, min(int(step["waitMs"]), 5000)) / 1000)
@@ -388,20 +504,12 @@ class Handler(BaseHTTPRequestHandler):
                 response = {"completed": len(body.get("steps", []))}
                 if body.get("observe", True):
                     response["observation"] = capture(display)
-            encoded = json.dumps(response, separators=(",", ":")).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(encoded)))
-            self.end_headers()
-            self.wfile.write(encoded)
+            self._send_json(200, response)
         except Exception as error:
-            encoded = json.dumps({"error": str(error)}).encode("utf-8")
-            self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(encoded)))
-            self.end_headers()
-            self.wfile.write(encoded)
+            self._send_json(500, {"error": str(error)})
 
 
 if __name__ == "__main__":
+    if DISPLAY_MODE == "on-demand" and DISPLAY_IDLE_SEC > 0 and os.path.exists(DISPLAY_CTL):
+        threading.Thread(target=display_idle_watchdog, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 7070), Handler).serve_forever()

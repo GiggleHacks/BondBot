@@ -159,6 +159,7 @@ export function selectBuiltinToolsForRun(options: {
   computerScreenshotAllowed?: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
   pageBrowserAllowed?: boolean;
+  vpnRotateEnabled?: boolean;
   groupId: string | null;
   trigger: string;
   semanticMemoryEnabled: boolean;
@@ -255,6 +256,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
+      (options.vpnRotateEnabled || tool.name !== "rotate_vpn") &&
       (options.paidServicesEnabled || tool.name !== "service_call") &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
@@ -374,6 +376,7 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...PAGE_BROWSER_TOOL_NAMES,
   "open_path",
   "launch_app",
+  "rotate_vpn",
   "list_files",
   "read_file",
   "write_file",

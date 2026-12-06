@@ -42,6 +42,7 @@ const VPN_IMAGE_CONTEXT_FILES = [
   "infra/vpn-manager/rakazo_vpn_profiles.py",
   "infra/vpn-manager/rakazo_vpn_tunnels.py",
   "infra/vpn-manager/rakazo_vpn_health.py",
+  "infra/vpn-manager/rakazo_vpn_rotation.py",
   "infra/compose/restrict-computer-egress.sh",
 ] as const;
 

@@ -749,6 +749,49 @@ export class DockerSandboxProvider implements SandboxProvider {
     throw new Error(`sandbox destroy failed: ${res.status} ${body}`.trim());
   }
 
+  async rotateVpn(
+    homeKey: string,
+    request: {
+      country?: string;
+      reason?: "403" | "captcha" | "timeout" | "burned" | "collision" | "manual";
+      domain?: string;
+      cooldownSec?: number;
+      owner?: string;
+    },
+    context: AdapterContext,
+  ) {
+    const res = await fetch(this.url(`/vpn/homes/${encodeURIComponent(homeKey)}/rotate`), {
+      method: "POST",
+      headers: {
+        ...this.headers(context),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...request, owner: request.owner ?? context.spaceId }),
+      signal: context.signal,
+    });
+    if (!res.ok) {
+      const detail = await safeBody(res, context.signal);
+      throw new Error(detail || `VPN rotation failed (${res.status})`);
+    }
+    const data = (await res.json()) as {
+      previousProfile: string | null;
+      profile: string;
+      profileName: string;
+      countryCode: string;
+      countryName: string;
+      bridge?: { exitIp?: string | null; exitCountry?: string | null };
+    };
+    return {
+      previousProfile: data.previousProfile ?? null,
+      profile: data.profile,
+      profileName: data.profileName,
+      countryCode: data.countryCode,
+      countryName: data.countryName,
+      exitIp: data.bridge?.exitIp ?? null,
+      exitCountry: data.bridge?.exitCountry ?? null,
+    };
+  }
+
   /** Every file the export keeps, in walk order. */
   private async *listWorkspace(
     computer: ComputerRef,

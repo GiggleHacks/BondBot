@@ -803,6 +803,73 @@ export const computerTools: ToolHandlers = {
       }
     }, call.finish);
   },
+  async rotate_vpn(ctx, call) {
+    const { deps, bot, context } = ctx;
+    const { args } = call;
+    if (!deps.sandbox.rotateVpn) {
+      return call.finish({ error: "VPN rotation is not supported on this computer." });
+    }
+    const computerRecord = await deps.prisma.computer.findFirst({
+      where: { bots: { some: { id: bot.id } } },
+      select: { id: true, homeKey: true },
+    });
+    if (!computerRecord) {
+      return call.finish({ error: "No computer is attached to this bot." });
+    }
+    const country =
+      typeof args.country === "string" && args.country.trim()
+        ? args.country.trim().toUpperCase()
+        : undefined;
+    const validReasons = new Set(["403", "captcha", "timeout", "burned", "collision", "manual"]);
+    const rawReason = typeof args.reason === "string" ? args.reason.trim().toLowerCase() : "manual";
+    const reason = (validReasons.has(rawReason) ? rawReason : "manual") as
+      | "403"
+      | "captcha"
+      | "timeout"
+      | "burned"
+      | "collision"
+      | "manual";
+    const domain =
+      typeof args.domain === "string" && args.domain.trim() ? args.domain.trim() : undefined;
+    const cooldownSec =
+      typeof args.cooldown_sec === "number" && Number.isFinite(args.cooldown_sec)
+        ? Math.max(0, Math.min(86_400, Math.floor(args.cooldown_sec)))
+        : undefined;
+    try {
+      const rotated = await deps.sandbox.rotateVpn(
+        computerRecord.homeKey,
+        {
+          country,
+          reason,
+          domain,
+          cooldownSec,
+          owner: context.spaceId,
+        },
+        context,
+      );
+      await bestEffort(
+        "persist rotated VPN profile",
+        deps.prisma.computer.update({
+          where: { id: computerRecord.id },
+          data: { vpnProfile: rotated.profile },
+        }),
+      );
+      return call.finish({
+        ok: true,
+        previousProfile: rotated.previousProfile,
+        profile: rotated.profile,
+        profileName: rotated.profileName,
+        countryCode: rotated.countryCode,
+        countryName: rotated.countryName,
+        exitIp: rotated.exitIp,
+        exitCountry: rotated.exitCountry,
+      });
+    } catch (error) {
+      return call.finish({
+        error: error instanceof Error ? error.message : "VPN rotation failed",
+      });
+    }
+  },
 };
 
 /** What X clients and the browsers' own launchers print when they find no display to use. */

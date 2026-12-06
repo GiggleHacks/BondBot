@@ -36,7 +36,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import rakazo_vpn_events as events  # noqa: E402
 import rakazo_vpn_http  # noqa: E402
+import rakazo_vpn_rotation  # noqa: E402
 import rakazo_vpn_tunnels  # noqa: E402
+from rakazo_vpn_rotation import (  # noqa: E402,F401
+    COOLDOWN_REASONS,
+    DEFAULT_COOLDOWN_SEC,
+    DOMAIN_RE,
+    MAX_COOLDOWN_SEC,
+    NoAlternateVpnProfile,
+    active_cooldown_for,
+    clear_profile_cooldown,
+    normalize_cooldown_domain,
+    parse_cooldowns_dict,
+    profile_cooldown_summary,
+    prune_cooldowns,
+    rotate_bridge_profile,
+)
 from rakazo_vpn_health import (  # noqa: E402
     FALLBACK_IP_URLS,
     parse_plain_ip,
@@ -186,7 +201,11 @@ def read_state_file(path: str) -> dict[str, dict]:
             "profile": str(profile) if profile else None,
             "locked": locked,
         }
-    return {"bridges": clean}
+    out: dict[str, dict] = {"bridges": clean}
+    clean_cd = parse_cooldowns_dict(data.get("cooldowns"))
+    if clean_cd:
+        out["cooldowns"] = clean_cd
+    return out
 
 
 def load_state() -> dict[str, dict]:
@@ -214,6 +233,7 @@ def load_state() -> dict[str, dict]:
 
 
 def save_state() -> None:
+    prune_cooldowns()
     tmp = f"{STATE_PATH}.tmp"
     bak = f"{STATE_PATH}.bak"
     os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
@@ -311,6 +331,10 @@ def remove_profile(pid: str, owner: object) -> None:
                 pass
         PROFILES.pop(pid, None)
         TUNNEL_PROBE_CACHE.pop(pid, None)
+        if isinstance(STATE.get("cooldowns"), dict) and pid in STATE["cooldowns"]:
+            STATE["cooldowns"].pop(pid, None)
+            prune_cooldowns()
+            save_state()
         events.invalidate_snapshot()
         events.broadcast_change("profile_removed")
         log(f"profile {pid} removed")
@@ -747,12 +771,17 @@ def build_snapshot() -> dict:
                 "probedAt": probe.get("probedAt") if probe else None,
             }
 
+        now_ts = int(time.time())
+        tunnels_out = [
+            {**t, "cooldown": profile_cooldown_summary(t["id"], now_ts)}
+            for t in tunnels
+        ]
         return {
             "hostIp": host_ip,
             "hostCountry": host_country,
-            "profiles": tunnels,
+            "profiles": tunnels_out,
             "bridges": bridges_out,
-            "updated": int(time.time()),
+            "updated": now_ts,
         }
 
 
@@ -877,7 +906,7 @@ class _Manager:
         return globals()[name]
 
 
-rakazo_vpn_http.manager = rakazo_vpn_tunnels.manager = _Manager()
+rakazo_vpn_http.manager = rakazo_vpn_tunnels.manager = rakazo_vpn_rotation.manager = _Manager()
 
 
 TUNNEL_RETRY: dict[str, tuple[int, float]] = {}  # profile id -> (failures, next attempt)

@@ -7,17 +7,19 @@ import {
   screenPorts,
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
+import type { ComputerDisplayOptions } from "./computer-display.js";
+import { computerDisplayEnv } from "./computer-display.js";
 import type { ComputerGpu } from "./computer-gpu.js";
 import { BROWSER_GPU_ENV, computerGpuHostConfig } from "./computer-gpu.js";
 import type { ComputerLocale } from "./computer-locale.js";
 import { computerLocaleEnv } from "./computer-locale.js";
-import { computerSudoHostConfig } from "./computer-sudo.js";
+import {
+  computerSudoHostConfig,
+  computerSudoMatches,
+  resolveComputerSudo,
+} from "./computer-sudo.js";
 
-/**
- * The computer image. RAKAZO_COMPUTER_IMAGE_TAG is appended the way Compose does, so a
- * supervisor started outside Compose pulls the same published tag instead of an untagged
- * (`:latest`) name. An image that already carries a tag or digest is used as is.
- */
+/** The computer image. Appends RAKAZO_COMPUTER_IMAGE_TAG outside Compose unless already tagged. */
 export function resolveComputerImage(
   image = process.env.RAKAZO_COMPUTER_IMAGE,
   tag = process.env.RAKAZO_COMPUTER_IMAGE_TAG,
@@ -37,12 +39,14 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "Dockerfile",
   "apt-security.sh",
   "start.sh",
+  "rakazo-display-ctl",
   "user-env.sh",
   "control.py",
   "xcapture.c",
   "rakazo-browser",
   "rakazo-focus-or-launch",
   "rakazo-page-browser",
+  "botvault",
   "page_secrets.py",
   "install-agent-browser.sh",
   "rakazo-browser.desktop",
@@ -689,7 +693,7 @@ export function homeVolumeMatches(
   );
 }
 
-export interface ComputerCreateInput {
+export interface ComputerCreateInput extends ComputerDisplayOptions {
   name: string;
   image: string;
   botId: string;
@@ -703,9 +707,7 @@ export interface ComputerCreateInput {
   dns?: string[];
   mounts?: ComputerMount[];
   gpu?: ComputerGpu;
-  /** Docker's GPU device count, where -1 means all (see resolveComputerComputeGpus). */
   computeGpus?: number;
-  /** PAC URL for the bot browser (see resolveComputerBrowserProxyPacUrl). */
   browserProxyPacUrl?: string;
   locale?: ComputerLocale;
 }
@@ -722,6 +724,8 @@ export type SandboxInput =
   | { kind: "key"; key: string; modifiers?: string[] }
   | PointerInput
   | { kind: "clipboard"; text: string };
+
+export { computerSudoMatches, resolveComputerSudo };
 
 export function containerCreateOptions(input: ComputerCreateInput) {
   const ports = computerPortBindings(input.publishControlPort);
@@ -743,6 +747,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       ...(input.gpu ? [BROWSER_GPU_ENV] : []),
       ...computerLocaleEnv(input.locale),
       ...(input.browserProxyPacUrl ? [`${BROWSER_PROXY_PAC_ENV}=${input.browserProxyPacUrl}`] : []),
+      ...computerDisplayEnv(input),
     ],
     Labels: {
       "rakazo.managed": "true",

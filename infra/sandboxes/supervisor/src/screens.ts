@@ -289,6 +289,18 @@ async function ensureManagedScreenAttempt(
   const slot = assigned.get(screenKey)!;
   slot.viewToken ??= randomUUID();
   const viewToken = slot.viewToken;
+  if (index === 0 && info.Config?.Env?.includes("RAKAZO_COMPUTER_DISPLAY_MODE=on-demand")) {
+    const woke = await runContainerCommand(
+      container,
+      ["/usr/local/bin/rakazo-display-ctl", "start"],
+      {
+        timeoutMs: 25_000,
+      },
+    );
+    if (woke.code !== 0) {
+      throw new Error(woke.stderr || "on-demand display :1 failed to wake");
+    }
+  }
   const ensured = await runContainerCommand(container, [
     "bash",
     "-c",

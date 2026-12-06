@@ -177,6 +177,37 @@ class ApiHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json(500, {"error": str(exc)})
             return
+        m = re.fullmatch(r"/profiles/([a-z0-9_-]{1,64})/clear-cooldown", path)
+        if m:
+            try:
+                data = self.read_json()
+                self.send_json(200, manager.clear_profile_cooldown(m.group(1), data.get("domain")))
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
+            return
+        m = re.fullmatch(r"/bridges/([^/]+)/rotate", path)
+        if m:
+            bridge = unquote(m.group(1))
+            try:
+                data = self.read_json()
+                res = manager.rotate_bridge_profile(
+                    bridge,
+                    country=data.get("country"),
+                    reason=data.get("reason", "manual"),
+                    domain=data.get("domain"),
+                    cooldown_sec=data.get("cooldownSec", manager.DEFAULT_COOLDOWN_SEC),
+                    owner=data.get("owner"),
+                )
+                self.send_json(200, res)
+            except manager.NoAlternateVpnProfile as exc:
+                self.send_json(409, {"error": str(exc)})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
+            return
         if path == "/reconcile":
             try:
                 data = self.read_json()

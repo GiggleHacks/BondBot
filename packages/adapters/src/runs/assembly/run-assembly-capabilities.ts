@@ -790,6 +790,7 @@ export async function selectRunTools(
         !channelId &&
         !conversationThread.externalConversationId,
       pageBrowserAllowed,
+      vpnRotateEnabled: Boolean(computerAvailable && deps.sandbox.rotateVpn),
       groupId: conversationThread.groupId,
       trigger: run.trigger,
       semanticMemoryEnabled,

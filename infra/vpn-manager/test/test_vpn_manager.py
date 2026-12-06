@@ -1183,6 +1183,81 @@ class ProfileApiTests(HandlerBase):
         self.assertEqual(self.c.request("DELETE", "/profiles/a%2F..", body={"owner": "s1"})[0], 404)
 
 
+class VpnRotationTests(HandlerBase):
+    def setUp(self):
+        super().setUp()
+        write_profiles(["wg-US-1.conf", "wg-US-2.conf", "wg-JP-1.conf"])
+        mgr.PROFILES = mgr.load_profiles()
+        mgr.STATE = {"bridges": {BR_A: {"profile": "wg-us-1", "locked": True}}}
+        mgr.PROBE_CACHE = {}
+        mgr.save_state()
+        self.sock = os.path.join(TMP, "rot.sock")
+        if os.path.exists(self.sock):
+            os.unlink(self.sock)
+        self.serve(mgr.ThreadingUnixStreamServer(self.sock, mgr.ApiHandler))
+        self.c = Http(self.sock)
+
+    def _all_up(self, profiles):
+        return [{**mgr.profile_public(p), "up": True, "handshakeAgeSec": 5, "endpoint": "1.2.3.4:51820"} for p in profiles]
+
+    def test_rotate_avoids_current_and_colliding_and_sets_cooldown(self):
+        mgr.STATE["bridges"][BR_B] = {"profile": "wg-jp-1", "locked": True}
+        with (
+            mock.patch.object(mgr, "collect_tunnel_statuses", self._all_up),
+            mock.patch.object(mgr, "probe_bridges"),
+            mock.patch.object(mgr, "flush_bridge_conntrack"),
+        ):
+            status, body = self.c.request(
+                "POST",
+                f"/bridges/{BR_A}/rotate",
+                body={"country": "US", "reason": "403", "domain": "example.com", "cooldownSec": 600},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(body["previousProfile"], "wg-us-1")
+            self.assertEqual(body["profile"], "wg-us-2")
+            self.assertEqual(mgr.STATE["bridges"][BR_A]["profile"], "wg-us-2")
+            self.assertEqual(mgr.STATE["bridges"][BR_A]["locked"], True)
+            self.assertIsNotNone(mgr.active_cooldown_for("wg-us-1", "example.com"))
+            self.assertIsNone(mgr.active_cooldown_for("wg-us-1", "other.com"))
+
+            status2, err_body = self.c.request(
+                "POST",
+                f"/bridges/{BR_A}/rotate",
+                body={"country": "US", "reason": "captcha", "domain": "example.com", "cooldownSec": 600},
+            )
+            self.assertEqual(status2, 409)
+            self.assertIn("No healthy alternate", err_body["error"])
+
+            status3, cleared = self.c.request("POST", "/profiles/wg-us-1/clear-cooldown", body={"domain": "example.com"})
+            self.assertEqual(status3, 200)
+            self.assertTrue(cleared["cleared"])
+            status4, body4 = self.c.request(
+                "POST",
+                f"/bridges/{BR_A}/rotate",
+                body={"country": "US", "reason": "manual", "cooldownSec": 0},
+            )
+            self.assertEqual(status4, 200)
+            self.assertEqual(body4["profile"], "wg-us-1")
+
+    def test_snapshot_exposes_cooldown_and_omits_empty_key_on_disk(self):
+        with (
+            mock.patch.object(mgr, "collect_tunnel_statuses", self._all_up),
+            mock.patch.object(mgr, "probe_bridges"),
+            mock.patch.object(mgr, "flush_bridge_conntrack"),
+        ):
+            self.c.request(
+                "POST",
+                f"/bridges/{BR_A}/rotate",
+                body={"country": "US", "reason": "burned", "cooldownSec": 900},
+            )
+            snap = self.c.request("GET", "/status")[1]
+            us1 = next(p for p in snap["profiles"] if p["id"] == "wg-us-1")
+            self.assertEqual(us1["cooldown"]["reason"], "burned")
+            self.c.request("POST", "/profiles/wg-us-1/clear-cooldown", body={})
+            with open(mgr.STATE_PATH, "r", encoding="utf-8") as fh:
+                saved = json.load(fh)
+            self.assertNotIn("cooldowns", saved)
+
 
 def tearDownModule():
     shutil.rmtree(TMP, ignore_errors=True)
