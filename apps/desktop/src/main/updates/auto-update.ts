@@ -580,7 +580,8 @@ export class DesktopUpdateController {
     return read !== undefined && read() !== this.environment.version;
   }
 
-  async install() {
+  /** `silent` installs without the installer's window and reopens the app afterwards. */
+  async install(options?: { silent?: boolean }) {
     if (this.installStarted || this.current.phase !== "ready") return this.current;
     const updater = await this.updater();
     if (updater === null || this.installStarted || this.current.phase !== "ready") {
@@ -589,7 +590,8 @@ export class DesktopUpdateController {
     this.installStarted = true;
     this.set({ ...this.current, message: null });
     try {
-      updater.quitAndInstall();
+      if (options?.silent) updater.quitAndInstall(true, true);
+      else updater.quitAndInstall();
     } catch (error) {
       this.fail(error);
     }

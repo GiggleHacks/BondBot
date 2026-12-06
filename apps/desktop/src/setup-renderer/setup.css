@@ -170,6 +170,66 @@ html[data-platform="darwin"] .titlebar {
   font-size: 13px;
 }
 
+.combo {
+  position: relative;
+}
+
+.combo .field:not(:last-child) {
+  padding-inline-end: 38px;
+}
+
+.combo-toggle {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 6px;
+  transform: translateY(-50%);
+}
+
+.combo-list {
+  position: absolute;
+  z-index: 10;
+  inset-inline: 0;
+  inset-block-start: calc(100% + 4px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--card);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+}
+
+.combo-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: calc(var(--radius) - 4px);
+  cursor: pointer;
+}
+
+.combo-option[aria-selected="true"],
+.combo-option:hover {
+  background: var(--accent);
+}
+
+.combo-option-host {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.combo-option-url {
+  font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, monospace;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .headers {
   margin-top: 10px;
 }
@@ -370,4 +430,8 @@ html[data-platform="darwin"] .titlebar {
 /* Last so it wins over the flex layouts above at equal specificity. */
 [hidden] {
   display: none;
+}
+
+.combo-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }

@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe("ServerSwitchFx", () => {
-  it("mounts kinetic overlay layers with outgoing snapshot and cleans up cleanly", () => {
+  it("covers the window with the outgoing snapshot and takes it down on cleanup", () => {
     vi.stubGlobal(
       "requestAnimationFrame",
       vi.fn(() => 1),
@@ -37,11 +37,9 @@ describe("ServerSwitchFx", () => {
 
     expect(document.querySelector('[data-testid="server-switch-fx"]')).not.toBeNull();
     expect(document.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,AAA");
-    expect(document.body.textContent).toContain("Beta");
 
     cleanup();
     expect(document.querySelector('[data-testid="server-switch-fx"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Beta");
   });
 
   it("cancels an active transition before launching a new one", () => {

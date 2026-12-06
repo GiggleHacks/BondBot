@@ -277,7 +277,7 @@ export interface ServerWindowsUpdaterDeps {
   getServerOrigin: () => string | null;
   fetchPublic: (input: string, init?: RequestInit) => Promise<Response>;
   fetchForOrigin: (origin: string, input: string, init?: RequestInit) => Promise<Response>;
-  launchInstaller: (installerPath: string, options?: { silent?: boolean }) => void;
+  launchInstaller: (installerPath: string, options: { silent: boolean; relaunch: boolean }) => void;
   quitApp: () => void;
 }
 
@@ -353,7 +353,10 @@ export function createServerWindowsAutoUpdater(
     },
     quitAndInstall(isSilent?: boolean, isForceRunAfter = true) {
       if (!downloadedFile) return;
-      deps.launchInstaller(downloadedFile, { silent: isSilent === true });
+      deps.launchInstaller(downloadedFile, {
+        silent: isSilent === true,
+        relaunch: isForceRunAfter !== false,
+      });
       if (isForceRunAfter !== false) {
         deps.quitApp();
       }

@@ -36,8 +36,9 @@ import { useDesktopBuilds } from "../../../lib/platform/desktop-download";
 import type { Organization } from "../../../lib/spaces/organizations";
 import {
   DesktopServerAccountItems,
-  DesktopServerFooterPills,
+  DesktopServerAvatars,
   useDesktopServers,
+  useReportServerFace,
 } from "./DesktopServerSwitcher";
 import { useBotsSidebarHidden } from "./sidebar-layout";
 
@@ -132,6 +133,7 @@ export function SidebarFooter({
   const { t } = useLingui();
   const update = useSidebarUpdate();
   const serverSwitcher = useDesktopServers();
+  useReportServerFace(name, initials, image);
   const { setHidden } = useBotsSidebarHidden();
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -172,13 +174,6 @@ export function SidebarFooter({
   }, [showPill]);
   return (
     <div className="flex shrink-0 flex-col bg-transparent">
-      <DesktopServerFooterPills
-        mini={mini}
-        servers={serverSwitcher.servers}
-        switchingUrl={serverSwitcher.switchingUrl}
-        onSelectServer={serverSwitcher.switchToServer}
-        onAddServer={serverSwitcher.addServer}
-      />
       <div
         data-testid="sidebar-footer"
         className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 ps-5 pe-2.5 py-3"}`}
@@ -380,6 +375,11 @@ export function SidebarFooter({
             </PopoverContent>
           ) : null}
         </Popover>
+        <DesktopServerAvatars
+          servers={serverSwitcher.servers}
+          switchingUrl={serverSwitcher.switchingUrl}
+          onSelectServer={serverSwitcher.switchToServer}
+        />
         {showPill ? (
           <Button
             variant="secondary"

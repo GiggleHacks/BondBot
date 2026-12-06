@@ -15,6 +15,7 @@ import {
   probeFailureMessage,
   RAKAZO_CLOUD_URL,
   readProbeJson,
+  rememberedServers,
   resolveStartupTarget,
   safeExternalUrl,
   serializeSetup,
@@ -461,5 +462,19 @@ describe("saved servers", () => {
     expect(first.map((entry) => entry.active)).toEqual([true, false]);
     expect(first.map((entry) => entry.warm)).toEqual([false, true]);
     expect(second.map((entry) => entry.active)).toEqual([false, true]);
+  });
+});
+
+describe("rememberedServers", () => {
+  it("lists existing servers once, current first, without the hosted cloud or this computer", () => {
+    const cloud = { mode: "existing" as const, serverUrl: "https://cloud.example" };
+    const team = { mode: "existing" as const, serverUrl: "https://team.example" };
+    const home = { mode: "existing" as const, serverUrl: "https://home.example" };
+    const local = { mode: "new" as const, serverUrl: "http://127.0.0.1:5173" };
+    expect(rememberedServers(team, [cloud, home, team, local], cloud.serverUrl)).toEqual([
+      team,
+      home,
+    ]);
+    expect(rememberedServers(local, [home], cloud.serverUrl)).toEqual([home]);
   });
 });

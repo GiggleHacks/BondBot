@@ -279,7 +279,7 @@ it("lists organizations in a submenu with the active one checked, then New organ
   expect(onCreate).toHaveBeenCalled();
 });
 
-it("renders desktop server footer pills when 2+ servers exist and switches on click", async () => {
+it("shows the other servers as avatars beside the account avatar and switches on click", async () => {
   const list = vi.fn(async () => [
     {
       id: "https://one.example.com",
@@ -302,17 +302,22 @@ it("renders desktop server footer pills when 2+ servers exist and switches on cl
       mode: "existing" as const,
       active: false,
       warm: true,
+      face: { name: "Ada", initials: "AD", image: null },
     },
   ]);
   const switchTo = vi.fn(async () => ({ ok: true }));
   const change = vi.fn(async () => {});
+  const remove = vi.fn(async () => ({ ok: true }));
+  const setFace = vi.fn(async () => {});
   bridge("idle");
   window.rakazoDesktop = {
     ...window.rakazoDesktop!,
     server: {
       change,
       list,
+      remove,
       switchTo,
+      setFace,
       onTransition: () => () => {},
       onListChanged: () => () => {},
     },
@@ -320,19 +325,26 @@ it("renders desktop server footer pills when 2+ servers exist and switches on cl
 
   await render("Demo User");
   expect(list).toHaveBeenCalledTimes(1);
+  expect(setFace).toHaveBeenCalledWith({ name: "Demo User", initials: "DU", image: null });
 
-  const pill1 = document.querySelector('[data-testid="server-pill-1"]') as HTMLButtonElement;
-  const pill2 = document.querySelector('[data-testid="server-pill-2"]') as HTMLButtonElement;
-  const addPill = document.querySelector('[data-testid="server-pill-add"]') as HTMLButtonElement;
-  expect(pill1.getAttribute("aria-current")).toBe("true");
-  expect(pill2.hasAttribute("aria-current")).toBe(false);
-  expect(
-    document.querySelector('[data-testid="add-second-account-button"]')?.textContent,
-  ).toContain("Connect another server…");
+  const avatars = document.querySelectorAll<HTMLButtonElement>('[data-testid="server-avatar"]');
+  expect(avatars).toHaveLength(1);
+  expect(avatars[0]!.getAttribute("aria-label")).toBe("Switch to Ada on Two");
+  expect(avatars[0]!.textContent).toContain("AD");
+  expect(document.querySelector('[data-testid="sidebar-footer"]')!.contains(avatars[0]!)).toBe(
+    true,
+  );
 
-  await act(async () => pill2.click());
+  await act(async () => avatars[0]!.click());
   expect(switchTo).toHaveBeenCalledWith("https://two.example.com");
 
-  await act(async () => addPill.click());
-  expect(change).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="More options for Two"]')!.click(),
+  );
+  const removeItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "Remove from this device",
+  );
+  expect(removeItem).not.toBeUndefined();
+  await act(async () => removeItem!.click());
+  expect(remove).toHaveBeenCalledWith("https://two.example.com");
 });

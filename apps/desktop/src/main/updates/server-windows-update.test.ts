@@ -153,9 +153,7 @@ describe("server Windows update download & adapter", () => {
     expect(launchInstaller).toHaveBeenNthCalledWith(
       1,
       expect.stringContaining("BondBot-Setup-0.15.2.exe"),
-      {
-        silent: true,
-      },
+      { silent: true, relaunch: false },
     );
     expect(quitApp).not.toHaveBeenCalled();
 
@@ -165,11 +163,16 @@ describe("server Windows update download & adapter", () => {
     expect(launchInstaller).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining("BondBot-Setup-0.15.2.exe"),
-      {
-        silent: false,
-      },
+      { silent: false, relaunch: true },
     );
     expect(quitApp).toHaveBeenCalledTimes(1);
+
+    // An install while the user is away runs silently and reopens the app.
+    updater.quitAndInstall(true, true);
+    expect(launchInstaller).toHaveBeenLastCalledWith(
+      expect.stringContaining("BondBot-Setup-0.15.2.exe"),
+      { silent: true, relaunch: true },
+    );
   });
 
   it("does not delete an in-flight .part file when stale cleanup runs mid-download", async () => {

@@ -36,6 +36,7 @@ import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } f
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
+import { readServerFaces } from "./setup/server-faces.js";
 import { syncSessionServerHeaders } from "./setup/server-request-headers.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
@@ -130,7 +131,12 @@ import {
   promptServerWindowsUpdateOnLaunch,
 } from "./updates/server-windows-launch.js";
 import { updaterEnvironment, usesServerWindowsUpdater } from "./updates/updater-environment.js";
-import { applicationMenuInstaller, followUpdateState, installUpdate } from "./windows/app-menu.js";
+import {
+  applicationMenuInstaller,
+  followUpdateState,
+  installUpdate,
+  installUpdateWhenAway,
+} from "./windows/app-menu.js";
 import { createAppOpener } from "./windows/app-opener.js";
 import {
   createWindow,
@@ -580,6 +586,7 @@ app.whenReady().then(async () => {
     usesServerWindowsUpdater,
   );
   followUpdateState(() => installApplicationMenu());
+  installUpdateWhenAway();
   desktop.desktopUpdater.subscribe((update) => prefetchForUpdate(desktop.localStack, update));
   const screenDriver = screenDriverRelease(process.platform);
   const screenPermissions: ScreenPermissionApi = {
@@ -678,6 +685,7 @@ app.whenReady().then(async () => {
   });
   ({ setup: desktop.currentSetup, servers: desktop.savedServers } =
     await readSavedSetup(userDataDir));
+  desktop.serverFaces = await readServerFaces(userDataDir);
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
@@ -877,7 +885,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  registerServerSwitcherIpc();
+  registerServerSwitcherIpc(userDataDir);
   registerWindowControls();
   const updateState = () => desktop.desktopUpdater.state();
   handleIpc("desktop.update.state", updateState, updateState);

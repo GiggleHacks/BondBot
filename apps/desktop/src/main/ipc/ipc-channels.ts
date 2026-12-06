@@ -103,6 +103,8 @@ export const ipcChannels = {
   "desktop.pageApps.uninstall": appPage<Desktop["pageApps"]["uninstall"]>(false),
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
   "desktop.server.change": appPage<NonNullable<Desktop["server"]>["change"]>(undefined),
+  "desktop.server.setFace":
+    appPage<NonNullable<NonNullable<Desktop["server"]>["setFace"]>>(undefined),
   "desktop.server.list": appPage<NonNullable<NonNullable<Desktop["server"]>["list"]>>([]),
   "desktop.server.remove": appPage<NonNullable<NonNullable<Desktop["server"]>["remove"]>>({
     ok: false,
