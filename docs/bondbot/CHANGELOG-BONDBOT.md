@@ -3,10 +3,15 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.24.1 / 1.26.1 (2026-12-06)  Plainer server avatars, dark blue switch
+
+- Server avatars no longer carry a coloured letter badge.
+- The switch animation is always dark blue instead of the server's colour.
+
 ## v0.24.0 / 1.26.0 (2026-12-06)  Server switching from avatars
 
-- **Server avatars**: with more than one server connected, each other server shows as an avatar beside your own in the sidebar footer, with a small coloured badge naming the server. Click one to switch. The old pills above the server stats are gone.
-- **Quiet switch animation**: the old window breaks into small pixels in the new server's colour, spreading out from your avatar, in about half a second. Nothing behind it moves.
+- **Server avatars**: with more than one server connected, each other server shows as an avatar beside your own in the sidebar footer, Click one to switch. The old pills above the server stats are gone.
+- **Quiet switch animation**: the old window breaks into small pixels, spreading out from your avatar, in about half a second. Nothing behind it moves.
 - **Remembered servers**: setup's Existing instance address field lists every server you connected before; picking one fills in its headers too.
 
 ## v0.23.0 / 1.25.0 (2026-12-06)  VPN fallback prompts, out-of-the-box setup & reliability audit

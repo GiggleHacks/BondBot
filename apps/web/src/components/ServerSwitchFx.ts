@@ -2,7 +2,7 @@ import type { DesktopServerTransition } from "@rakazo/contracts";
 
 /**
  * The server switch: the outgoing window's picture lies over the incoming one, then breaks into
- * pixels that burn away outward from the account avatar, in the incoming server's colour. Nothing
+ * pixels that burn away outward from the account avatar, in dark blue. Nothing
  * underneath moves, so the sidebar and its stats stay exactly where they are.
  */
 
@@ -14,22 +14,10 @@ const NOISE = 0.1;
 /** A window that is never shown never paints, so the picture is taken down regardless. */
 const NEVER_SHOWN_MS = 5000;
 const Z_INDEX = "2147483000";
+/** One dark blue for every switch, whichever server it goes to. */
+const SWITCH_BLUE: [number, number, number] = [30, 58, 138];
 
 let activeCleanup: (() => void) | null = null;
-
-function hexToRgb(hex: string): [number, number, number] {
-  const value = hex.replace("#", "");
-  const full =
-    value.length === 3
-      ? value
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : value;
-  const n = Number.parseInt(full.slice(0, 6), 16);
-  if (Number.isNaN(n)) return [59, 130, 246];
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
 
 function mix([r, g, b]: [number, number, number], target: number, amount: number): string {
   const blend = (c: number) => Math.round(c + (target - c) * amount);
@@ -74,8 +62,7 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
   const width = window.innerWidth || 1280;
   const height = window.innerHeight || 840;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const accent = hexToRgb(transition.accentColor || "#3B82F6");
-  const palette = [mix(accent, 0, 0), mix(accent, 255, 0.45), mix(accent, 0, 0.5)];
+  const palette = [mix(SWITCH_BLUE, 0, 0), mix(SWITCH_BLUE, 255, 0.3), mix(SWITCH_BLUE, 0, 0.45)];
 
   const overlay = createEl("div", {
     position: "fixed",
