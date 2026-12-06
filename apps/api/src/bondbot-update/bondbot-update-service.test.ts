@@ -76,6 +76,18 @@ describe("bondbot-update-service", () => {
       if (target.includes("CHANGELOG-BONDBOT.md")) {
         return new Response("## [99.0.0] - 2026-11-27\n- Test note\n", { status: 200 });
       }
+      if (target.includes("elie222/rakazo/compare/")) {
+        return new Response(
+          JSON.stringify({
+            ahead_by: 195,
+            html_url: "https://github.com/elie222/rakazo/compare/abc...main",
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes("elie222/rakazo/releases/latest")) {
+        return new Response(JSON.stringify({ tag_name: "v0.20.0" }), { status: 200 });
+      }
       return new Response(JSON.stringify({ sha: "deadbeef123456" }), { status: 200 });
     });
 
@@ -96,7 +108,13 @@ describe("bondbot-update-service", () => {
     expect(first.updateAvailable).toBe(true);
     expect(first.latestUiVersion).toBe("99.0.0");
     expect(first.changelogSummary).toBe("- Test note");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(first.upstream).toMatchObject({
+      aheadBy: 195,
+      latestVersion: "0.20.0",
+      significant: true,
+      compareUrl: "https://github.com/elie222/rakazo/compare/abc...main",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(6);
 
     // Second call uses cache unless force: true.
     await getBondbotUpdateAvailability(
@@ -105,7 +123,63 @@ describe("bondbot-update-service", () => {
       { uiVersion: "0.3.0" },
       { fetch: fetchMock as typeof fetch },
     );
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it("keeps Rakazo upstream notice quiet below threshold and degrades cleanly on API failure", async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes("apps/web/src/lib/bondbot-version.ts")) {
+        return new Response('export const BONDBOT_VERSION = "0.3.0";\n', { status: 200 });
+      }
+      if (target.includes("packages/contracts/src/bondbot-version.ts")) {
+        return new Response('export const BONDBOT_API_VERSION = "0.3.0";\n', { status: 200 });
+      }
+      if (target.includes("elie222/rakazo/compare/")) {
+        return new Response(JSON.stringify({ ahead_by: 12 }), { status: 200 });
+      }
+      if (target.includes("elie222/rakazo/releases/latest")) {
+        return new Response(JSON.stringify({ tag_name: "v0.20.0" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ sha: "deadbeef123456" }), { status: 200 });
+    });
+
+    const quiet = await getBondbotUpdateAvailability(
+      makeDeps(),
+      actor,
+      { uiVersion: "0.3.0" },
+      { fetch: fetchMock as typeof fetch },
+    );
+    expect(quiet.upstream).toMatchObject({
+      aheadBy: 12,
+      latestVersion: "0.20.0",
+      significant: false,
+    });
+
+    // Upstream failure does not break BondBot's own update status check.
+    resetBondbotUpdateStateForTests();
+    const failUpstreamMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes("elie222/rakazo")) {
+        return new Response("rate limited", { status: 403 });
+      }
+      if (target.includes("apps/web/src/lib/bondbot-version.ts")) {
+        return new Response('export const BONDBOT_VERSION = "0.3.0";\n', { status: 200 });
+      }
+      if (target.includes("packages/contracts/src/bondbot-version.ts")) {
+        return new Response('export const BONDBOT_API_VERSION = "0.3.0";\n', { status: 200 });
+      }
+      return new Response(JSON.stringify({ sha: "deadbeef123456" }), { status: 200 });
+    });
+
+    const degraded = await getBondbotUpdateAvailability(
+      makeDeps(),
+      actor,
+      { uiVersion: "0.3.0" },
+      { fetch: failUpstreamMock as typeof fetch },
+    );
+    expect(degraded.checkError).toBeNull();
+    expect(degraded.upstream).toBeNull();
   });
 
   it("hides update availability from other accounts unless enabled by env", async () => {

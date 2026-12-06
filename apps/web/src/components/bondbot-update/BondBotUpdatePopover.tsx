@@ -1,5 +1,6 @@
+import { compareBondbotSemver } from "@rakazo/core";
 import { Button, useCopyText } from "@rakazo/ui-web";
-import { ArrowDownToLine, Check, Copy, RefreshCw, RotateCw } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, ExternalLink, RefreshCw, RotateCw } from "lucide-react";
 import type { BondbotUpdateContextValue } from "./BondbotUpdateProvider";
 import { UpdateProgress } from "./UpdateProgress";
 
@@ -14,6 +15,20 @@ export function BondBotUpdatePopover({
   const [copied, copy] = useCopyText();
 
   if (!availability) return null;
+
+  const upstream = availability.upstream ?? null;
+  const hasNewerUpstreamRelease = Boolean(
+    upstream?.baseVersion &&
+      upstream.latestVersion &&
+      compareBondbotSemver(upstream.latestVersion, upstream.baseVersion) > 0,
+  );
+  const upstreamSummary = upstream
+    ? hasNewerUpstreamRelease
+      ? upstream.aheadBy > 0
+        ? `Rakazo v${upstream.latestVersion} is out (${upstream.aheadBy} commits ahead of v${upstream.baseVersion}).`
+        : `Rakazo v${upstream.latestVersion} is out (BondBot is on v${upstream.baseVersion}).`
+      : `Upstream Rakazo is ${upstream.aheadBy} commits ahead of BondBot's base${upstream.baseVersion ? ` (v${upstream.baseVersion})` : ""}.`
+    : null;
 
   const currentLabel = `v${availability.currentUiVersion}`;
   const targetVersion =
@@ -158,6 +173,46 @@ export function BondBotUpdatePopover({
               Skip
             </Button>
           ) : null}
+        </div>
+      ) : null}
+
+      {upstream?.significant ? (
+        <div
+          className="flex flex-col gap-2 border-t border-border/60 pt-2.5"
+          data-testid="rakazo-upstream-notice"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-label font-medium text-foreground">Rakazo base</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-medium tabular-nums text-muted-foreground">
+              {hasNewerUpstreamRelease && upstream.baseVersion && upstream.latestVersion
+                ? `v${upstream.baseVersion} -> v${upstream.latestVersion}`
+                : `${upstream.aheadBy} commits ahead`}
+            </span>
+          </div>
+          <p className="text-label text-muted-foreground">{upstreamSummary}</p>
+          <div className="flex items-center justify-between gap-2">
+            <a
+              href={upstream.compareUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-label font-medium text-link hover:underline"
+              data-testid="rakazo-upstream-compare"
+            >
+              View changes
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+            {update.showUpstreamNotice ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={update.dismissUpstreamNotice}
+                data-testid="rakazo-upstream-dismiss"
+              >
+                Dismiss
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

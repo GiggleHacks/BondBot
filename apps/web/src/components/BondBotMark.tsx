@@ -17,24 +17,45 @@ export function BondBotMark({ mini = false }: { mini?: boolean }) {
   const [open, setOpen] = useState(false);
 
   const offered = Boolean(update?.showUpdate);
+  const upstreamNotice = Boolean(update?.showUpstreamNotice);
+  const upstream = update?.availability?.upstream ?? null;
   const targetVersion =
     update?.availability?.latestUiVersion ?? update?.availability?.latestApiVersion ?? null;
   const label =
     offered && targetVersion
       ? `BondBot v${BONDBOT_VERSION}, update to v${targetVersion} available`
-      : `BondBot v${BONDBOT_VERSION}`;
+      : upstreamNotice && upstream
+        ? `BondBot v${BONDBOT_VERSION}, Rakazo base is ${upstream.aheadBy} commits ahead`
+        : `BondBot v${BONDBOT_VERSION}`;
 
   const markContent = (
     <>
       <style>{`.bb-mark{filter:brightness(.55)}html[data-theme="dark"] .bb-mark{filter:brightness(1.7)}.bb-ver{opacity:.75}`}</style>
       <div
-        className="flex w-fit select-none flex-col gap-1"
+        className="relative flex w-fit select-none flex-col gap-1"
         title={label}
         data-testid="bondbot-mark"
       >
         <QuakeText text={mini ? "B" : "BONDBOT"} zoom={mini ? 3 : 2} className="bb-mark" />
-        {mini ? null : (
-          <QuakeText text={`V${BONDBOT_VERSION}`} zoom={1} className="bb-mark bb-ver" />
+        {mini ? (
+          upstreamNotice ? (
+            <span
+              aria-hidden="true"
+              data-testid="rakazo-upstream-dot"
+              className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-unread/80"
+            />
+          ) : null
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <QuakeText text={`V${BONDBOT_VERSION}`} zoom={1} className="bb-mark bb-ver" />
+            {upstreamNotice ? (
+              <span
+                aria-hidden="true"
+                data-testid="rakazo-upstream-dot"
+                className="size-1.5 rounded-full bg-unread/80"
+              />
+            ) : null}
+          </div>
         )}
       </div>
     </>
