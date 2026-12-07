@@ -2,7 +2,7 @@
   "name": "@rakazo/desktop",
   "productName": "BondBot",
   "desktopName": "bondbot.desktop",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "author": {
     "name": "Rakazo"
   },

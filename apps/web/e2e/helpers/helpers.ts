@@ -434,9 +434,15 @@ export async function presentMainDeploymentDefault(page: Page, provider: string,
 }
 
 export async function makeAdmin(route: Route, path: "me" | "bootstrap") {
-  const response = await route.fetch();
-  const body = (await response.json()) as { json?: Record<string, unknown> };
-  const me = path === "me" ? body.json : (body.json?.me as Record<string, unknown> | undefined);
-  if (me) me.isAdmin = true;
-  await route.fulfill({ response, json: body });
+  try {
+    const response = await route.fetch();
+    const body = (await response.json()) as { json?: Record<string, unknown> };
+    const me = path === "me" ? body.json : (body.json?.me as Record<string, unknown> | undefined);
+    if (me) me.isAdmin = true;
+    await route.fulfill({ response, json: body });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/Test ended|Response has been disposed|Target .* closed/i.test(message)) return;
+    throw error;
+  }
 }

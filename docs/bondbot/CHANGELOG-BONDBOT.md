@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.26.1 / 1.28.1 (2026-12-07)  Strict Upstream Rakazo Tracking & Working Notice Dismiss
+
+- **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHacks/BondBot` so stale base constants can no longer cause false warnings.
+- **Working notice dismissal**: fixed `BondBotUpdatePopover` so clicking **Dismiss** hides the `Rakazo base` warning section and closes the popover instead of leaving the warning visible on screen.
+
 ## v0.26.0 / 1.28.0 (2026-12-06)  Upstream Rakazo Base Update, Security Hardening & Fleet Fixes
 
 - **Upstream Rakazo sync**: merged 206 upstream Rakazo commits (including outbound bot phone calls, chat Markdown export, MCP event watches, configurable API key & rate limits, Ukrainian locale, Claude Code/Codex plugin manifests, runtime CA certificates, and Escape-to-close overlays), preserving all BondBot features.
