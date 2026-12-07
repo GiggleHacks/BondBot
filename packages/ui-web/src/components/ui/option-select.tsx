@@ -72,13 +72,13 @@ function OptionSelect<T extends string>({
         aria-label={ariaLabel}
         aria-labelledby={labelledBy}
         data-testid={testId}
-        className={cn("w-full", className)}
+        className={cn("w-full min-w-0", className)}
       >
         <span className="flex min-w-0 flex-1 items-center gap-2">
           {showSelectedIcon && selectedOption?.icon ? (
             <span className="inline-flex shrink-0 items-center">{selectedOption.icon}</span>
           ) : null}
-          <SelectValue placeholder={placeholder} />
+          <SelectValue placeholder={placeholder} className="block min-w-0 truncate" />
         </span>
       </SelectTrigger>
       {/* As wide as its longest option, never narrower than the button. */}

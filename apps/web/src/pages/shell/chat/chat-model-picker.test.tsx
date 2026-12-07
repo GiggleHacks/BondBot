@@ -100,6 +100,7 @@ describe("ChatModelPicker", () => {
 
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
     const [rowLabel, value] = trigger.children;
+    expect(trigger.classList.contains("min-w-0")).toBe(true);
     expect(rowLabel?.textContent).toBe("Model");
     expect(rowLabel?.classList.contains("shrink-0")).toBe(true);
     expect(rowLabel?.classList.contains("whitespace-nowrap")).toBe(true);
