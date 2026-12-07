@@ -10,9 +10,9 @@ export const RAKAZO_GITHUB_OWNER = "elie222";
 export const RAKAZO_GITHUB_REPO = "rakazo";
 export const RAKAZO_GITHUB_BRANCH = "main";
 export const RAKAZO_REPO_URL = `https://github.com/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}`;
-export const RAKAZO_BASE_COMMIT = "e6bfe3af38f292175725de64452c579ad0ea860f";
+export const RAKAZO_BASE_COMMIT = "e8a71010c396d78b17800c92a72e3da616d08487";
 export const RAKAZO_BASE_VERSION = "0.20.0";
-export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 50;
+export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 200;
 
 const VERSION_EXPORT = /BONDBOT(?:_API)?_VERSION\s*=\s*["']([^"']+)["']/;
 const SEMVER_PARTS = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;

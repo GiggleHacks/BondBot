@@ -176,7 +176,7 @@ export function BondBotUpdatePopover({
         </div>
       ) : null}
 
-      {upstream?.significant ? (
+      {update.showUpstreamNotice && upstream ? (
         <div
           className="flex flex-col gap-2 border-t border-border/60 pt-2.5"
           data-testid="rakazo-upstream-notice"
@@ -201,17 +201,18 @@ export function BondBotUpdatePopover({
               View changes
               <ExternalLink className="size-3" aria-hidden="true" />
             </a>
-            {update.showUpstreamNotice ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={update.dismissUpstreamNotice}
-                data-testid="rakazo-upstream-dismiss"
-              >
-                Dismiss
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                update.dismissUpstreamNotice();
+                onClose();
+              }}
+              data-testid="rakazo-upstream-dismiss"
+            >
+              Dismiss
+            </Button>
           </div>
         </div>
       ) : null}

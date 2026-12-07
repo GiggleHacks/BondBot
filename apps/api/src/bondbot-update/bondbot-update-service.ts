@@ -16,6 +16,7 @@ import {
   BONDBOT_GITHUB_REPO,
   BONDBOT_REPO_URL,
   ClientError,
+  compareBondbotSemver,
   extractLatestChangelogNotes,
   isBondbotVersionNewer,
   isRakazoUpdateSignificant,
@@ -27,6 +28,7 @@ import {
   RAKAZO_GITHUB_OWNER,
   RAKAZO_GITHUB_REPO,
   RAKAZO_REPO_URL,
+  RAKAZO_SIGNIFICANT_AHEAD_COMMITS,
   rakazoCompareUrl,
 } from "@rakazo/core";
 
@@ -345,9 +347,186 @@ async function fetchRemoteRelease(
   return work;
 }
 
+function extractBondbotGitRef(currentCommit: string | null | undefined): string {
+  const match = currentCommit?.trim().match(/^([0-9a-f]{7,40})(?:[^0-9a-f].*)?$/i);
+  return match?.[1] ?? BONDBOT_GITHUB_BRANCH;
+}
+
+type AncestorCheck = "ancestor" | "not_ancestor" | "unknown";
+
+async function checkCommitInBondbot(
+  fetchImpl: typeof fetch,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  candidateSha: string,
+  bondbotRef: string,
+): Promise<AncestorCheck> {
+  const probe = async (ref: string) =>
+    bestEffort(
+      "check upstream commit ancestry in BondBot",
+      fetchImpl(
+        `https://api.github.com/repos/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/compare/${candidateSha}...${ref}?per_page=1`,
+        { cache: "no-store", headers, signal },
+      ),
+    );
+
+  let res = await probe(bondbotRef);
+  if (res?.status === 404 && bondbotRef !== BONDBOT_GITHUB_BRANCH) {
+    res = await probe(BONDBOT_GITHUB_BRANCH);
+  }
+  if (!res) return "unknown";
+  if (res.status === 404) return "not_ancestor";
+  if (!res.ok) return "unknown";
+
+  const json = await bestEffort(
+    "parse BondBot ancestry compare response",
+    res.json() as Promise<{ behind_by?: unknown }>,
+  );
+  if (typeof json?.behind_by !== "number" || !Number.isFinite(json.behind_by)) {
+    return "unknown";
+  }
+  return json.behind_by === 0 ? "ancestor" : "not_ancestor";
+}
+
+async function fetchUpstreamCommitPage(
+  fetchImpl: typeof fetch,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  page: number,
+): Promise<string[] | null> {
+  const url = `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/commits?per_page=100&page=${page}`;
+  const res = await bestEffort(
+    "fetch upstream Rakazo commit page",
+    fetchImpl(url, { cache: "no-store", headers, signal }),
+  );
+  if (!res?.ok) return null;
+  const rows = await bestEffort(
+    "parse upstream Rakazo commit page",
+    res.json() as Promise<unknown>,
+  );
+  if (!Array.isArray(rows)) return null;
+  const shas = rows
+    .map((entry) =>
+      entry && typeof entry === "object" && "sha" in entry && typeof entry.sha === "string"
+        ? entry.sha
+        : null,
+    )
+    .filter((sha): sha is string => Boolean(sha));
+  return shas.length > 0 ? shas : null;
+}
+
+async function findFirstAncestorInPage(
+  fetchImpl: typeof fetch,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  shas: string[],
+  bondbotRef: string,
+): Promise<{ found: string } | "not_ancestor" | "unknown"> {
+  if (shas.length === 0) return "not_ancestor";
+  const tailStatus = await checkCommitInBondbot(
+    fetchImpl,
+    headers,
+    signal,
+    shas[shas.length - 1]!,
+    bondbotRef,
+  );
+  if (tailStatus !== "ancestor") return tailStatus;
+
+  let lo = 0;
+  let hi = shas.length - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const midStatus = await checkCommitInBondbot(
+      fetchImpl,
+      headers,
+      signal,
+      shas[mid]!,
+      bondbotRef,
+    );
+    if (midStatus === "unknown") return "unknown";
+    if (midStatus === "ancestor") hi = mid;
+    else lo = mid + 1;
+  }
+  return { found: shas[lo]! };
+}
+
+/**
+ * When the hardcoded base commit looks significantly behind, verify against GitHub whether
+ * BondBot already merged newer upstream commits so stale constants cannot nag the admin.
+ */
+async function resolveVerifiedUpstreamBaseCommit(
+  fetchImpl: typeof fetch,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  bondbotRef: string,
+): Promise<{ baseCommit: string; aheadBy: number; compareUrl: string } | null> {
+  const maxPages = Math.max(1, Math.ceil(RAKAZO_SIGNIFICANT_AHEAD_COMMITS / 100));
+  let matchedCommit: string | null = null;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const shas = await fetchUpstreamCommitPage(fetchImpl, headers, signal, page);
+    if (!shas) return null;
+    const probe = await findFirstAncestorInPage(fetchImpl, headers, signal, shas, bondbotRef);
+    if (probe === "unknown") return null;
+    if (probe !== "not_ancestor") {
+      matchedCommit = probe.found;
+      break;
+    }
+    if (shas.length < 100) break;
+  }
+  if (!matchedCommit) return null;
+
+  const compareUrl = `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/compare/${matchedCommit}...${RAKAZO_GITHUB_BRANCH}?per_page=1`;
+  const compareRes = await bestEffort(
+    "compare verified upstream Rakazo base",
+    fetchImpl(compareUrl, { cache: "no-store", headers, signal }),
+  );
+  if (!compareRes?.ok) return null;
+  const compareJson = await bestEffort(
+    "parse verified upstream Rakazo compare",
+    compareRes.json() as Promise<{ ahead_by?: unknown; html_url?: unknown }>,
+  );
+  if (typeof compareJson?.ahead_by !== "number" || !Number.isFinite(compareJson.ahead_by)) {
+    return null;
+  }
+  return {
+    baseCommit: matchedCommit,
+    aheadBy: Math.max(0, Math.floor(compareJson.ahead_by)),
+    compareUrl:
+      typeof compareJson.html_url === "string" &&
+      compareJson.html_url.startsWith(`${RAKAZO_REPO_URL}/`)
+        ? compareJson.html_url
+        : rakazoCompareUrl(matchedCommit),
+  };
+}
+
+async function isUpstreamTagAlreadyMerged(
+  fetchImpl: typeof fetch,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  tagName: string,
+  bondbotRef: string,
+): Promise<boolean> {
+  const res = await bestEffort(
+    "fetch upstream Rakazo release tag commit",
+    fetchImpl(
+      `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/commits/${encodeURIComponent(tagName)}`,
+      { cache: "no-store", headers, signal },
+    ),
+  );
+  if (!res?.ok) return false;
+  const json = await bestEffort(
+    "parse upstream Rakazo release tag commit",
+    res.json() as Promise<{ sha?: unknown }>,
+  );
+  if (typeof json?.sha !== "string" || json.sha.length < 7) return false;
+  const status = await checkCommitInBondbot(fetchImpl, headers, signal, json.sha, bondbotRef);
+  return status === "ancestor";
+}
+
 async function fetchUpstreamRakazoStatus(
   fetchImpl: typeof fetch,
   force: boolean,
+  currentCommit: string | null,
 ): Promise<BondbotUpstreamUpdate | null> {
   if (
     !force &&
@@ -401,8 +580,10 @@ async function fetchUpstreamRakazoStatus(
         typeof compareJson?.ahead_by === "number" && Number.isFinite(compareJson.ahead_by)
           ? Math.max(0, Math.floor(compareJson.ahead_by))
           : null;
-      const latestVersion =
-        typeof releaseJson?.tag_name === "string" ? normalizeSemverTag(releaseJson.tag_name) : null;
+      const resolvedAheadBy = aheadBy ?? 0;
+      const latestTagName =
+        typeof releaseJson?.tag_name === "string" ? releaseJson.tag_name.trim() : null;
+      const latestVersion = latestTagName ? normalizeSemverTag(latestTagName) : null;
 
       if (aheadBy === null && latestVersion === null) {
         const previous = cachedUpstream?.value ?? null;
@@ -414,24 +595,59 @@ async function fetchUpstreamRakazoStatus(
         return previous;
       }
 
-      const resolvedAheadBy = aheadBy ?? 0;
-      const compareUrl =
+      const bondbotRef = extractBondbotGitRef(currentCommit);
+      let effectiveBaseCommit = RAKAZO_BASE_COMMIT;
+      let effectiveBaseVersion: string | null = RAKAZO_BASE_VERSION;
+      let effectiveAheadBy = resolvedAheadBy;
+      let compareUrl =
         typeof compareJson?.html_url === "string" &&
         compareJson.html_url.startsWith(`${RAKAZO_REPO_URL}/`)
           ? compareJson.html_url
           : rakazoCompareUrl();
 
+      if (effectiveAheadBy >= RAKAZO_SIGNIFICANT_AHEAD_COMMITS) {
+        const verified = await resolveVerifiedUpstreamBaseCommit(
+          fetchImpl,
+          headers,
+          controller.signal,
+          bondbotRef,
+        );
+        if (verified) {
+          effectiveBaseCommit = verified.baseCommit;
+          effectiveAheadBy = verified.aheadBy;
+          compareUrl = verified.compareUrl;
+        }
+      }
+
+      if (
+        latestVersion &&
+        latestTagName &&
+        effectiveBaseVersion &&
+        compareBondbotSemver(latestVersion, effectiveBaseVersion) > 0 &&
+        (await isUpstreamTagAlreadyMerged(
+          fetchImpl,
+          headers,
+          controller.signal,
+          latestTagName,
+          bondbotRef,
+        ))
+      ) {
+        effectiveBaseVersion = latestVersion;
+      }
+
+      const significant = isRakazoUpdateSignificant({
+        baseVersion: effectiveBaseVersion,
+        latestVersion,
+        aheadBy: effectiveAheadBy,
+      });
+
       const value: BondbotUpstreamUpdate = {
         repoUrl: RAKAZO_REPO_URL,
-        baseCommit: RAKAZO_BASE_COMMIT,
-        baseVersion: RAKAZO_BASE_VERSION,
+        baseCommit: effectiveBaseCommit,
+        baseVersion: effectiveBaseVersion,
         latestVersion,
-        aheadBy: resolvedAheadBy,
-        significant: isRakazoUpdateSignificant({
-          baseVersion: RAKAZO_BASE_VERSION,
-          latestVersion,
-          aheadBy: resolvedAheadBy,
-        }),
+        aheadBy: effectiveAheadBy,
+        significant,
         compareUrl,
         checkedAt: new Date().toISOString(),
       };
@@ -512,7 +728,7 @@ export async function getBondbotUpdateAvailability(
   const force = input?.force === true;
   const [release, upstream] = await Promise.all([
     fetchRemoteRelease(fetchImpl, force),
-    fetchUpstreamRakazoStatus(fetchImpl, force),
+    fetchUpstreamRakazoStatus(fetchImpl, force, currentCommit),
   ]);
   const updateAvailable = isBondbotVersionNewer({
     currentUiVersion,
