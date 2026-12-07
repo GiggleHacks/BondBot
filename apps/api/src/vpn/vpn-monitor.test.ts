@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { bridgeNameForHomeKey } from "../computer-vpn.js";
-import { evaluateVpnStatusSnapshot } from "./vpn-monitor.js";
+import { evaluateVpnStatusSnapshot, runMonitorLeader } from "./vpn-monitor.js";
 
 function makeMonitorFixtures(options: {
   vpnAutoFallback: boolean;
@@ -130,6 +130,43 @@ function makeMonitorFixtures(options: {
 }
 
 describe("VPN fallback monitor", () => {
+  it("skips the event stream until the supervisor has a VPN manager", async () => {
+    const fx = makeMonitorFixtures({ vpnAutoFallback: false, bridgeState: "stopped" });
+    const controller = new AbortController();
+    const requests: string[] = [];
+    let supported = false;
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", async (url: string) => {
+      const path = new URL(url).pathname;
+      requests.push(path);
+      if (path === "/vpn/status") return Response.json({ ...fx.status, supported });
+      return new Response("", { status: supported ? 200 : 503 });
+    });
+    const running = runMonitorLeader(
+      {
+        ...fx.deps,
+        env: {
+          sandboxProvider: "docker",
+          sandboxSupervisorUrl: "http://supervisor.example.test",
+          sandboxSupervisorToken: "example-token",
+        },
+      },
+      controller.signal,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(requests).toEqual(["/vpn/status"]);
+      supported = true;
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(requests).toContain("/vpn/events");
+    } finally {
+      controller.abort();
+      await running;
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps Kill Switch active and creates a permission prompt by default when primary VPN fails", async () => {
     const fx = makeMonitorFixtures({ vpnAutoFallback: false, bridgeState: "blocked" });
     await evaluateVpnStatusSnapshot(fx.deps, fx.status, new Map());
