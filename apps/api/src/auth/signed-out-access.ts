@@ -41,8 +41,11 @@ export async function updateSignedOutAccess(
   input: Partial<SignedOutAccess>,
 ): Promise<SignedOutAccess> {
   await requireAdmin(deps, userId);
-  let url = input.signedOutRedirectUrl?.trim();
-  if (url !== undefined) {
+  let url =
+    input.signedOutRedirectUrl === undefined
+      ? undefined
+      : input.signedOutRedirectUrl?.trim() || null;
+  if (url !== undefined && url !== null) {
     const parsed = URL.parse(url);
     if (parsed?.username || parsed?.password) {
       throw new ClientError("BAD_REQUEST", "The redirect address must not contain credentials");
@@ -59,7 +62,8 @@ export async function updateSignedOutAccess(
     url = parsed.href;
   }
   const saved = await readSignedOutAccess(deps.prisma);
-  if ((input.hideSignIn ?? saved.hideSignIn) && !(url ?? saved.signedOutRedirectUrl)) {
+  const nextUrl = url === undefined ? saved.signedOutRedirectUrl : url;
+  if ((input.hideSignIn ?? saved.hideSignIn) && !nextUrl) {
     throw new ClientError("BAD_REQUEST", "Set a redirect address before hiding sign-in");
   }
   const data = {
