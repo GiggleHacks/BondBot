@@ -27,6 +27,8 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  // These tests count model requests; the finish check adds one and has its own tests.
+  vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
   provisionComputer.mockReset();
   provisionComputer.mockResolvedValue({
     id: "sandbox-1",

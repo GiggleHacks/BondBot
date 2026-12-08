@@ -2711,3 +2711,38 @@ describe("live commentary", () => {
     expect(instructions(turn)).toContain(longWorkProgressGuidance());
   });
 });
+
+describe("finish check", () => {
+  const finishCheck = (turn: Awaited<ReturnType<typeof runTurn>>) =>
+    turn.runtimeRun.mock.calls[0]![0].finishCheck;
+
+  it("checks the answer of a run a person started in chat", async () => {
+    const turn = await runTurn("Done.", false);
+    expect(finishCheck(turn)).toMatchObject({ maxContinuations: 3, timeoutMs: 20_000 });
+    expect(finishCheck(turn)?.request).toEqual(expect.any(String));
+  });
+
+  it.each(["routine", "reaction", "webhook", "bot_message"])(
+    "never checks a %s run",
+    async (trigger) => {
+      const turn = await runTurn("", true, "Checking.", [], "fyi", { trigger });
+      expect(finishCheck(turn)).toBeUndefined();
+    },
+  );
+
+  it("never checks a group message for nobody, messages mode, or when the deployment turns it off", async () => {
+    const group = await runTurn("Done.", false, "Checking.", [], "fyi", {
+      group: { optional: true },
+    });
+    const messages = await runTurn("Done.", false, "Checking.", [], "fyi", {
+      replyMode: "messages",
+    });
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
+    const off = await runTurn("Done.", false);
+    expect([finishCheck(group), finishCheck(messages), finishCheck(off)]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+});
