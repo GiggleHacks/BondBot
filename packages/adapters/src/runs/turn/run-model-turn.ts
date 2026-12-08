@@ -33,6 +33,7 @@ import {
   offeredFleetTools,
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
+import { finishCheckSettings, runChecksFinish } from "./finish-check.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
@@ -106,6 +107,16 @@ export async function runModelTurn(
   }
 }
 
+/** The finish-check settings of a run that checks its answers, as request fields. */
+function finishCheckFor(
+  trigger: string,
+  replyMode: Parameters<typeof runChecksFinish>[1],
+  options: Parameters<typeof runChecksFinish>[2] & { request: () => string },
+): Pick<AgentRunRequest, "finishCheck"> {
+  const settings = runChecksFinish(trigger, replyMode, options) ? finishCheckSettings() : undefined;
+  return settings ? { finishCheck: { ...settings, request: options.request() } } : {};
+}
+
 function modelTurnRequest(
   services: RunExecutorServices,
   hold: RunHold,
@@ -145,6 +156,7 @@ function modelTurnRequest(
     replyMode,
     sourceMessage,
     userComputer,
+    voiceCall,
   } = turn.capabilities;
   const { strategicBuiltins, taskCatalogInstruction, tools, unavailableToolReasons } = turn.tools;
   const { computerInstruction, workspaceInstruction } = turn.computerInstructions;
@@ -396,6 +408,13 @@ function modelTurnRequest(
       return audited;
     },
     claimRunNotes: () => state.runNotes?.splice(0) ?? [],
+    ...finishCheckFor(run.trigger, replyMode, {
+      allowSilentEmpty: allowSilentEmptyRun,
+      groupReplyOptional,
+      voiceCall,
+      scripted,
+      request: () => redactSecrets(taskPrompt, runSecrets),
+    }),
     claimSteering: (seenIds) =>
       claimRunSteering(
         deps,

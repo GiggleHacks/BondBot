@@ -741,6 +741,16 @@ export interface AgentRunModel {
 export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cache-aware";
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
+/** Settings for checking whether a turn finished the person's request (see `finishCheck`). */
+export interface AgentRunFinishCheck {
+  /** The person's request, as the checker reads it. */
+  request: string;
+  /** Automatic continuations a run may make. */
+  maxContinuations: number;
+  /** How long one check may take; a check that runs out counts as finished. */
+  timeoutMs: number;
+}
+
 export interface AgentRunRequest {
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
@@ -866,6 +876,11 @@ export interface AgentRunRequest {
    * boundary and sent to the model as a message that is not from the user. Each note is taken once.
    */
   claimRunNotes?: () => string[];
+  /**
+   * Check the last answer of a turn that used tools and, while the request is not finished,
+   * continue it automatically. Runtimes without support ignore it.
+   */
+  finishCheck?: AgentRunFinishCheck;
   /**
    * Known run secret values, live for the run. The runtime redacts them from a tool
    * argument that is kept outside the tool call itself (the ask card's detail) before

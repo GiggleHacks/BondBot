@@ -8,7 +8,7 @@ import type {
   Message,
   Model,
 } from "@earendil-works/pi-ai";
-import { validateToolArguments } from "@earendil-works/pi-ai";
+import { normalizeContext, validateToolArguments } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
   AgentRunRequest,
@@ -45,6 +45,7 @@ import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
 } from "../../runs/assembly/run-replies.prompt.js";
+import { finishCheckContinuationPrompt } from "../../runs/turn/finish-check.prompt.js";
 import { runToolCallIds, uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import {
@@ -61,6 +62,7 @@ import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { withModelServerCheck } from "./models/pi-model-server-check.js";
+import { checkFinish, FINISH_CHECK_MAX_TOKENS, finishCheckSteps } from "./pi-finish-check.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   ANSWERED_ON_RESUME,
@@ -883,6 +885,10 @@ export class PiAgentRuntime implements AgentRuntime {
           queue.push({ type: "text", text });
         };
         let toolWorkPendingFinal = false;
+        // Automatic continuations after a finish check found the request unfinished.
+        let finishContinuations = 0;
+        // This run's messages start here; a restored turn's earlier steps count too.
+        const runMessagesStart = restored ? 0 : history.length;
         // Text streamed before this point is tool-turn narration. Only text after
         // it counts as the final reply, including when the completed message omits it.
         let streamedBeforePendingFinal = 0;
@@ -1008,6 +1014,67 @@ export class PiAgentRuntime implements AgentRuntime {
                   content: request.allowSilentEmpty
                     ? SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT
                     : SILENT_TOOL_CONTINUATION_PROMPT,
+                  timestamp: Date.now(),
+                });
+              }
+            }
+          }
+          const finishCheck = request.finishCheck;
+          if (
+            finishCheck &&
+            event.type === "turn_end" &&
+            mode === "main" &&
+            finishContinuations < finishCheck.maxContinuations &&
+            event.message.role === "assistant" &&
+            event.message.stopReason === "stop" &&
+            !messageHasToolCall(event.message) &&
+            toolCalls > 0 &&
+            !toolWorkPendingFinal &&
+            !host.pausePending &&
+            terminatedReply === undefined &&
+            !host.toolCallBudget.exceeded &&
+            !joinCutReply &&
+            !limitContinuation &&
+            !outputCutFailed &&
+            !turnSignal?.aborted &&
+            !signal.aborted &&
+            !agent.hasQueuedMessages()
+          ) {
+            const answer = assistantText(event.message).trim();
+            if (answer && !/\bNO_RESPONSE\b/.test(answer)) {
+              const target = activeStreamTarget;
+              const verdict = await checkFinish(
+                (context, checkSignal) =>
+                  fallbackState.stream(target, normalizeContext(context), {
+                    apiKey:
+                      hasBackups || computer
+                        ? (target.credentials?.accessToken ?? target.apiKey)
+                        : apiKey,
+                    signal: checkSignal,
+                    maxTokens: FINISH_CHECK_MAX_TOKENS,
+                  }),
+                {
+                  request: finishCheck.request,
+                  steps: finishCheckSteps(agent.state.messages.slice(runMessagesStart)),
+                  answer,
+                  continuations: finishContinuations,
+                },
+                { timeoutMs: finishCheck.timeoutMs, signal, runId: request.runId },
+              );
+              if (
+                verdict?.verdict === "continue" &&
+                verdict.missing &&
+                !signal.aborted &&
+                !host.pausePending
+              ) {
+                finishContinuations += 1;
+                agent.followUp({
+                  role: "user",
+                  content: finishCheckContinuationPrompt(
+                    verdict.missing,
+                    finishContinuations,
+                    finishCheck.maxContinuations,
+                  ),
                   timestamp: Date.now(),
                 });
               }
