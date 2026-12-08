@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 describe("response streaming preference", () => {
-  it("leaves streaming off until a saved choice turns it on", async () => {
+  it("leaves streaming on until a saved choice turns it off", async () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => store.get(key) ?? null,
@@ -16,19 +16,19 @@ describe("response streaming preference", () => {
       },
     });
     const { responseStreamingPreference } = await import("./response-streaming");
-    expect(responseStreamingPreference.get()).toBe(false);
-    responseStreamingPreference.set(true);
-    expect(store.get(RESPONSE_STREAMING_STORAGE_KEY)).toBe("on");
+    expect(responseStreamingPreference.get()).toBe(true);
     responseStreamingPreference.set(false);
     expect(store.get(RESPONSE_STREAMING_STORAGE_KEY)).toBe("off");
+    responseStreamingPreference.set(true);
+    expect(store.get(RESPONSE_STREAMING_STORAGE_KEY)).toBe("on");
   });
 
   it("reads a saved choice", async () => {
     vi.stubGlobal("localStorage", {
-      getItem: (key: string) => (key === RESPONSE_STREAMING_STORAGE_KEY ? "on" : null),
+      getItem: (key: string) => (key === RESPONSE_STREAMING_STORAGE_KEY ? "off" : null),
       setItem: () => undefined,
     });
     const { responseStreamingPreference } = await import("./response-streaming");
-    expect(responseStreamingPreference.get()).toBe(true);
+    expect(responseStreamingPreference.get()).toBe(false);
   });
 });

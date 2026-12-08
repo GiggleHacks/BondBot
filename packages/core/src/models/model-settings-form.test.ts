@@ -96,7 +96,7 @@ describe("credentialModelSettings", () => {
 describe("modelSettingsFields", () => {
   it("starts unset fields from what the model already does, so a limit save keeps them", () => {
     const fields = modelSettingsFields({ maxTokens: 1_024 }, { images: true, reasoning: true });
-    expect(fields).toMatchObject({ images: true, thinkingLevel: "medium" });
+    expect(fields).toMatchObject({ images: true, thinkingLevel: "low" });
     expect(
       modelSettingsRequest({
         fields: { ...fields, maxTokens: "2048" },
@@ -198,18 +198,20 @@ describe("savedThinkingLevel", () => {
 });
 
 describe("modelDefaultThinkingLevel", () => {
-  it("prefers the model's own level, then the connection's for its own model, then medium", () => {
+  it("prefers the model's own level, then the connection's for its own model, then low", () => {
     const own = credential({
       provider: COMPATIBLE,
       modelId: "thinker",
-      thinkingLevel: "low",
+      thinkingLevel: "medium",
       modelSettings: { thinker: { reasoning: true, thinkingLevel: "max" } },
     });
     expect(modelDefaultThinkingLevel(own, "thinker")).toBe("max");
-    expect(modelDefaultThinkingLevel({ ...own, modelSettings: undefined }, "thinker")).toBe("low");
-    expect(modelDefaultThinkingLevel(own, "other")).toBe("medium");
-    expect(modelDefaultThinkingLevel(credential(), "other")).toBe("medium");
-    expect(modelDefaultThinkingLevel(undefined, null)).toBe("medium");
+    expect(modelDefaultThinkingLevel({ ...own, modelSettings: undefined }, "thinker")).toBe(
+      "medium",
+    );
+    expect(modelDefaultThinkingLevel(own, "other")).toBe("low");
+    expect(modelDefaultThinkingLevel(credential(), "other")).toBe("low");
+    expect(modelDefaultThinkingLevel(undefined, null)).toBe("low");
   });
 
   it("names the level the runtime moves the default to when the model lacks it", () => {

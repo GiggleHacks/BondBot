@@ -315,8 +315,8 @@ describe("a call that spends its whole output budget on thinking", () => {
       .mockImplementation(() => reply(reasoner));
     await run(request(reasoner, { maxTokens: 2_000 }));
     expect(sentOptions().map(({ maxTokens, reasoning }) => [maxTokens, reasoning])).toEqual([
-      [2_000, "medium"],
       [2_000, "low"],
+      [2_000, "minimal"],
     ]);
   });
 

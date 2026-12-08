@@ -426,6 +426,11 @@ describe("account preferences", () => {
     await expect(client.me()).resolves.toMatchObject({
       chatPreferences: { composerModelPicker: false },
     });
+    await client.preferences.update({ chatPreferences: { liveUpdates: true } });
+    expect(update).toHaveBeenLastCalledWith({
+      where: { id: actor.userId },
+      data: { liveUpdates: true },
+    });
   });
 
   it("saves the timezone and the language preference in one write", async () => {

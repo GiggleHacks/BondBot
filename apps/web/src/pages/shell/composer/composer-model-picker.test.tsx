@@ -127,7 +127,7 @@ describe("ComposerModelPicker", () => {
     });
     expect(trigger.textContent).toContain("Fast");
     // The Space default's model thinks, so its default level shows too, as one it offers.
-    expect(trigger.textContent).toContain("High");
+    expect(trigger.textContent).toContain("Low");
 
     act(() => trigger.click());
     const smart = await vi.waitFor(() => {
@@ -176,7 +176,7 @@ describe("ComposerModelPicker", () => {
     await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  it("steps to the next thinking level from the keyboard, wrapping at the end", async () => {
+  it("steps to the next thinking level from the keyboard", async () => {
     const registered: { keys: ComposerModelKeys | null } = { keys: null };
     const register = (next: ComposerModelKeys | null) => {
       registered.keys = next;
@@ -195,8 +195,8 @@ describe("ComposerModelPicker", () => {
           </QueryClientProvider>,
         ),
       );
-    vi.mocked(rpc.bots.update).mockResolvedValue({ ...bot, thinkingLevel: "low" } as never);
-    render({ ...bot, thinkingLevel: "high" } as Bot);
+    vi.mocked(rpc.bots.update).mockResolvedValue({ ...bot, thinkingLevel: "high" } as never);
+    render({ ...bot, thinkingLevel: "low" } as Bot);
     await vi.waitFor(() =>
       expect(container.querySelector('button[aria-label^="Model"]')).not.toBeNull(),
     );
@@ -207,7 +207,7 @@ describe("ComposerModelPicker", () => {
     });
     expect(stepped).toBe(true);
     await vi.waitFor(() =>
-      expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "low" }),
+      expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "high" }),
     );
   });
 
@@ -236,7 +236,7 @@ describe("ComposerModelPicker", () => {
     expect(rpc.bots.update).not.toHaveBeenCalled();
   });
 
-  it("saves Default when a step lands on the default's level, so the bot keeps following it", async () => {
+  it("saves Default when a step wraps onto the default's level, so the bot keeps following it", async () => {
     const registered: { keys: ComposerModelKeys | null } = { keys: null };
     vi.mocked(rpc.bots.update).mockResolvedValue({ ...bot, thinkingLevel: null } as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -244,7 +244,7 @@ describe("ComposerModelPicker", () => {
       root.render(
         <QueryClientProvider client={client}>
           <ComposerModelPicker
-            bot={{ ...bot, modelProvider: "acme", modelId: "deep", thinkingLevel: "low" } as Bot}
+            bot={{ ...bot, modelProvider: "acme", modelId: "deep", thinkingLevel: "high" } as Bot}
             onSaved={vi.fn()}
             onConnect={vi.fn()}
             onKeysChange={(next) => {
@@ -292,7 +292,7 @@ describe("ComposerModelPicker", () => {
 
   it("saves a thinking level from beside the model list", async () => {
     const onSaved = vi.fn();
-    const updated = { ...bot, thinkingLevel: "low" };
+    const updated = { ...bot, thinkingLevel: "high" };
     vi.mocked(rpc.bots.update).mockResolvedValue(updated as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() =>
@@ -312,17 +312,17 @@ describe("ComposerModelPicker", () => {
       [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
         (row) => row.textContent === name,
       );
-    const low = await vi.waitFor(() => {
-      const option = level("Low");
+    const high = await vi.waitFor(() => {
+      const option = level("High");
       if (!option) throw new Error("thinking levels not shown");
       return option;
     });
     // The level in use is checked: the model's default, while none is saved.
-    expect(level("High")?.dataset.checked).toBe("true");
-    act(() => low.click());
+    expect(level("Low")?.dataset.checked).toBe("true");
+    act(() => high.click());
 
-    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "low"));
-    expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "low" });
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "high"));
+    expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "high" });
   });
 
   it("still shows with nothing connected, and offers to connect a model", async () => {

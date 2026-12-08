@@ -191,7 +191,7 @@ export async function loadRunRecords(
     nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
   });
   const [
-    { bot, ownerLabs },
+    { bot, ownerLabs, ownerLiveUpdates },
     thread,
     messages,
     peerMessage,
@@ -213,15 +213,17 @@ export async function loadRunRecords(
         where: { id: run.botId },
         include: { computer: true },
       })
-      .then(async (bot) => ({
-        bot,
-        ownerLabs: (
-          await deps.prisma.user.findUnique({
-            where: { id: bot.userId },
-            select: { labs: true },
-          })
-        )?.labs,
-      })),
+      .then(async (bot) => {
+        const owner = await deps.prisma.user.findUnique({
+          where: { id: bot.userId },
+          select: { labs: true, liveUpdates: true },
+        });
+        return {
+          bot,
+          ownerLabs: owner?.labs,
+          ownerLiveUpdates: owner?.liveUpdates !== false,
+        };
+      }),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
       // Two members are enough to tell a shared Space from a personal one.
@@ -373,6 +375,7 @@ export async function loadRunRecords(
     nonOwnerChatRun,
     replaysToolHistory,
     ticketBoardEnabled,
+    ownerLiveUpdates,
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     modelChoice,

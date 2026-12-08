@@ -1,19 +1,15 @@
 // Local addition (BondBot): sound toggles with direct audition/preview buttons for every sound.
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AccountChatPreferencesPatch } from "@rakazo/contracts";
 import { Button, Label, Switch } from "@rakazo/ui-web";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, Square, Volume2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
-import { chatPreferencesQuery } from "../../lib/preferences/chat-preferences";
+import { useAccountChatPreferences } from "../../lib/preferences/chat-preferences";
 import type { ChatSoundKind } from "../../lib/preferences/chat-sound-mutes-pref";
 import {
   mutedChatSoundsPreference,
   setChatSoundMuted,
 } from "../../lib/preferences/chat-sound-mutes-pref";
-import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
-import type { RpcClient } from "../../lib/query/rpc";
 import type { ChatSoundCue } from "../../lib/sounds/chat-sound-events";
 import { chatSounds } from "../../lib/sounds/chat-sounds";
 import { THINKING_VOICES } from "../../lib/sounds/tick-voices";
@@ -89,24 +85,10 @@ function PreviewButton({
 
 /** Master sound toggle plus per-sound switches and live preview buttons. */
 export function ChatSoundSettings() {
-  const queries = useSpaceQueries();
-  const queryUserId = useQueryUserId();
-  const queryClient = useQueryClient();
-  const meRead = chatPreferencesQuery(queries, queryUserId);
-  const { data: me, isLoading } = useQuery(meRead);
-  const chatSave = useSave({
-    save: async (chatPreferences: AccountChatPreferencesPatch, client: RpcClient) => {
-      const saved = await client.preferences.update({ chatPreferences });
-      queryClient.setQueryData(
-        meRead.queryKey,
-        (current) => current && { ...current, chatPreferences: saved.chatPreferences },
-      );
-    },
-    stale: [meRead.queryKey],
-  });
+  const { chatPreferences, isLoading, chatSave } = useAccountChatPreferences();
   const muted = mutedChatSoundsPreference.use();
-  const masterOn = Boolean(me?.chatPreferences?.notificationSounds);
-  const masterAvailable = me?.chatPreferences?.notificationSounds !== undefined;
+  const masterOn = Boolean(chatPreferences?.notificationSounds);
+  const masterAvailable = chatPreferences?.notificationSounds !== undefined;
   const masterId = useId();
   const rowId = useId();
   const [playing, setPlaying] = useState<{

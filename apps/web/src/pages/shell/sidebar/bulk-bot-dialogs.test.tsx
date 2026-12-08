@@ -432,11 +432,11 @@ describe("BulkChangeModelDialog", () => {
       modelOption.click();
     });
 
-    const lowEffortBtn = container.querySelector(
-      '[data-testid="bulk-effort-option-low"]',
+    const mediumEffortBtn = container.querySelector(
+      '[data-testid="bulk-effort-option-medium"]',
     ) as HTMLButtonElement;
     act(() => {
-      lowEffortBtn.click();
+      mediumEffortBtn.click();
     });
 
     const applyBtn = container.querySelector(
@@ -453,7 +453,7 @@ describe("BulkChangeModelDialog", () => {
         modelCredentialId: null,
         modelProvider: "anthropic",
         modelId: "claude-opus-4-5",
-        thinkingLevel: "low",
+        thinkingLevel: "medium",
       },
       { context: { spaceId: "space-1" } },
     );

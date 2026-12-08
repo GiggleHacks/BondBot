@@ -2101,7 +2101,7 @@ describe("Pi runtime ordered model fallback", () => {
 
     await run(input);
 
-    expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: "medium" });
+    expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: "low" });
   });
 
   it("keeps a backup's own effort when its role row sets one", async () => {

@@ -482,8 +482,8 @@ describe("BotSettings model autosave", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
     onSave.mockRejectedValueOnce(new Error("offline"));
-    await selectThinking("Low");
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
+    await selectThinking("Medium");
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "medium" });
     expect(thinkingField().textContent).toBe("High");
     expect(container.textContent).toContain("offline");
   });

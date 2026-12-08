@@ -170,6 +170,15 @@ export default function BondBotSettings() {
 
         {me?.chatPreferences ? (
           <SettingsGroup label="Chat controls">
+            {me.chatPreferences.liveUpdates !== undefined ? (
+              <SettingsSwitch
+                label="Live work updates"
+                detail="Stream short progress bubbles as bots work instead of hiding steps."
+                value={me.chatPreferences.liveUpdates}
+                disabled={chatSaveDisabled}
+                onChange={(liveUpdates) => chatSave.run({ liveUpdates })}
+              />
+            ) : null}
             <SettingsSwitch
               label={t`Model picker in chat`}
               value={Boolean(me.chatPreferences.composerModelPicker)}
