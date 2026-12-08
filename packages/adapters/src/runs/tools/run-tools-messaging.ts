@@ -314,7 +314,7 @@ export const messagingTools: ToolHandlers = {
     if (
       !repeat &&
       ctx.replyMode === "chat" &&
-      !canPublishDurableProgress(reply) &&
+      !canPublishDurableProgress(reply, ctx.liveCommentary === true) &&
       !canPostLongTaskHeadsUp(ctx) &&
       !canPostUnwatchedUpdate(ctx)
     ) {
