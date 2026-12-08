@@ -30,7 +30,10 @@ export async function sweepOrphanDirs(prisma: PrismaClient, dataDir: string, gra
       }),
     );
     for (const name of selectOrphanDirs(batch, rows, Date.now(), graceMs)) {
-      await rm(path.join(root, name), { recursive: true, force: true });
+      await bestEffort(
+        "remove orphan voice note dir",
+        rm(path.join(root, name), { recursive: true, force: true }),
+      );
     }
   }
 }

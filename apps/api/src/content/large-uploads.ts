@@ -118,7 +118,17 @@ async function reservedBytes(deps: LargeUploadDeps, except: string): Promise<num
     const meta = await readMeta(deps, id);
     const info = await partInfo(deps, id);
     if (!meta || !info || Date.now() - info.mtimeMs > STALE_UPLOAD_MS) {
-      await discard(deps, id);
+      // Lock order is always "start" -> uploadId so we never delete an upload mid-append or seal.
+      const stillActive = await exclusive(id, async () => {
+        const currentMeta = await readMeta(deps, id);
+        const currentInfo = await partInfo(deps, id);
+        if (!currentMeta || !currentInfo || Date.now() - currentInfo.mtimeMs > STALE_UPLOAD_MS) {
+          await discard(deps, id);
+          return null;
+        }
+        return currentMeta.size * 2 - currentInfo.size;
+      });
+      if (stillActive !== null) reserved += stillActive;
       continue;
     }
     reserved += meta.size * 2 - info.size;
@@ -137,10 +147,13 @@ export function sweepLargeUploads(deps: LargeUploadDeps): Promise<void> {
     for (const entry of await readdir(uploadsDir(deps))) {
       const id = entry.endsWith(".part") ? entry.slice(0, -".part".length) : "";
       if (!UPLOAD_ID.test(id) || (await readMeta(deps, id))) continue;
-      const info = await partInfo(deps, id);
-      if (info && Date.now() - info.mtimeMs > STALE_UPLOAD_MS) {
-        await rm(partFile(deps, id), { force: true });
-      }
+      await exclusive(id, async () => {
+        if (await readMeta(deps, id)) return;
+        const info = await partInfo(deps, id);
+        if (info && Date.now() - info.mtimeMs > STALE_UPLOAD_MS) {
+          await rm(partFile(deps, id), { force: true });
+        }
+      });
     }
   });
 }
@@ -225,8 +238,15 @@ export async function startLargeUpload(
     if (free - reserved - (meta.size * 2 - offset) < floor)
       throw new ClientError("BAD_REQUEST", "Not enough free space on the server for this file.");
     if (!resumable) {
-      await writeFile(partFile(deps, uploadId), new Uint8Array(), { mode: 0o600 });
-      await writeFile(metaFile(deps, uploadId), JSON.stringify(meta), { mode: 0o600 });
+      const finalOffset = await exclusive(uploadId, async () => {
+        const existingNow = await readMeta(deps, uploadId);
+        const infoNow = await partInfo(deps, uploadId);
+        if (existingNow?.size === meta.size && infoNow !== undefined) return infoNow.size;
+        await writeFile(partFile(deps, uploadId), new Uint8Array(), { mode: 0o600 });
+        await writeFile(metaFile(deps, uploadId), JSON.stringify(meta), { mode: 0o600 });
+        return 0;
+      });
+      return { uploadId, offset: finalOffset, chunkSize: UPLOAD_CHUNK_BYTES };
     }
     return { uploadId, offset, chunkSize: UPLOAD_CHUNK_BYTES };
   });
@@ -241,7 +261,16 @@ export function appendLargeUpload(
 ): Promise<{ offset: number }> {
   return exclusive(uploadId, async () => {
     const meta = await ownedUpload(deps, actor, uploadId);
-    const handle = await open(partFile(deps, uploadId), "r+");
+    let handle: Awaited<ReturnType<typeof open>>;
+    try {
+      handle = await open(partFile(deps, uploadId), "r+");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        await discard(deps, uploadId);
+        throw new ClientError("NOT_FOUND", "Upload not found");
+      }
+      throw error;
+    }
     try {
       const received = (await handle.stat()).size;
       if (offset !== received) throw new UploadOffsetError(received);

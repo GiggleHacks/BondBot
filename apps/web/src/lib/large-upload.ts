@@ -61,6 +61,7 @@ export async function uploadLargeFile(input: {
   mimeType: string;
   blob: Blob;
   clientNonce: string;
+  expectedThreadId?: string;
   signal?: AbortSignal;
   onProgress?: (loaded: number, total: number) => void;
   send?: typeof xhrSend;
@@ -87,6 +88,7 @@ export async function uploadLargeFile(input: {
         mimeType: input.mimeType,
         size: blob.size,
         clientNonce: input.clientNonce,
+        ...(input.expectedThreadId ? { expectedThreadId: input.expectedThreadId } : {}),
       }),
     });
   const started = await start();
@@ -95,6 +97,11 @@ export async function uploadLargeFile(input: {
   const { uploadId, chunkSize } = started.reply;
   if (!uploadId || !chunkSize) throw new Error("Upload failed.");
   const url = `/api/uploads/${uploadId}`;
+
+  const isValidOffset = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= blob.size;
+  if (started.reply.offset !== undefined && !isValidOffset(started.reply.offset))
+    throw new Error("Upload failed.");
 
   try {
     let offset = started.reply.offset ?? 0;
@@ -111,11 +118,12 @@ export async function uploadLargeFile(input: {
         onProgress: (loaded) => input.onProgress?.(at + loaded, blob.size),
       });
       // The server holds more or less than expected: carry on from what it has.
-      const outOfStep = response.status === 409 && reply.offset !== undefined;
-      if (outOfStep && resyncs < MAX_RESYNCS) resyncs += 1;
-      else if (!response.ok || reply.offset === undefined) throw failure(response.status, reply);
+      const nextOffset = reply.offset;
+      if (!isValidOffset(nextOffset)) throw failure(response.status, reply);
+      if (response.status === 409 && resyncs < MAX_RESYNCS) resyncs += 1;
+      else if (!response.ok || nextOffset <= at) throw failure(response.status, reply);
       else resyncs = 0;
-      offset = reply.offset!;
+      offset = nextOffset;
     }
     input.onProgress?.(blob.size, blob.size);
     const finished = await call({
