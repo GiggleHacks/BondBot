@@ -12,6 +12,7 @@ export {
 } from "./bot-avatar.js";
 export type { BotAvatarActivitySource } from "./bot-avatar-activity.js";
 export { BotAvatarActivityProvider } from "./bot-avatar-activity.js";
+export { CharacterAvatar } from "./character-avatar.js";
 export * from "./components/ui/alert-dialog.js";
 export * from "./components/ui/badge.js";
 export * from "./components/ui/button.js";
@@ -58,6 +59,4 @@ export { GroupAvatar, type GroupAvatarMember, type GroupAvatarProps } from "./gr
 export { cn } from "./lib/utils.js";
 export { LogoAvatar } from "./logo-avatar.js";
 export { ModelSettingsFields } from "./model-settings-fields.js";
-export { OperatorAvatar } from "./operator-avatar.js";
-export { PixelAvatar } from "./pixel-avatar.js";
 export { SectionHeading } from "./section-heading.js";

@@ -1,7 +1,7 @@
 import "../../src/styles.css";
 import { I18nProvider } from "@lingui/react";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { BOT_AVATAR_SET_LIST, PIXEL_BOT_AVATAR_SETS } from "@rakazo/contracts";
+import { BOT_AVATAR_SET_LIST, CHARACTER_BOT_AVATAR_SETS } from "@rakazo/contracts";
 import type { LogoAvatarActivity } from "@rakazo/core";
 import { BotAvatar } from "@rakazo/ui-web";
 import { useState } from "react";
@@ -19,12 +19,12 @@ const POSES: { activity: LogoAvatarActivity; name: string }[] = [
 ];
 const NAMES = Object.fromEntries(BOT_AVATAR_SET_LIST.map((set) => [set.id, set.name]));
 
-function PixelAvatars() {
-  const [set, setSet] = useState<BotAvatarSet>("wraith");
+function CharacterAvatars() {
+  const [set, setSet] = useState<BotAvatarSet>("hoodie");
   return (
     <main className="flex gap-8 bg-background p-6 text-foreground" style={{ width: 1180 }}>
-      <section aria-label="Pixel sets" className="grid flex-1 grid-cols-3 gap-3">
-        {PIXEL_BOT_AVATAR_SETS.map((id) => (
+      <section aria-label="Character sets" className="grid flex-1 grid-cols-3 gap-3">
+        {CHARACTER_BOT_AVATAR_SETS.map((id) => (
           <article
             key={id}
             aria-label={NAMES[id]}
@@ -58,6 +58,6 @@ function PixelAvatars() {
 await bootstrapI18n("en");
 createRoot(document.getElementById("root")!).render(
   <I18nProvider i18n={i18n}>
-    <PixelAvatars />
+    <CharacterAvatars />
   </I18nProvider>,
 );

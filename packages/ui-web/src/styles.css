@@ -222,6 +222,12 @@
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .rakazo-bot-avatar[data-working="false"] .rakazo-bot-avatar-picture {
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
 .rakazo-bot-avatar-ring-working {
   filter: drop-shadow(0 0 4px var(--status-working));
 }

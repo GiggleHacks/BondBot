@@ -5,14 +5,13 @@ import {
   BOT_AVATAR_SET_LIST,
   BOT_AVATAR_VALUE_MAX_LENGTH,
   BotAvatarValueSchema,
+  CHARACTER_BOT_AVATAR_SETS,
   CreateBotInput,
   DEFAULT_NEW_BOT_AVATAR_SET,
   ExportManifestSchema,
   isAnimatedBotAvatarSet,
   isBotAvatarValue,
-  isOperatorBotAvatarSet,
-  isPixelBotAvatarSet,
-  OPERATOR_BOT_AVATAR_SETS,
+  isCharacterBotAvatarSet,
   parseBotAvatarValue,
   resolveBotAvatarSet,
   UpdateBotInput,
@@ -68,32 +67,62 @@ describe("bot avatar values", () => {
 });
 
 describe("per-bot avatar sets", () => {
-  it("offers the four Operators in their own animated family", () => {
+  it("offers the 28 character sets across their families", () => {
     expect(
-      BOT_AVATAR_SET_LIST.filter((set) => set.family === "operators").map((set) => set.name),
-    ).toEqual(["Null", "Grin", "Dead Air", "Mute"]);
-    expect(BOT_AVATAR_FAMILIES).toEqual(["classic", "aliens", "ghosts", "operators"]);
-    for (const avatarSet of OPERATOR_BOT_AVATAR_SETS) {
+      BOT_AVATAR_SET_LIST.filter((set) => set.family === "crew").map((set) => set.name),
+    ).toEqual(["Cipher", "Flamingo", "Tweed", "Sunny", "Ghost M", "Fedora"]);
+    expect(BOT_AVATAR_FAMILIES).toEqual([
+      "classic",
+      "spirits",
+      "critters",
+      "companions",
+      "charms",
+      "crew",
+      "playful",
+    ]);
+    for (const avatarSet of CHARACTER_BOT_AVATAR_SETS) {
       expect(resolveBotAvatarSet(avatarSet)).toBe(avatarSet);
       expect(UpdateBotInput.parse({ botId: "bot-1", avatarSet }).avatarSet).toBe(avatarSet);
-      expect(isOperatorBotAvatarSet(avatarSet)).toBe(true);
+      expect(isCharacterBotAvatarSet(avatarSet)).toBe(true);
       expect(isAnimatedBotAvatarSet(avatarSet)).toBe(true);
-      expect(isPixelBotAvatarSet(avatarSet)).toBe(false);
     }
+    expect(isCharacterBotAvatarSet("organic")).toBe(false);
+    expect(isCharacterBotAvatarSet("rakazo")).toBe(false);
   });
 
   it.each([
-    ["warden", "mute"],
-    ["reaper", "nullface"],
-    ["hex", "grin"],
-    ["mandible", "grin"],
-    ["prism", "deadair"],
-    ["oracle", "nullface"],
-    ["cortex", "mute"],
-    ["orrery", "deadair"],
-  ])("moves a bot saved with the retired %s set to %s", (retired, replacement) => {
-    expect(resolveBotAvatarSet(retired)).toBe(replacement);
-    expect(UpdateBotInput.safeParse({ botId: "bot-1", avatarSet: retired }).success).toBe(false);
+    ["monolith", "beamo"],
+    ["glyph", "specs"],
+    ["sentinel", "pod"],
+    ["lattice", "orbit"],
+    ["sheet", "mallow"],
+    ["wisp", "wisp"],
+    ["wraith", "hoodie"],
+    ["echo", "puff"],
+    ["glitch", "mallow"],
+    ["daemon", "hoodie"],
+    ["nullface", "hoodie"],
+    ["grin", "smiler"],
+    ["deadair", "beamo"],
+    ["mute", "beats"],
+    ["warden", "pod"],
+    ["reaper", "hoodie"],
+    ["hex", "prism"],
+    ["mandible", "bloop"],
+    ["prism", "prism"],
+    ["oracle", "wizard"],
+    ["cortex", "specs"],
+    ["orrery", "orbit"],
+  ])("resolves legacy or retired %s set to %s", (legacy, replacement) => {
+    expect(resolveBotAvatarSet(legacy)).toBe(replacement);
+  });
+
+  it("rejects removed retired sets on new writes while keeping active ones", () => {
+    for (const retired of ["nullface", "wraith", "warden", "reaper", "deadair"]) {
+      expect(UpdateBotInput.safeParse({ botId: "bot-1", avatarSet: retired }).success).toBe(false);
+    }
+    expect(UpdateBotInput.safeParse({ botId: "bot-1", avatarSet: "hoodie" }).success).toBe(true);
+    expect(UpdateBotInput.safeParse({ botId: "bot-1", avatarSet: "prism" }).success).toBe(true);
   });
 
   it("keeps missing or unknown legacy metadata on the original renderer", () => {

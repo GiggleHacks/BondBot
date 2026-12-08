@@ -269,16 +269,16 @@ describe("CreateBotDialog", () => {
     )!;
     expect(styleTrigger.textContent).toBe("Original");
     await act(async () => styleTrigger.click());
-    const echoOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (el) => el.textContent === "Echo",
+    const cipherOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (el) => el.textContent === "Cipher",
     )!;
-    await act(async () => echoOption.click());
+    await act(async () => cipherOption.click());
     await click(button("Color #00C972"));
     await typeName("Scout");
     await click(button("Create"));
     const input = onCreate.mock.lastCall![0][0]!;
     expect(input).toMatchObject({
-      chosenAvatarSet: "echo",
+      chosenAvatarSet: "hoodie",
       color: "#00C972",
       computerMode: "team",
     });

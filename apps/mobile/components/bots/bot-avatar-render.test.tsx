@@ -117,6 +117,7 @@ vi.mock("react-native-svg", () => {
       );
   return {
     default: element("svg"),
+    Circle: element("circle"),
     Ellipse: element("ellipse"),
     G: element("g"),
     Path: element("path"),
@@ -146,11 +147,12 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 describe("BotAvatar", () => {
-  it("draws an Operator as a still frame in the bot's colour", () => {
-    const view = render("#FF3E51", "grin");
+  it("draws a Character avatar in the bot's colour", () => {
+    const view = render("#FF3E51", "hoodie");
     const paths = [...view.querySelectorAll("svg path")];
+    const stops = [...view.querySelectorAll("svg stop")];
     expect(paths.length).toBeGreaterThan(4);
-    expect(paths.some((path) => path.getAttribute("data-fill") === "#ff3e51")).toBe(true);
+    expect(stops.some((stop) => stop.getAttribute("data-stop-color") === "#ff3e51")).toBe(true);
   });
 
   it("renders the thinking pose only while the production mobile store has a genuine marker", () => {
@@ -209,7 +211,7 @@ describe("BotAvatar", () => {
 
   function render(
     color: string,
-    avatarSet?: "organic" | "rakazo" | "grin",
+    avatarSet?: "organic" | "rakazo" | "hoodie",
     props: Partial<BotAvatarProps> = {},
     focused = true,
   ) {

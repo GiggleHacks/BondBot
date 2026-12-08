@@ -10,15 +10,10 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./operator-avatars": {
-      "types": "./src/avatars/operators/operator-avatar.ts",
-      "development": "./src/avatars/operators/operator-avatar.ts",
-      "default": "./src/avatars/operators/operator-avatar.ts"
-    },
-    "./pixel-avatars": {
-      "types": "./src/avatars/pixel/pixel-designs.ts",
-      "development": "./src/avatars/pixel/pixel-designs.ts",
-      "default": "./src/avatars/pixel/pixel-designs.ts"
+    "./character-avatars": {
+      "types": "./src/avatars/characters/character-avatars.ts",
+      "development": "./src/avatars/characters/character-avatars.ts",
+      "default": "./src/avatars/characters/character-avatars.ts"
     },
     "./user-device-client": {
       "types": "./src/devices/user-device-client.ts",

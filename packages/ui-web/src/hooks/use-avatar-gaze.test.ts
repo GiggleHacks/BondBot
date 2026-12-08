@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avatarGaze } from "./use-avatar-gaze.js";
+import { avatarGaze, avatarGazeTarget } from "./use-avatar-gaze.js";
 
 const numbers = (transform: string) => transform.match(/-?\d+(\.\d+)?/g)!.map(Number);
 
@@ -55,5 +55,14 @@ describe("avatarGaze", () => {
       head: expect.stringMatching(/scale\(1, 1\)$/),
       eyes: expect.stringMatching(/scale\(1, 1\)$/),
     });
+  });
+
+  it("scales eye travel when eyeScale is supplied and computes normalized targets", () => {
+    const [fullX, fullY] = numbers(avatarGaze(120, 20, 36, 18)!.eyes);
+    const [scaledX, scaledY] = numbers(avatarGaze(120, 20, 36, 18, { eyeScale: 0.35 })!.eyes);
+    expect(Math.abs(scaledX!)).toBeLessThan(Math.abs(fullX!));
+    expect(Math.abs(scaledY!)).toBeLessThan(Math.abs(fullY!));
+    expect(avatarGazeTarget(120, 0, 36)?.nx).toBeGreaterThan(0.8);
+    expect(avatarGazeTarget(36 * 8, 0, 36)).toBeNull();
   });
 });

@@ -1,39 +1,37 @@
 import { expect, test } from "@playwright/test";
-import { PIXEL_BOT_AVATAR_SETS } from "@rakazo/contracts";
+import { CHARACTER_BOT_AVATAR_SETS } from "@rakazo/contracts";
 import { captureScreenshot } from "../helpers/helpers";
 
 test.use({ viewport: { width: 1240, height: 900 } });
 
-test("draws every pixel set in each pose and picks one from the style grid", async ({
+test("draws every character set in each pose and picks one from the style grid", async ({
   page,
 }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const theme of ["dark", "light"]) {
     await page.goto(`/e2e/fixtures/pixel-avatars.html?theme=${theme}`);
-    const sets = page.getByRole("region", { name: "Pixel sets" });
+    const sets = page.getByRole("region", { name: "Character sets" });
     await expect(
-      sets.locator(".rakazo-pixel-avatar path, .rakazo-pixel-avatar text").first(),
+      sets.locator(".rakazo-character-avatar path, .rakazo-character-avatar rect").first(),
     ).toBeVisible();
-    await expect(sets.locator(".rakazo-pixel-avatar")).toHaveCount(
-      PIXEL_BOT_AVATAR_SETS.length * 4,
+    await expect(sets.locator(".rakazo-character-avatar")).toHaveCount(
+      CHARACTER_BOT_AVATAR_SETS.length * 4,
     );
-    // Under 24 px nothing moves; full-size working avatars run their loops.
+    // At 24px+ full sets animate unless reduced motion is active; working avatars expose data-working.
     await expect(
-      sets.locator('.rakazo-pixel-avatar[data-motion="true"][data-pose="work"]'),
-    ).toHaveCount(PIXEL_BOT_AVATAR_SETS.length);
-    await captureScreenshot(page, testInfo, `pixel-avatars-${theme}`);
+      sets.locator('.rakazo-character-avatar[data-motion="true"][data-working="true"]'),
+    ).toHaveCount(CHARACTER_BOT_AVATAR_SETS.length);
+    await captureScreenshot(page, testInfo, `character-avatars-${theme}`);
   }
   const picker = page.getByRole("region", { name: "Style picker" });
-  await picker.getByRole("button", { name: "Wraith" }).click();
-  await expect(picker.getByRole("button", { name: "Wraith" })).toHaveAttribute(
+  await picker.getByRole("button", { name: "Cipher" }).click();
+  await expect(picker.getByRole("button", { name: "Cipher" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await expect(picker.locator(".pxa-wraith").first()).toBeVisible();
-  await picker.getByRole("button", { name: "Grin" }).click();
-  await expect(
-    picker.locator('canvas.rakazo-operator-avatar[data-set="grin"]').first(),
-  ).toBeVisible();
+  await expect(picker.locator('.rakazo-character-avatar[data-set="hoodie"]').first()).toBeVisible();
+  await picker.getByRole("button", { name: "Flamingo" }).click();
+  await expect(picker.locator('.rakazo-character-avatar[data-set="lounge"]').first()).toBeVisible();
   expect(errors).toEqual([]);
 });

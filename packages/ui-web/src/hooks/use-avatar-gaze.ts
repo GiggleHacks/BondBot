@@ -1,7 +1,7 @@
 import type { AvatarPose } from "@rakazo/core";
 import { AVATAR_MOTION_UNITS, AVATAR_REST_POSE, avatarFrame } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * The furthest turn and nod, in degrees: four fifths of the widest the authored working clips
@@ -20,11 +20,25 @@ const POINTER_DEPTH = 1.5;
  */
 const REACH = { x: 8, y: 1.25 };
 
-interface AvatarGaze {
+export interface AvatarGaze {
   /** CSS transform of the body, in view box units. */
   head: string;
   /** CSS transform of the eyes, in view box units. */
   eyes: string;
+}
+
+export interface AvatarGazeTarget {
+  /** Unit-sphere direction x (-1..1) toward the pointer. */
+  nx: number;
+  /** Unit-sphere direction y (-1..1) toward the pointer. */
+  ny: number;
+  /** Smoothly faded attention in [0, 1]; 1 in the near half of reach. */
+  awake: number;
+}
+
+export interface AvatarGazeOptions {
+  /** Multiplier for eye travel, for tight pixel-grid faces that have less margin than vectors. */
+  eyeScale?: number;
 }
 
 /**
@@ -40,6 +54,22 @@ const snap = (value: number, step: number) =>
 const fixed = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
+ * Normalized direction and attention from an avatar `size` pixels wide toward a pointer
+ * `dx`, `dy` pixels from its centre; `null` when the pointer is out of reach.
+ */
+export function avatarGazeTarget(dx: number, dy: number, size: number): AvatarGazeTarget | null {
+  if (size <= 0) return null;
+  const distance = Math.hypot(dx / (REACH.x * size), dy / (REACH.y * size));
+  if (distance >= 1) return null;
+  // Full attention over the near half of the reach, easing to none at its edge.
+  const fade = Math.min(1, 2 * (1 - distance));
+  const awake = fade * fade * (3 - 2 * fade);
+  // The direction from the face to the pointer, as a unit vector's x and y.
+  const length = Math.hypot(dx, dy, POINTER_DEPTH * size);
+  return { nx: dx / length, ny: dy / length, awake };
+}
+
+/**
  * The head turn of an avatar `size` pixels wide toward a pointer `dx`, `dy` pixels from its
  * centre, drawn in a view box `viewBoxWidth` wide; `null` when the pointer is out of reach.
  * The pose goes through the same flat projection the mobile clips use, and the eyes also
@@ -50,17 +80,13 @@ export function avatarGaze(
   dy: number,
   size: number,
   viewBoxWidth: number,
+  options?: AvatarGazeOptions,
 ): AvatarGaze | null {
-  if (size <= 0) return null;
-  const distance = Math.hypot(dx / (REACH.x * size), dy / (REACH.y * size));
-  if (distance >= 1) return null;
-  // Full attention over the near half of the reach, easing to none at its edge.
-  const fade = Math.min(1, 2 * (1 - distance));
-  const awake = fade * fade * (3 - 2 * fade);
-  // The direction from the face to the pointer, as a unit vector's x and y.
-  const length = Math.hypot(dx, dy, POINTER_DEPTH * size);
-  const yaw = (dx / length) * MAX_YAW;
-  const pitch = (dy / length) * MAX_PITCH;
+  const target = avatarGazeTarget(dx, dy, size);
+  if (!target) return null;
+  const { nx, ny, awake } = target;
+  const yaw = nx * MAX_YAW;
+  const pitch = ny * MAX_PITCH;
   const pose: AvatarPose = {
     ...AVATAR_REST_POSE,
     yaw,
@@ -70,6 +96,7 @@ export function avatarGaze(
   };
   const frame = avatarFrame(pose, awake);
   const unit = viewBoxWidth / AVATAR_MOTION_UNITS;
+  const eyeScale = options?.eyeScale ?? 1;
   const radians = (awake * Math.PI) / 180;
   // View box units that make one step, for a move; a scale step moves an edge half a width.
   const move = (STEP_PX * viewBoxWidth) / size;
@@ -79,21 +106,33 @@ export function avatarGaze(
   const g = (value: number) => fixed(1 + snap(value - 1, grow));
   return {
     head: `translate(${m(frame.translateX * viewBoxWidth)}px, ${m(frame.translateY * viewBoxWidth)}px) scale(${g(frame.scaleX)}, ${g(frame.scaleY)})`,
-    eyes: `translate(${m(frame.eyeX * unit)}px, ${m(frame.eyeY * unit)}px) scale(${g(Math.cos(yaw * radians))}, ${g(Math.cos(pitch * radians))})`,
+    eyes: `translate(${m(frame.eyeX * unit * eyeScale)}px, ${m(frame.eyeY * unit * eyeScale)}px) scale(${g(Math.cos(yaw * radians))}, ${g(Math.cos(pitch * radians))})`,
   };
 }
 
-interface Gazer {
-  element: SVGSVGElement;
-  viewBoxWidth: number;
-  /** The `data-avatar-gaze` parts, read once when the avatar registers. */
-  parts: SVGElement[];
+type StyledElement = SVGElement | HTMLElement;
+
+interface GazerBase {
+  element: Element;
   turned: boolean;
   /** Registered under a resting pointer and not yet posed: it takes its pose without easing. */
   fresh: boolean;
 }
 
-const gazers = new Map<SVGSVGElement, Gazer>();
+type Gazer =
+  | (GazerBase & {
+      kind: "dom";
+      viewBoxWidth: number;
+      eyeScale: number;
+      /** The `data-avatar-gaze` parts, read once when the avatar registers. */
+      parts: StyledElement[];
+    })
+  | (GazerBase & {
+      kind: "callback";
+      onTarget: (target: AvatarGazeTarget | null, instant: boolean) => void;
+    });
+
+const gazers = new Map<Element, Gazer>();
 let mounted = 0;
 let pointer: { x: number; y: number } | undefined;
 let framePending = false;
@@ -102,7 +141,7 @@ let framePending = false;
  * back. A write between frames reaches its style pass only after the next frame's callbacks, so
  * the easing returns two passes later; one pass later the browser would still ease the turn.
  */
-const snapped = new Map<SVGElement, number>();
+const snapped = new Map<StyledElement, number>();
 
 function schedule() {
   if (framePending) return;
@@ -116,7 +155,15 @@ function schedule() {
  * the transform only: the same parts also fade between the idle and the working look, and
  * that fade has to run.
  */
-function face(gazer: Gazer, gaze: AvatarGaze | null, instant = false) {
+function face(gazer: Gazer, dx: number, dy: number, size: number, instant = false) {
+  if (gazer.kind === "callback") {
+    const target = avatarGazeTarget(dx, dy, size);
+    if (!target && !gazer.turned) return;
+    gazer.onTarget(target, instant);
+    gazer.turned = target !== null;
+    return;
+  }
+  const gaze = avatarGaze(dx, dy, size, gazer.viewBoxWidth, { eyeScale: gazer.eyeScale });
   if (!gaze && !gazer.turned) return;
   for (const part of gazer.parts) {
     const transform = gaze?.[part.dataset.avatarGaze as keyof AvatarGaze] ?? "";
@@ -131,9 +178,19 @@ function face(gazer: Gazer, gaze: AvatarGaze | null, instant = false) {
   if (snapped.size > 0) schedule();
 }
 
+function resetGazer(gazer: Gazer, instant = false) {
+  if (!gazer.turned) return;
+  if (gazer.kind === "callback") {
+    gazer.onTarget(null, instant);
+    gazer.turned = false;
+    return;
+  }
+  face(gazer, 0, 0, 0, instant);
+}
+
 function faceFront() {
   release();
-  for (const gazer of gazers.values()) face(gazer, null);
+  for (const gazer of gazers.values()) resetGazer(gazer);
 }
 
 /** The pointer rests where it last moved: a scroll or resize can put another avatar beside it. */
@@ -175,12 +232,9 @@ function turn() {
   for (const { gazer, box } of boxes) {
     face(
       gazer,
-      avatarGaze(
-        at.x - (box.left + box.width / 2),
-        at.y - (box.top + box.height / 2),
-        box.width,
-        gazer.viewBoxWidth,
-      ),
+      at.x - (box.left + box.width / 2),
+      at.y - (box.top + box.height / 2),
+      box.width,
       gazer.fresh,
     );
     gazer.fresh = false;
@@ -243,21 +297,26 @@ function track() {
   };
 }
 
-function watch(element: SVGSVGElement, viewBoxWidth: number) {
-  const parts = [...element.querySelectorAll<SVGElement>("[data-avatar-gaze]")];
-  const gazer: Gazer = {
+function register(gazer: Gazer) {
+  gazers.set(gazer.element, gazer);
+  if (pointer) schedule();
+  return () => {
+    resetGazer(gazer, true);
+    gazers.delete(gazer.element);
+  };
+}
+
+function watch(element: Element, viewBoxWidth: number, eyeScale: number) {
+  const parts = [...element.querySelectorAll<StyledElement>("[data-avatar-gaze]")];
+  return register({
+    kind: "dom",
     element,
     viewBoxWidth,
+    eyeScale,
     parts,
     turned: false,
     fresh: pointer !== undefined,
-  };
-  gazers.set(element, gazer);
-  if (pointer) schedule();
-  return () => {
-    face(gazer, null, true);
-    gazers.delete(element);
-  };
+  });
 }
 
 /**
@@ -271,15 +330,41 @@ function watch(element: SVGSVGElement, viewBoxWidth: number) {
  * names the parts that carry `data-avatar-gaze`; the avatar looks them up again when it changes.
  */
 export function useAvatarGaze(
-  ref: RefObject<SVGSVGElement | null>,
+  ref: RefObject<Element | null>,
   enabled: boolean,
   viewBoxWidth: number,
   drawing: unknown = 0,
+  options?: AvatarGazeOptions,
 ) {
+  const eyeScale = options?.eyeScale ?? 1;
   useEffect(track, []);
   // A layout effect: its cleanup runs in the commit that turns the avatar off, so the browser
   // never paints the working look inside a turned head. A passive cleanup may run a frame late.
   useLayoutEffect(() => {
-    if (enabled && ref.current) return watch(ref.current, viewBoxWidth);
-  }, [enabled, ref, viewBoxWidth, drawing]);
+    if (enabled && ref.current) return watch(ref.current, viewBoxWidth, eyeScale);
+  }, [enabled, ref, viewBoxWidth, drawing, eyeScale]);
+}
+
+/**
+ * Shares the page's pointer-gaze tracker with a canvas-rendered avatar, notifying `onTarget`
+ * whenever the normalized pointer target changes or the pointer leaves.
+ */
+export function useAvatarPointerGaze(
+  ref: RefObject<Element | null>,
+  enabled: boolean,
+  onTarget: (target: AvatarGazeTarget | null, instant: boolean) => void,
+) {
+  const callbackRef = useRef(onTarget);
+  callbackRef.current = onTarget;
+  useEffect(track, []);
+  useLayoutEffect(() => {
+    if (!enabled || !ref.current) return;
+    return register({
+      kind: "callback",
+      element: ref.current,
+      turned: false,
+      fresh: pointer !== undefined,
+      onTarget: (target, instant) => callbackRef.current(target, instant),
+    });
+  }, [enabled, ref]);
 }

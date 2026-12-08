@@ -88,13 +88,13 @@ describe("selectable bot icon sets", () => {
     expect(button("wedge")).toBeDefined();
   });
 
-  it("offers every pixel set and saves one", async () => {
+  it("offers every character set and saves one", async () => {
     await render("#10B981", "organic");
     await click("Customize bot avatar");
-    await click("Wraith");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "wraith");
-    expect(button("Wraith").getAttribute("aria-pressed")).toBe("true");
-    expect(preview(".rakazo-pixel-avatar")).not.toBeNull();
+    await click("Cipher");
+    expect(changed).toHaveBeenLastCalledWith("#10B981", "hoodie");
+    expect(button("Cipher").getAttribute("aria-pressed")).toBe("true");
+    expect(preview(".rakazo-character-avatar")).not.toBeNull();
   });
 
   it("leaves a photo intact until the user explicitly selects another set", async () => {

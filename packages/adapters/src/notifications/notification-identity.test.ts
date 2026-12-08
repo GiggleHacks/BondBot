@@ -1,6 +1,6 @@
+import { CHARACTER_BOT_AVATAR_SETS } from "@rakazo/contracts";
 import { notificationAvatarSource } from "@rakazo/core";
-import { operatorAvatarSvg } from "@rakazo/core/operator-avatars";
-import { PIXEL_AVATAR_DESIGNS } from "@rakazo/core/pixel-avatars";
+import { characterAvatarSvg } from "@rakazo/core/character-avatars";
 import { expect, it, vi } from "vitest";
 import { notificationIdentity } from "./notification-identity.js";
 
@@ -37,21 +37,28 @@ it.each([
   },
 );
 
-it.each(["nullface", "grin", "deadair", "mute"])(
-  "draws the %s operator, not a fallback body, within the app's limit",
+it.each([...CHARACTER_BOT_AVATAR_SETS])(
+  "draws the %s character set, not a fallback body, within the app's limit",
   async (avatarSet) => {
-    const bot = { id: `operator-${avatarSet}`, name: "Ops", color: "#FF3E51", avatarSet };
+    const bot = { id: `char-${avatarSet}`, name: "Ops", color: "#FF3E51", avatarSet };
     const identity = await notificationIdentity(bot);
     const { default: sharp } = await import("sharp");
     const bytes = Buffer.from(identity.avatar!, "base64");
     expect(bytes.length).toBeLessThanOrEqual(MAX_AVATAR_BYTES);
-    expect(await sharp(bytes).metadata()).toMatchObject({ width: 96, height: 96, format: "png" });
-    expect(Buffer.from(identity.avatarLarge!, "base64").length).toBeLessThanOrEqual(
-      MAX_AVATAR_BYTES,
+    const meta = await sharp(bytes).metadata();
+    expect(meta.format).toBe("png");
+    expect([40, 64, 96]).toContain(meta.width);
+    expect(meta.height).toBe(meta.width);
+    const { data } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(data[3]).toBe(0);
+    if (identity.avatarLarge) {
+      expect(Buffer.from(identity.avatarLarge, "base64").length).toBeLessThanOrEqual(
+        MAX_AVATAR_BYTES,
+      );
+    }
+    expect(decodeURIComponent(notificationAvatarSource(bot, characterAvatarSvg))).toContain(
+      'viewBox="0 0 100 100"',
     );
-    expect(
-      decodeURIComponent(notificationAvatarSource(bot, PIXEL_AVATAR_DESIGNS, operatorAvatarSvg)),
-    ).toContain('viewBox="0 0 64 64"');
   },
 );
 

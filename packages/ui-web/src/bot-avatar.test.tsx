@@ -13,16 +13,16 @@ import {
 
 describe("BotAvatar", () => {
   it.each([
-    ["running", "work"],
-    [undefined, "idle"],
-  ])("draws an Operator on a canvas that acts out run status %s", (status, pose) => {
+    ["running", "true"],
+    [undefined, "false"],
+  ])("draws a Character avatar SVG that reflects run status %s", (status, working) => {
     const html = renderToString(
-      <BotAvatar color="#FF3E51" identity="maya" avatarSet="nullface" status={status} />,
+      <BotAvatar color="#FF3E51" identity="maya" avatarSet="hoodie" status={status} />,
     );
-    const canvas = html.match(/<canvas[^>]*>/)?.[0];
-    expect(canvas).toContain("rakazo-operator-avatar");
-    expect(canvas).toContain(`data-pose="${pose}"`);
-    expect(canvas).toContain('data-set="nullface"');
+    const svg = html.match(/<svg[^>]*>/)?.[0];
+    expect(svg).toContain("rakazo-character-avatar");
+    expect(svg).toContain(`data-working="${working}"`);
+    expect(svg).toContain('data-set="hoodie"');
   });
 
   it("moves a working studio shape like an organic body, without a ring", () => {

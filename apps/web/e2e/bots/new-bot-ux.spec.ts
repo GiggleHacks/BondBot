@@ -119,17 +119,17 @@ test("a new bot takes the style and colour picked while creating it", async ({
   await openNewBot(page);
   const dialog = page.getByTestId("create-bot-dialog");
   await dialog.getByTestId("create-bot-style-select").click();
-  await page.getByRole("option", { name: "Echo", exact: true }).click();
+  await page.getByRole("option", { name: "Cipher", exact: true }).click();
   await dialog.getByRole("button", { name: "Color #00C972", exact: true }).click();
-  await dialog.getByPlaceholder("Name your Bot").fill("Echo Bot");
+  await dialog.getByPlaceholder("Name your Bot").fill("Cipher Bot");
   await captureScreenshot(page, testInfo, "new-bot-style");
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect
     .poll(async () =>
       (await rpc<{ name: string; avatarSet: string; color: string }[]>(page, "bots/list", {})).find(
-        (bot) => bot.name === "Echo Bot",
+        (bot) => bot.name === "Cipher Bot",
       ),
     )
-    .toMatchObject({ avatarSet: "echo", color: "#00C972" });
+    .toMatchObject({ avatarSet: "hoodie", color: "#00C972" });
 });

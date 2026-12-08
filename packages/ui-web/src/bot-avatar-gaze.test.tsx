@@ -1,23 +1,27 @@
 // @vitest-environment jsdom
+
+import { CHARACTER_BOT_AVATAR_SETS } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { BotAvatar } from "./bot-avatar.js";
+import { BotAvatar, BotShapePreview } from "./bot-avatar.js";
 
 const part = (svg: SVGSVGElement, name: "head" | "eyes") =>
   svg.querySelector<SVGElement>(`[data-avatar-gaze="${name}"]`)!.style.transform;
 let media: Record<string, boolean>;
 let changes: Set<() => void>;
 let box: DOMRect;
-let frames: FrameRequestCallback[];
+let nextFrameId: number;
+let frames: Map<number, FrameRequestCallback>;
 let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
   media = { "(hover: hover) and (pointer: fine)": true };
-  frames = [];
+  nextFrameId = 0;
+  frames = new Map();
   changes = new Set();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -27,7 +31,14 @@ beforeEach(() => {
     addEventListener: (_: string, listener: () => void) => changes.add(listener),
     removeEventListener: (_: string, listener: () => void) => changes.delete(listener),
   }));
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = ++nextFrameId;
+    frames.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    frames.delete(id);
+  });
   // Every avatar sits in a 36 px box at the top left; jsdom lays nothing out.
   box = new DOMRect(0, 0, 36, 36);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => box);
@@ -38,14 +49,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   // The frames that hand the easing back outlive the last avatar.
-  while (frames.length > 0) flush();
+  while (frames.size > 0) flush();
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-function flush() {
-  for (const frame of frames.splice(0)) frame(0);
+function flush(time = 0) {
+  const pending = [...frames.entries()];
+  frames.clear();
+  for (const [, frame] of pending) frame(time);
 }
 
 function render(node: ReactNode) {
@@ -105,7 +118,7 @@ it("stays still under reduced motion", () => {
   const avatars = render(everySet);
   movePointer(120, 18);
   expect(avatars.some(turned)).toBe(false);
-  expect(frames).toHaveLength(0);
+  expect(frames.size).toBe(0);
 });
 
 it("never turns for touch, and a touch after a mouse faces the avatars front", () => {
@@ -228,12 +241,12 @@ it("does nothing on scroll or resize while no pointer is held", () => {
   render(everySet);
   document.body.dispatchEvent(new Event("scroll"));
   window.dispatchEvent(new Event("resize"));
-  expect(frames).toHaveLength(0);
+  expect(frames.size).toBe(0);
   movePointer(120, 18);
   document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
   flush();
   document.body.dispatchEvent(new Event("scroll"));
-  expect(frames).toHaveLength(0);
+  expect(frames.size).toBe(0);
 });
 
 it("snaps a turned avatar to the front without easing when it starts working", () => {
@@ -363,7 +376,7 @@ it("shares one pointer listener and drops it with the last avatar", () => {
   expect(remove.mock.calls.filter(([type]) => type === "scroll")).toHaveLength(1);
   flush();
   movePointer(120, 18);
-  expect(frames).toHaveLength(0);
+  expect(frames.size).toBe(0);
 });
 
 it("faces every avatar front at once when reduced motion turns on, and stays there", () => {
@@ -378,4 +391,50 @@ it("faces every avatar front at once when reduced motion turns on, and stays the
   box = new DOMRect(0, 4, 36, 36);
   movePointer(120, 18);
   expect(avatars.some(turned)).toBe(false);
+});
+
+it.each([...CHARACTER_BOT_AVATAR_SETS])(
+  "turns character avatar set %s toward a nearby pointer and snaps front when working",
+  (avatarSet) => {
+    const [svg] = render(
+      <BotAvatar color="#2A92FE" identity={`char-${avatarSet}`} avatarSet={avatarSet} />,
+    );
+    expect(turned(svg!)).toBe(false);
+    movePointer(120, 18);
+    expect(part(svg!, "head")).toMatch(/^translate\(\d/);
+    expect(part(svg!, "eyes")).toMatch(/^translate\(\d/);
+    render(
+      <BotAvatar
+        color="#2A92FE"
+        identity={`char-${avatarSet}`}
+        avatarSet={avatarSet}
+        status="running"
+      />,
+    );
+    expect(turned(svg!)).toBe(false);
+    movePointer(120, 400);
+    expect(turned(svg!)).toBe(false);
+  },
+);
+
+it("turns uploaded image avatars and shape previews toward a nearby pointer", () => {
+  act(() =>
+    root.render(
+      <>
+        <BotAvatar color="data:image/png;base64,abc" identity="photo-bot" size={36} />
+        <BotShapePreview shapeIndex={0} color="#8B5CF6" />
+      </>,
+    ),
+  );
+  const picture = container.querySelector<HTMLElement>(".rakazo-bot-avatar-picture")!;
+  const previewSvg = container.querySelector<SVGSVGElement>("button svg")!;
+  expect(picture.style.transform).toBe("");
+  expect(turned(previewSvg)).toBe(false);
+  movePointer(120, 18);
+  expect(picture.style.transform).toMatch(/^translate\(\d/);
+  expect(part(previewSvg, "head")).toMatch(/^translate\(\d/);
+  expect(part(previewSvg, "eyes")).toMatch(/^translate\(\d/);
+  movePointer(120, 400);
+  expect(picture.style.transform).toBe("");
+  expect(turned(previewSvg)).toBe(false);
 });

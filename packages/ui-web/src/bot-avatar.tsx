@@ -3,8 +3,8 @@ import {
   BOT_COLOR_LIST,
   BOT_COLORS,
   isBotAvatarFileUrl,
-  isOperatorBotAvatarSet,
-  isPixelBotAvatarSet,
+  isCharacterBotAvatarSet,
+  resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
@@ -29,13 +29,12 @@ import {
 import type { ComponentProps, CSSProperties } from "react";
 import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
+import { CharacterAvatar } from "./character-avatar.js";
 import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
-import { OperatorAvatar } from "./operator-avatar.js";
-import { PixelAvatar } from "./pixel-avatar.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -121,49 +120,20 @@ export const BotAvatar = memo(function BotAvatar({
 
   if (imageUrl && imageUrl !== failedImage) {
     return (
-      <div
-        className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
-        data-working={isWorking}
-        style={{ width: size, height: size }}
-      >
-        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img
-            src={imageUrl}
-            alt=""
-            className="h-full w-full object-cover"
-            onError={() => setFailedImage(imageUrl)}
-          />
-        </div>
-        {isWorking ? (
-          <svg
-            className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
-            style={{
-              inset: -4,
-              width: size + 8,
-              height: size + 8,
-            }}
-            viewBox="0 0 48 48"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="24"
-              cy="24"
-              r="22"
-              className="stroke-status-working"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              strokeDasharray="45 80"
-            />
-          </svg>
-        ) : null}
-      </div>
+      <PictureAvatar
+        imageUrl={imageUrl}
+        size={size}
+        isWorking={isWorking}
+        className={className}
+        onError={() => setFailedImage(imageUrl)}
+      />
     );
   }
 
-  if (shapeIndex === undefined && isPixelBotAvatarSet(avatarSet)) {
+  const resolvedSet = avatarSet ? resolveBotAvatarSet(avatarSet) : undefined;
+  if (shapeIndex === undefined && isCharacterBotAvatarSet(resolvedSet)) {
     const props = {
-      set: avatarSet,
+      set: resolvedSet,
       color: colorDef.hex,
       identity: effectiveId,
       size,
@@ -171,26 +141,12 @@ export const BotAvatar = memo(function BotAvatar({
     };
     // Another bot brings new CSS loops; a fresh avatar joins them to the shared clock.
     return activity === undefined ? (
-      <LivePixelAvatar key={effectiveId} {...props} status={status} />
+      <LiveCharacterAvatar key={effectiveId} {...props} status={status} />
     ) : (
-      <PixelAvatar key={effectiveId} {...props} activity={activity} />
+      <CharacterAvatar key={effectiveId} {...props} activity={activity} />
     );
   }
-  if (shapeIndex === undefined && isOperatorBotAvatarSet(avatarSet)) {
-    const props = {
-      set: avatarSet,
-      color: colorDef.hex,
-      identity: effectiveId,
-      size,
-      className,
-    };
-    return activity === undefined ? (
-      <LiveOperatorAvatar key={effectiveId} {...props} status={status} />
-    ) : (
-      <OperatorAvatar key={effectiveId} {...props} activity={activity} />
-    );
-  }
-  if (shapeIndex === undefined && avatarSet === "rakazo") {
+  if (shapeIndex === undefined && resolvedSet === "rakazo") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
@@ -231,6 +187,64 @@ export const BotAvatar = memo(function BotAvatar({
   );
 });
 
+function PictureAvatar({
+  imageUrl,
+  size,
+  isWorking,
+  className,
+  onError,
+}: {
+  imageUrl: string;
+  size: number;
+  isWorking: boolean;
+  className?: string;
+  onError: () => void;
+}) {
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(
+    size >= 24 && !isWorking,
+  );
+  useAvatarGaze(ref, size >= 24 && !isWorking && visible && !reducedMotion, size);
+
+  return (
+    <div
+      ref={ref}
+      className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
+      data-working={isWorking}
+      style={{ width: size, height: size }}
+    >
+      <div
+        className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary"
+        data-avatar-gaze="head"
+      >
+        <img src={imageUrl} alt="" className="h-full w-full object-cover" onError={onError} />
+      </div>
+      {isWorking ? (
+        <svg
+          className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
+          style={{
+            inset: -4,
+            width: size + 8,
+            height: size + 8,
+          }}
+          viewBox="0 0 48 48"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="24"
+            cy="24"
+            r="22"
+            className="stroke-status-working"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeDasharray="45 80"
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+}
+
 /** Only live Rakazo consumers subscribe to public activity updates. */
 function LiveLogoAvatar({
   status,
@@ -240,21 +254,13 @@ function LiveLogoAvatar({
   return <LogoAvatar {...props} activity={activity} />;
 }
 
-/** Only live pixel consumers subscribe to public activity updates. */
-function LivePixelAvatar({
+/** Only live character consumers subscribe to public activity updates. */
+function LiveCharacterAvatar({
   status,
   ...props
-}: ComponentProps<typeof PixelAvatar> & { status?: string }) {
+}: ComponentProps<typeof CharacterAvatar> & { status?: string }) {
   const activity = useBotAvatarActivity(props.identity ?? "", status);
-  return <PixelAvatar {...props} activity={activity} />;
-}
-
-function LiveOperatorAvatar({
-  status,
-  ...props
-}: ComponentProps<typeof OperatorAvatar> & { status?: string }) {
-  const activity = useBotAvatarActivity(props.identity ?? "", status);
-  return <OperatorAvatar {...props} activity={activity} />;
+  return <CharacterAvatar {...props} activity={activity} />;
 }
 
 function OrganicAvatar({
@@ -455,14 +461,33 @@ export function BotShapePreview({
       {shapeIndex === undefined ? (
         <BotAvatar color={color} identity={identity} size={32} />
       ) : (
-        <svg viewBox={VIEWBOX} className="size-8 overflow-visible" aria-hidden="true">
-          <path d={shippedBotAvatarShapePath(shapeIndex)} fill={colorDef.hex} />
-          <g className={eyeFill(colorDef.hex)}>
-            <BarEyes eyes={SHIPPED_BOT_AVATAR_EYES} />
-          </g>
-        </svg>
+        <ShapePreviewSvg shapeIndex={shapeIndex} color={colorDef.hex} />
       )}
     </button>
+  );
+}
+
+function ShapePreviewSvg({ shapeIndex, color }: { shapeIndex: number; color: string }) {
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility(true);
+  useAvatarGaze(ref, visible && !reducedMotion, viewBoxWidth(VIEWBOX));
+  const eyeOrigin = `${(SHIPPED_BOT_AVATAR_EYES.leftCx + SHIPPED_BOT_AVATAR_EYES.rightCx) / 2}px ${SHIPPED_BOT_AVATAR_EYES.cy}px`;
+
+  return (
+    <svg ref={ref} viewBox={VIEWBOX} className="size-8 overflow-visible" aria-hidden="true">
+      <path
+        className="rakazo-mascot-avatar-body rakazo-mascot-avatar-body-idle"
+        data-avatar-gaze="head"
+        d={shippedBotAvatarShapePath(shapeIndex)}
+        fill={color}
+      />
+      <g
+        className={cn("rakazo-mascot-avatar-gaze", eyeFill(color))}
+        data-avatar-gaze="eyes"
+        style={{ transformOrigin: eyeOrigin }}
+      >
+        <BarEyes eyes={SHIPPED_BOT_AVATAR_EYES} />
+      </g>
+    </svg>
   );
 }
 

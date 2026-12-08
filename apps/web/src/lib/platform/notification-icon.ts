@@ -1,4 +1,4 @@
-import { isOperatorBotAvatarSet, isPixelBotAvatarSet } from "@rakazo/contracts";
+import { isCharacterBotAvatarSet, resolveBotAvatarSet } from "@rakazo/contracts";
 import { notificationAvatarSource } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 
@@ -49,25 +49,15 @@ export function prepareNotificationIcons(bots: readonly AvatarBot[]) {
         entry.icon = icon;
       });
     };
-    if (isOperatorBotAvatarSet(bot.avatarSet)) {
-      // The Operator drawings load only once a bot wears one.
-      void bestEffort(
-        "load operator avatars",
-        import("@rakazo/core/operator-avatars").then(({ operatorAvatarSvg }) =>
-          settle(notificationAvatarSource(bot, undefined, operatorAvatarSvg)),
-        ),
-      );
-      continue;
-    }
-    if (!isPixelBotAvatarSet(bot.avatarSet)) {
+    if (!isCharacterBotAvatarSet(resolveBotAvatarSet(bot.avatarSet))) {
       settle(notificationAvatarSource(bot));
       continue;
     }
-    // Pixel designs load only once a bot wears one.
+    // Character artwork loads only once a bot wears one.
     void bestEffort(
-      "load pixel avatar designs",
-      import("@rakazo/core/pixel-avatars").then(({ PIXEL_AVATAR_DESIGNS }) =>
-        settle(notificationAvatarSource(bot, PIXEL_AVATAR_DESIGNS)),
+      "load character avatars",
+      import("@rakazo/core/character-avatars").then(({ characterAvatarSvg }) =>
+        settle(notificationAvatarSource(bot, characterAvatarSvg)),
       ),
     );
   }

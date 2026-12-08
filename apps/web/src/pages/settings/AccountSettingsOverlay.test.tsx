@@ -615,11 +615,11 @@ it("keeps bot style available without a saved value and saves any style", async 
     const picker = container.querySelector<HTMLElement>('[data-testid="bot-style-select"]');
     expect(picker?.textContent).toContain("Original");
     await act(async () => picker!.click());
-    const wraith = document.querySelector<HTMLElement>(
-      '[data-testid="bot-style-gallery"] button[aria-label="Wraith"]',
+    const cipher = document.querySelector<HTMLElement>(
+      '[data-testid="bot-style-gallery"] button[aria-label="Cipher"]',
     );
-    await act(async () => wraith!.click());
-    expect(onChange).toHaveBeenCalledWith("wraith");
+    await act(async () => cipher!.click());
+    expect(onChange).toHaveBeenCalledWith("hoodie");
   } finally {
     await act(async () => root.unmount());
     container.remove();

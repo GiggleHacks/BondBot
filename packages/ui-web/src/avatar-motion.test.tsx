@@ -21,8 +21,8 @@ afterEach(() => {
 });
 
 it.each([
-  ["an Operator", { avatarSet: "nullface", color: "#FF3E51" }, '[data-motion="true"]'],
-  ["a pixel avatar", { avatarSet: "wraith", color: "#FF3E51" }, '[data-motion="true"]'],
+  ["a Character avatar", { avatarSet: "hoodie", color: "#FF3E51" }, '[data-motion="true"]'],
+  ["a Spirit avatar", { avatarSet: "wisp", color: "#FF3E51" }, '[data-motion="true"]'],
   ["an organic body", { color: "#8B5CF6" }, "animate"],
 ] as const)("respects reduced motion by default for %s", (_name, props, moving) => {
   const container = document.createElement("div");
@@ -33,8 +33,8 @@ it.each([
 });
 
 it.each([
-  ["an Operator", { avatarSet: "nullface", color: "#FF3E51" }, '[data-motion="true"]'],
-  ["a pixel avatar", { avatarSet: "wraith", color: "#FF3E51" }, '[data-motion="true"]'],
+  ["a Character avatar", { avatarSet: "hoodie", color: "#FF3E51" }, '[data-motion="true"]'],
+  ["a Spirit avatar", { avatarSet: "wisp", color: "#FF3E51" }, '[data-motion="true"]'],
   ["an organic body", { color: "#8B5CF6" }, "animate"],
 ] as const)(
   "keeps %s moving under reduced motion when data-avatar-motion=force",

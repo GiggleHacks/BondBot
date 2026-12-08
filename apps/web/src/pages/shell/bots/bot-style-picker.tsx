@@ -17,9 +17,12 @@ export function useBotAvatarFamilyLabels(): Record<BotAvatarFamily, string> {
   const { t } = useLingui();
   return {
     classic: t`Classic`,
-    aliens: t`Aliens`,
-    ghosts: t`Ghosts`,
-    operators: t`Operators`,
+    spirits: t`Spirits`,
+    critters: t`Critters`,
+    companions: t`Companions`,
+    charms: t`Charms`,
+    crew: t`Crew`,
+    playful: t`Playful`,
   };
 }
 

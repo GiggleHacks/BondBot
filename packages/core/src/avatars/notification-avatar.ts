@@ -1,9 +1,8 @@
-import type { OperatorBotAvatarSet, PixelBotAvatarSet } from "@rakazo/contracts";
+import type { CharacterBotAvatarSet } from "@rakazo/contracts";
 import {
   BotAvatarValueSchema,
   isBotAvatarFileUrl,
-  isOperatorBotAvatarSet,
-  isPixelBotAvatarSet,
+  isCharacterBotAvatarSet,
   parseBotAvatarValue,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
@@ -31,19 +30,15 @@ import {
   logoAvatarEyeInk,
 } from "./logo-avatar-art.js";
 import { logoAvatarTraits } from "./logo-avatar-traits.js";
-import type { PixelAvatarDesign } from "./pixel/pixel-avatar.js";
-import { pixelAvatarSvg } from "./pixel/pixel-avatar.js";
 
 /**
  * A static notification portrait, with the same identity, saved photo and silhouette as chat.
- * Pixel sets need their designs passed in (`@rakazo/core/pixel-avatars`), and Operators their
- * drawing (`operatorAvatarSvg` from `@rakazo/core/operator-avatars`); without them they fall
- * back to the organic body.
+ * Character sets need `characterAvatarSvg` from `@rakazo/core/character-avatars` passed in;
+ * without it they fall back to the organic body.
  */
 export function notificationAvatarSource(
   bot: { id: string; color: string; avatarSet?: string | null },
-  pixelDesigns?: Readonly<Record<PixelBotAvatarSet, PixelAvatarDesign>>,
-  operatorSvg?: (set: OperatorBotAvatarSet, color: string) => string,
+  characterSvg?: (set: CharacterBotAvatarSet, color: string) => string,
 ): string {
   if (isBotAvatarFileUrl(bot.color)) return bot.color;
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
@@ -62,10 +57,8 @@ export function notificationAvatarSource(
   if (parsed?.kind === "shape") {
     viewBox = SHIPPED_BOT_AVATAR_VIEWBOX;
     body = `<path d="${shippedBotAvatarShapePath(parsed.shapeIndex)}" fill="${color}"/>${barEyes(SHIPPED_BOT_AVATAR_EYES, botEyeInk(color, lightTokens))}`;
-  } else if (isPixelBotAvatarSet(set) && pixelDesigns) {
-    return `data:image/svg+xml,${encodeURIComponent(pixelAvatarSvg(pixelDesigns[set], color))}`;
-  } else if (isOperatorBotAvatarSet(set) && operatorSvg) {
-    return `data:image/svg+xml,${encodeURIComponent(operatorSvg(set, color))}`;
+  } else if (isCharacterBotAvatarSet(set) && characterSvg) {
+    return `data:image/svg+xml,${encodeURIComponent(characterSvg(set, color))}`;
   } else if (set === "rakazo") {
     const fill = logoAvatarTraits(bot.id, color).color;
     const { width, height, leftCx, rightCx, cy } = LOGO_AVATAR_EYES;

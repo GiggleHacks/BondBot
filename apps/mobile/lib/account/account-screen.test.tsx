@@ -510,11 +510,11 @@ it("offers every style and puts the saved one back when the save fails", async (
   const { screen } = await renderAccount(General);
   const style = botStyle(screen);
   const { saving } = holdPreferenceSave();
-  await act(async () => style.choose("wraith").click());
-  expect(style.shown()).toContain("Ghosts: Wraith");
+  await act(async () => style.choose("hoodie").click());
+  expect(style.shown()).toContain("Crew: Cipher");
   await act(async () => style.choose("organic").click());
   expect(vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update")).toEqual([
-    ["preferences/update", { botAvatarSet: "wraith" }, expect.anything()],
+    ["preferences/update", { botAvatarSet: "hoodie" }, expect.anything()],
   ]);
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);

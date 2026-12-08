@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { isOperatorBotAvatarSet, isPixelBotAvatarSet } from "@rakazo/contracts";
+import { isCharacterBotAvatarSet, resolveBotAvatarSet } from "@rakazo/contracts";
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -41,9 +41,8 @@ import { mobileBotAvatarPresentation } from "../../lib/bots/bot-avatar";
 import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { CharacterAvatar } from "./character-avatar";
 import { LogoAvatar } from "./logo-avatar";
-import { OperatorAvatar } from "./operator-avatar";
-import { PixelAvatar } from "./pixel-avatar";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -167,19 +166,12 @@ function ActivityBotAvatar({
         : liveActivity),
   );
   const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
+  const resolvedSet = avatarSet ? resolveBotAvatarSet(avatarSet) : undefined;
   return (
     <View style={{ width: size, height: size }}>
-      {isOperatorBotAvatarSet(avatarSet) ? (
-        <OperatorAvatar
-          set={avatarSet}
-          color={color}
-          identity={identity}
-          size={size}
-          activity={resolved}
-        />
-      ) : isPixelBotAvatarSet(avatarSet) ? (
-        <PixelAvatar
-          set={avatarSet}
+      {isCharacterBotAvatarSet(resolvedSet) ? (
+        <CharacterAvatar
+          set={resolvedSet}
           color={color}
           identity={identity}
           size={size}
