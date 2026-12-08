@@ -199,7 +199,7 @@ export function ComposerModelPicker({
       aside={
         thinkingLevels.length
           ? (close) => (
-              <Command className="h-auto rounded-none bg-popover">
+              <Command defaultValue={level} className="h-auto rounded-none bg-popover">
                 <CommandList className="max-h-none">
                   <CommandGroup heading={t`Thinking`}>
                     {thinkingLevels.map((option) => (
@@ -207,6 +207,7 @@ export function ComposerModelPicker({
                         key={option}
                         value={option}
                         data-checked={option === level}
+                        className={option === level ? "font-medium" : undefined}
                         // A model save resets thinking, so a level picked meanwhile would be lost.
                         disabled={saveModel.pending}
                         onSelect={() => {

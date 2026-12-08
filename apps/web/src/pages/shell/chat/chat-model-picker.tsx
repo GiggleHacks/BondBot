@@ -23,7 +23,7 @@ import {
 } from "@rakazo/ui-web";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
 
@@ -80,6 +80,7 @@ export function ChatModelPicker({
 }) {
   const { t } = useLingui();
   const imagesHintId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const [openState, setOpen] = useState(false);
   const open = openProp ?? openState;
   const { query, setQuery, showSearch, visible } = useListSearch(choices, {
@@ -103,6 +104,16 @@ export function ChatModelPicker({
     setOpen(next);
     onOpenChange?.(next);
   }
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      listRef.current
+        ?.querySelector<HTMLElement>('[cmdk-item][data-checked="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const sidePanel = compact && open ? aside?.(() => openChange(false)) : null;
   const compactTrigger = (
     <PopoverTrigger
@@ -167,9 +178,22 @@ export function ChatModelPicker({
           } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 opacity-100 animate-none! backdrop-filter-none`}
         >
           <Command
+            defaultValue={value}
             shouldFilter={false}
             className={`h-auto min-h-0 max-h-(--available-height) rounded-none bg-popover *:data-[slot=command-input-wrapper]:shrink-0 ${sidePanel ? "sm:flex-1" : ""}`}
           >
+            {compact && (selected || selectedLabel) ? (
+              <div
+                data-testid="model-in-use"
+                className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-3 py-1.5 text-caption text-muted-foreground"
+              >
+                <span className="shrink-0">
+                  <Trans>Using now:</Trans>
+                </span>
+                <span className="min-w-0 truncate font-medium text-foreground">{model}</span>
+                {detail ? <span className="shrink-0">{detail}</span> : null}
+              </div>
+            ) : null}
             {showSearch ? (
               <ListSearchInput
                 command
@@ -180,6 +204,7 @@ export function ChatModelPicker({
               />
             ) : null}
             <CommandList
+              ref={listRef}
               className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
             >
               <CommandEmpty>
@@ -205,6 +230,7 @@ export function ChatModelPicker({
                       aria-label={choice.label}
                       value={choice.key}
                       data-checked={choice.key === value}
+                      className={choice.key === value ? "font-medium" : undefined}
                       aria-describedby={choice.images === false ? imagesHintId : undefined}
                       onSelect={() => {
                         onChange(choice.key);

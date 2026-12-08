@@ -234,4 +234,29 @@ describe("ChatModelPicker", () => {
       collisionAvoidance: { side: "flip", align: "shift", fallbackAxisSide: "none" },
     });
   });
+
+  it("shows a Using now banner in compact mode and emphasizes the selected option", () => {
+    const sample = choices(2);
+    act(() =>
+      root.render(
+        <ChatModelPicker
+          compact
+          choices={sample}
+          value={sample[1]!.key}
+          detail="High"
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]')!;
+    act(() => trigger.click());
+
+    const banner = document.querySelector<HTMLElement>('[data-testid="model-in-use"]');
+    expect(banner?.textContent).toContain("Using now:");
+    expect(banner?.textContent).toContain("Model 1");
+    expect(banner?.textContent).toContain("High");
+
+    const checked = document.querySelector<HTMLElement>('[cmdk-item][data-checked="true"]');
+    expect(checked?.className).toContain("font-medium");
+  });
 });
