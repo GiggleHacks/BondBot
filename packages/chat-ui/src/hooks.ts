@@ -34,7 +34,44 @@ function prefersReducedMotion(): boolean {
 /** How often typed text advances. Each step re-renders the message (its markdown included), so
  * stepping at 30 a second, twice as far each time, looks the same at half the work of 60. */
 const TYPING_STEP_MS = 32;
-const STREAMING_WORD = /\s*(?:(?:#{1,6}|[-+*>]|\d+[.)])\s+)?\S+(?:\s+|$)/uy;
+const SPACE = /\s/u;
+const isSpace = (text: string, at: number) => at < text.length && SPACE.test(text[at]!);
+const skipSpace = (text: string, at: number) => {
+  while (isSpace(text, at)) at += 1;
+  return at;
+};
+
+/** Where a list or heading marker that starts at `at` ends (`#`…`######`, `-`, `+`, `*`, `>`, `1.`, `1)`), or `at`. */
+function markerEnd(text: string, at: number): number {
+  const first = text[at];
+  if (first === "#") {
+    let end = at;
+    while (text[end] === "#") end += 1;
+    return end - at <= 6 ? end : at;
+  }
+  if (first === "-" || first === "+" || first === "*" || first === ">") return at + 1;
+  let end = at;
+  while (end < text.length && text[end]! >= "0" && text[end]! <= "9") end += 1;
+  return end > at && (text[end] === "." || text[end] === ")") ? end + 1 : at;
+}
+
+/**
+ * The end of the word that starts at `at` (after any whitespace there), with the whitespace after
+ * it; a list or heading marker counts as part of the word after it. -1 when only whitespace is left.
+ * A plain scan, each character read once, so no input can make it slow.
+ */
+function typedWordEnd(text: string, at: number): number {
+  const start = skipSpace(text, at);
+  if (start >= text.length) return -1;
+  let end = start;
+  const marker = markerEnd(text, start);
+  if (marker > start && isSpace(text, marker)) {
+    const word = skipSpace(text, marker);
+    if (word < text.length) end = word;
+  }
+  while (end < text.length && !isSpace(text, end)) end += 1;
+  return skipSpace(text, end);
+}
 
 export function nextTypedCount(text: string, count: number): number {
   const length = text.length;
@@ -43,10 +80,8 @@ export function nextTypedCount(text: string, count: number): number {
   const target = Math.min(length, count + step);
   let next = count;
   while (next < target) {
-    STREAMING_WORD.lastIndex = next;
-    const match = STREAMING_WORD.exec(text);
-    if (!match) return target;
-    const end = next + match[0].length;
+    const end = typedWordEnd(text, next);
+    if (end < 0) return target;
     // Avoid jumping an entire huge unbroken token (e.g., a long URL) in one frame.
     if (next === count && end > count + Math.max(step * 2, 32)) return target;
     next = end;
