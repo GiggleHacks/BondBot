@@ -69,16 +69,12 @@ export function runChecksFinish(
 
 const VERDICTS = new Set<FinishCheckVerdict>(["done", "continue", "user", "blocked", "waiting"]);
 
-/** The checker's JSON answer, or null when it gave none that can be used. */
-export function parseFinishCheckVerdict(
-  text: string,
+function tryParseVerdictJson(
+  candidate: string,
 ): { verdict: FinishCheckVerdict; missing?: string } | null {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
   let value: unknown;
   try {
-    value = JSON.parse(text.slice(start, end + 1));
+    value = JSON.parse(candidate);
   } catch {
     return null;
   }
@@ -89,4 +85,60 @@ export function parseFinishCheckVerdict(
   // A "continue" with nothing to do gives the agent nothing to act on.
   if (verdict === "continue" && !gap) return null;
   return { verdict: verdict as FinishCheckVerdict, ...(gap ? { missing: gap.slice(0, 600) } : {}) };
+}
+
+/** Collects balanced `{...}` spans in `text` while respecting quoted JSON strings. */
+function balancedBraceSpans(text: string): string[] {
+  const spans: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      if (depth > 0) inString = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === "}" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        spans.push(text.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+  return spans;
+}
+
+/** The checker's JSON answer, or null when it gave none that can be used. */
+export function parseFinishCheckVerdict(
+  text: string,
+): { verdict: FinishCheckVerdict; missing?: string } | null {
+  const trimmed = text.trim();
+  const direct = tryParseVerdictJson(trimmed);
+  if (direct) return direct;
+
+  const fenced = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  for (let i = fenced.length - 1; i >= 0; i -= 1) {
+    const parsed = tryParseVerdictJson(fenced[i]![1]!.trim());
+    if (parsed) return parsed;
+  }
+
+  const spans = balancedBraceSpans(trimmed);
+  for (let i = spans.length - 1; i >= 0; i -= 1) {
+    const parsed = tryParseVerdictJson(spans[i]!);
+    if (parsed) return parsed;
+  }
+
+  return null;
 }
