@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { typeScale } from "@rakazo/ui-tokens";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import type { ComponentProps } from "react";
 import { useState, useSyncExternalStore } from "react";
@@ -25,6 +26,8 @@ export type MessageMenuItem = {
 
 export type MessageMenuSpec = {
   reactions: { emoji: string; onPress: () => void }[];
+  /** A quiet line above the actions, such as when the message was sent. */
+  caption?: { text: string; accessibilityLabel: string };
   /** Groups of actions, drawn as separate rounded blocks. */
   groups: MessageMenuItem[][];
   /** Where the finger was, so the menu opens next to the message. */
@@ -129,6 +132,15 @@ export function MessageMenuHost() {
                 </Pressable>
               ))}
             </View>
+          ) : null}
+          {menu.caption ? (
+            <Text
+              accessibilityLabel={menu.caption.accessibilityLabel}
+              testID="message-menu-caption"
+              style={{ color: tokens.mutedForeground, ...typeScale.caption, paddingHorizontal: 18 }}
+            >
+              {menu.caption.text}
+            </Text>
           ) : null}
           {menu.groups
             .filter((group) => group.length > 0)

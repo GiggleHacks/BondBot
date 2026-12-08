@@ -13,6 +13,7 @@ import {
   canMarkMessageUnread,
   canPinMessage,
   copyableMessageText,
+  formatStampTime,
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
   liveMessageComposing,
@@ -31,7 +32,7 @@ import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mob
 import { blockText } from "../../lib/api/mobile-types";
 import type { ImageArtifactPreviewTarget } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { useUiLocale } from "../../lib/i18n/i18n";
+import { useDateLocale, useUiLocale } from "../../lib/i18n/i18n";
 import { canDoubleTapReact } from "../../lib/messages/double-tap";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import {
@@ -42,6 +43,11 @@ import { hasQuotableText, messageHasInlineControls } from "../../lib/messages/me
 import { messageRowLayout } from "../../lib/messages/message-row-layout";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { selectableTextFromMarkdown } from "../../lib/messages/selectable-text";
+import {
+  fullStampLabel,
+  messageExactTime,
+  visibleReplyStamp,
+} from "../../lib/messages/sparse-stamps";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
@@ -111,6 +117,8 @@ type MessageRowProps = {
   canDismiss: boolean;
   highlighted: boolean;
   separator: boolean;
+  /** When the previous visible message was posted, for a delayed reply's clock. */
+  previousAt?: string;
   headerAdjacent: boolean;
   unreadDivider: boolean;
   markedUnread: boolean;
@@ -157,6 +165,7 @@ export const MessageRow = memo(function MessageRow({
   canDismiss,
   highlighted,
   separator,
+  previousAt,
   headerAdjacent,
   unreadDivider,
   markedUnread,
@@ -184,6 +193,7 @@ export const MessageRow = memo(function MessageRow({
   const colorScheme = useResolvedAppearance();
   const { t } = useLingui();
   const locale = useUiLocale();
+  const dateLocale = useDateLocale();
   const artifactTarget = useMemo<MobileArtifactTarget | undefined>(
     () => (groupId ? { groupId } : botId ? { botId } : undefined),
     [botId, groupId],
@@ -323,8 +333,16 @@ export const MessageRow = memo(function MessageRow({
       },
     });
     menu.push(...imageActions.map(({ name, text }) => ({ id: name, title: text })));
+    // Touch has no hover, so the exact time sits at the top of the long-press menu.
+    const exact = messageExactTime(message, dateLocale);
+    const exactTime = exact?.text;
+    const exactFull = exact?.full;
+    if (exact) menu.unshift({ id: "sentAt", title: t`Sent ${exactTime}`, disabled: true });
     const openSheet = (event: GestureResponderEvent) =>
       presentMessageMenu({
+        caption: exact
+          ? { text: t`Sent ${exactTime}`, accessibilityLabel: t`Sent at ${exactFull}` }
+          : undefined,
         anchor: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
         reactions: includeReact
           ? MESSAGE_REACTIONS.map((emoji) => ({ emoji, onPress: () => react(emoji) }))
@@ -453,6 +471,7 @@ export const MessageRow = memo(function MessageRow({
     colorScheme,
     t,
     locale,
+    dateLocale,
     waitingForUser,
     hasLike,
     optimisticLike,
@@ -465,6 +484,7 @@ export const MessageRow = memo(function MessageRow({
         : message,
     [message],
   );
+  const replyAt = visibleReplyStamp(message, previousAt, separator);
   const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
@@ -582,6 +602,16 @@ export const MessageRow = memo(function MessageRow({
               </ThreadReadOnlyContext.Provider>
             )}
           </MessageContextMenu>
+          {replyAt ? (
+            <Text
+              accessibilityLabel={t`Replied at ${fullStampLabel(replyAt, dateLocale)}`}
+              testID="reply-stamp"
+              selectable={false}
+              style={{ color: tokens.mutedForeground, ...typeScale.caption, marginTop: 2 }}
+            >
+              {formatStampTime(replyAt, dateLocale)}
+            </Text>
+          ) : null}
           {message.blocks.map((block) =>
             block.kind === "image" && block.skipModel ? (
               <Text

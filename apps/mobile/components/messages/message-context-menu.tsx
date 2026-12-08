@@ -99,6 +99,7 @@ function toMenuAction(entry: MessageMenuEntry): MenuAction {
     title: entry.title,
     image: entry.symbol ? symbols[entry.symbol] : undefined,
     displayInline: entry.displayInline,
+    attributes: entry.disabled ? { disabled: true } : undefined,
     subactions: entry.subactions?.map(toMenuAction),
   };
 }
