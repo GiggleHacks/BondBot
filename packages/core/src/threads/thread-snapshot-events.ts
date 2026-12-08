@@ -2,6 +2,8 @@ import type { Run, RunStatus, RunTrigger, ThreadMessage } from "@rakazo/contract
 import { RUN_TRIGGERS } from "@rakazo/contracts";
 import {
   isRunTerminalEvent,
+  liveToolCall,
+  liveToolFinished,
   progressMessageId,
   reduceLiveMessageBlocks,
   runFailureError,
@@ -320,7 +322,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       previous?.blocks ?? [],
       event.type === "thread.progress"
         ? { type: "progress", payload }
-        : { type: "tool", name: String(payload.name ?? "") },
+        : { type: "tool", name: String(payload.name ?? ""), call: liveToolCall(payload) },
     );
     return {
       ...prev,
@@ -328,7 +330,21 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       messages: [...remaining, liveRow(prev, event, liveId, blocks)],
     };
   }
-  if (event.type === "agent.tool.completed") return advanced();
+  if (event.type === "agent.tool.completed") {
+    const finished = liveToolFinished(payload);
+    const liveId = progressMessageId(event);
+    const live = prev.messages.find((message) => message.id === liveId);
+    if (!finished || !live) return advanced();
+    return {
+      ...prev,
+      cursor,
+      messages: prev.messages.map((message) =>
+        message === live
+          ? { ...message, blocks: reduceLiveMessageBlocks(message.blocks, finished) }
+          : message,
+      ),
+    };
+  }
   if (event.type === "thread.subagent") {
     const block = subagentBlockFromPayload(payload);
     const next = liveRow(prev, event, `subagent:${block.agentId}`, [block]);

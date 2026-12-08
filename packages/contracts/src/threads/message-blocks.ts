@@ -138,6 +138,13 @@ const RoutineUpdateApproval = z.object({
 });
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
+export const StepCallTimes = z.object({
+  id: z.string().optional(),
+  startedAt: z.string().optional(),
+  finishedAt: z.string().optional(),
+});
+export type StepCallTimes = z.infer<typeof StepCallTimes>;
+
 export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("text"),
@@ -322,6 +329,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
     pendingToolNames: z.array(z.string()).optional(),
+    /** Each pending tool's call times, aligned with `pendingToolNames`, when the server sent them. */
+    pendingToolCalls: z.array(StepCallTimes).optional(),
   }),
   z.object({
     kind: z.literal("steps"),
@@ -339,6 +348,12 @@ export const MessageBlock = z.discriminatedUnion("kind", [
             stopped: z.number().int().positive().optional(),
           })
           .optional(),
+        /**
+         * When each of this step's calls started and ended, in call order, one per call. Absent
+         * on older replies and for a time that was never recorded; `id` is the call's execution
+         * id, kept only while the reply streams so its end can be matched.
+         */
+        callTimes: z.array(StepCallTimes).optional(),
       }),
     ),
     durationMs: z.number().int().nonnegative().optional(),
