@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.27.0 / 1.29.0 (2026-12-08)  Bots Finish the Job, Live Updates & Finish Check
+
+- **Bots keep going**: bots now finish the whole request instead of stopping partway to ask "shall I continue?", try a genuinely different approach when a step fails, and put predictable steps into one `browser_act`, `computer_act` or shell call. A bot that keeps repeating a call that does not fail gets a nudge to change course before the loop guard stops it.
+- **Live updates**: in chats a person started, a bot posts one short line saying what it understood before its first tool call, then a line at each milestone (at most 8 per run). Routines, reactions, webhooks, tickets and bot-to-bot runs stay quiet. Each account can turn this off under **Settings › BondBot › Live work updates**; `RAKAZO_LIVE_COMMENTARY=false` turns it off for the whole server.
+- **Finish check**: after a chat turn that used tools, a short check asks whether the answer finished the request. If part is missing and the bot can do it alone, it goes back and finishes it, at most 3 times. It sees messages sent mid-task, so "never mind" stops it. Settings: `RAKAZO_FINISH_CHECK`, `RAKAZO_FINISH_CHECK_MAX_CONTINUATIONS`, `RAKAZO_FINISH_CHECK_TIMEOUT_MS`.
+- **Defaults**: a turn may make up to 100 tool calls unless `MAX_TOOL_CALLS_PER_TURN` says otherwise (`0` = unlimited); replies stream by default; reasoning models think at low effort unless the bot or connection picks another level.
+- **New bot dialog**: long model names no longer push the dialog off screen.
+
 ## v0.26.1 / 1.28.1 (2026-12-07)  Strict Upstream Rakazo Tracking & Working Notice Dismiss
 
 - **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHacks/BondBot` so stale base constants can no longer cause false warnings.
