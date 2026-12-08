@@ -9,7 +9,7 @@ import {
   partialReplyClientNonce,
   RunHistoryWriteError,
 } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
@@ -21,12 +21,18 @@ import {
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
+  liveCommentaryGuidance,
+  longWorkProgressGuidance,
   messagesModeReplyGuidance,
+  ROUTINE_SILENT_REPLY_GUIDANCE,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
-import { userProgressClientNonce } from "../lifecycle/user-progress.js";
+import {
+  LIVE_COMMENTARY_MAX_PER_RUN,
+  userProgressClientNonce,
+} from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -62,6 +68,11 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
   peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
+
+// Most of these tests cover the budget without live commentary; its own block turns it on.
+beforeEach(() => {
+  vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "false");
+});
 
 async function runTurn(
   finalText: string,
@@ -2623,5 +2634,80 @@ describe("monitor-only group handoffs", () => {
         blocks: [{ kind: "text", text: "The interview overlaps your dentist appointment." }],
       }),
     );
+  });
+});
+
+describe("live commentary", () => {
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "true");
+  });
+  const sentTexts = (messages: Awaited<ReturnType<typeof runTurn>>["messages"]) =>
+    messages.map((message) =>
+      message.blocks.map((block) => ("text" in block ? block.text : "")).join(""),
+    );
+  const instructions = (turn: Awaited<ReturnType<typeof runTurn>>) =>
+    turn.runtimeRun.mock.calls[0]![0].instructions;
+  const finalText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks.filter((block) => block.kind === "text")
+      .map((block) => block.text)
+      .join("");
+
+  it("posts the opening line and milestones at once on a fresh turn, without message_user", async () => {
+    const turn = await runTurn("All done.", false, [
+      "Checking last month's invoices first.",
+      "Two are duplicates; removing them.",
+    ]);
+    expect(sentTexts(turn.messages)).toEqual([
+      "Checking last month's invoices first.",
+      "Two are duplicates; removing them.",
+    ]);
+    expect(finalText(turn.finalizeRun)).toBe("All done.");
+    expect(instructions(turn)).toContain(liveCommentaryGuidance());
+    expect(instructions(turn)).not.toContain(longWorkProgressGuidance());
+  });
+
+  it("caps the lines a run posts", async () => {
+    const notes = Array.from({ length: LIVE_COMMENTARY_MAX_PER_RUN + 3 }, (_, i) => `Step ${i}.`);
+    const turn = await runTurn("All done.", false, notes);
+    expect(sentTexts(turn.messages)).toEqual(notes.slice(0, LIVE_COMMENTARY_MAX_PER_RUN));
+    expect(finalText(turn.finalizeRun)).toBe("All done.");
+  });
+
+  it.each(["routine", "reaction", "webhook", "bot_message"])(
+    "posts no mid-turn narration on %s runs",
+    async (trigger) => {
+      const turn = await runTurn("", true, ["Checking.", "Found it."], [], "fyi", { trigger });
+      expect(sentTexts(turn.messages)).toEqual([]);
+      expect(instructions(turn)).not.toContain(liveCommentaryGuidance());
+    },
+  );
+
+  it("keeps the routine's silence guidance as it was", async () => {
+    const turn = await runTurn("", true, "Checking.", [], "fyi", { trigger: "routine" });
+    expect(instructions(turn)).toContain(ROUTINE_SILENT_REPLY_GUIDANCE);
+  });
+
+  it("stays out of a group message that may need no reply", async () => {
+    const turn = await runTurn("Done.", false, ["Checking.", "Found it."], [], "fyi", {
+      group: { optional: true },
+    });
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(GROUP_UNADDRESSED_REPLY_GUIDANCE);
+    expect(instructions(turn)).not.toContain(liveCommentaryGuidance());
+  });
+
+  it("leaves messages mode to message_user", async () => {
+    const turn = await runTurn("Done.", false, ["Checking.", "Found it."], [], "fyi", {
+      replyMode: "messages",
+    });
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(messagesModeReplyGuidance());
+  });
+
+  it("is off when the deployment turns it off", async () => {
+    vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "false");
+    const turn = await runTurn("All done.", false, ["Checking.", "Found it."]);
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(longWorkProgressGuidance());
   });
 });

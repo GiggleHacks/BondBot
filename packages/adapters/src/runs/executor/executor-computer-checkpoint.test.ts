@@ -556,6 +556,8 @@ it("resumes an approved browser action followed by leave in the same assistant b
   expect(fake.stream.mock.calls.map((call) => call[0].id)).toEqual(["main-a"]);
 });
 it("finishes the reply it had written before an approval, showing the approved step once", async () => {
+  // The note stays on its step; with live commentary it would be posted as a message instead.
+  vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "false");
   const f = fixture();
   const enter = {
     type: "toolCall" as const,

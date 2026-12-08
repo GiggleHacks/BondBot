@@ -394,6 +394,8 @@ export interface RunContext {
   emptyResponseText: string | undefined;
   /** Messages mode keeps working text on the steps; only message_user and the final answer reach chat. */
   replyMode: ReplyMode;
+  /** The bot's opening line and milestone notes post as chat messages as it works (see runShowsLiveCommentary). */
+  liveCommentary?: boolean;
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;

@@ -28,12 +28,30 @@ export const STEERING_RESET_MIN_GAP_MS = 60_000;
 /** Cap on durable interim chat messages (message_user + promoted narration) per run. */
 export const MID_TURN_PROGRESS_MAX_PER_RUN = 3;
 
+/** Cap on interim chat messages per run when the run shows live commentary. */
+export const LIVE_COMMENTARY_MAX_PER_RUN = 8;
+
+/**
+ * Live commentary: the bot's opening line and milestone notes become chat messages as it works.
+ * On unless `RAKAZO_LIVE_COMMENTARY` is false, 0 or off.
+ */
+export function liveCommentaryEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.RAKAZO_LIVE_COMMENTARY?.trim().toLowerCase();
+  return value !== "false" && value !== "0" && value !== "off";
+}
+
 /**
  * Whether the run may post another durable interim chat message right now.
  * Short turns stay silent in durable chat; long turns keep a few replyable
- * beats without flooding the thread.
+ * beats without flooding the thread. Live commentary posts from the start of
+ * the turn, under its own cap.
  */
-export function midTurnProgressBudgetAllows(publishedCount: number, turnAgeMs: number): boolean {
+export function midTurnProgressBudgetAllows(
+  publishedCount: number,
+  turnAgeMs: number,
+  liveCommentary = false,
+): boolean {
+  if (liveCommentary) return publishedCount < LIVE_COMMENTARY_MAX_PER_RUN;
   return (
     publishedCount < MID_TURN_PROGRESS_MAX_PER_RUN && turnAgeMs >= MID_TURN_PROGRESS_MIN_TURN_AGE_MS
   );

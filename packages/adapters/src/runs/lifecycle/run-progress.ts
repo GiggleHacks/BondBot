@@ -99,11 +99,15 @@ export function recordExplicitNoResponse(reply: ReplyState, text: string) {
   reply.explicitNoResponse ||= isExactNoResponse(text) || /\bNO_RESPONSE\b/.test(text);
 }
 
-/** Durable interim messages only on genuinely long turns, capped per run. */
-export function canPublishDurableProgress(reply: ReplyState) {
+/** Durable interim messages only on genuinely long turns, or with live commentary; capped per run. */
+export function canPublishDurableProgress(reply: ReplyState, liveCommentary = false) {
   return (
     reply.steeringReplyPending ||
-    midTurnProgressBudgetAllows(progressSinceBudgetStart(reply), Date.now() - reply.turnStartedAtMs)
+    midTurnProgressBudgetAllows(
+      progressSinceBudgetStart(reply),
+      Date.now() - reply.turnStartedAtMs,
+      liveCommentary,
+    )
   );
 }
 
@@ -189,7 +193,10 @@ export function narrationBecomesMessages(ctx: RunContext) {
 }
 
 export function canPublishDurableNarration(ctx: RunContext) {
-  return narrationBecomesMessages(ctx) && canPublishDurableProgress(ctx.state.reply);
+  return (
+    narrationBecomesMessages(ctx) &&
+    canPublishDurableProgress(ctx.state.reply, ctx.liveCommentary === true)
+  );
 }
 
 export function flushPendingTools(reply: ReplyState) {

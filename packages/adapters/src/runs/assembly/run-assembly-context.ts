@@ -49,6 +49,7 @@ import {
   userComputerTurnInstruction,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
+import { runShowsLiveCommentary } from "./run-replies.prompt.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
 
 export async function createRunContext(
@@ -260,6 +261,11 @@ export async function createRunContext(
     groupReplyOptional,
     emptyResponseText,
     replyMode,
+    liveCommentary: runShowsLiveCommentary(run.trigger, replyMode, {
+      allowSilentEmpty: allowSilentEmptyRun,
+      groupReplyOptional,
+      voiceCall,
+    }),
     state,
     settleRunningHelpers: settleHelpers,
     stopHeartbeatAfterCompletion,
