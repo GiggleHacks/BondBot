@@ -380,7 +380,12 @@ export function createPersistentLoginStore(deps: {
         try {
           const password = await deps.cipher.decrypt(entry.encryptedPassword);
           if (!password) return null;
-          return { email: entry.email, password };
+          return {
+            email: entry.email,
+            password,
+            encryptedPassword: entry.encryptedPassword,
+            updatedAt: entry.updatedAt,
+          };
         } catch {
           delete entry.encryptedPassword;
           entry.autoSignIn = false;
@@ -422,7 +427,11 @@ export function createPersistentLoginStore(deps: {
           await serialized(async () => {
             const vault = await readVault();
             const entry = vault.byOrigin[origin];
-            if (entry) {
+            if (
+              entry &&
+              entry.encryptedPassword === credential.encryptedPassword &&
+              entry.updatedAt === credential.updatedAt
+            ) {
               entry.autoSignIn = true;
               entry.rememberMe = true;
               entry.updatedAt = new Date().toISOString();
@@ -437,7 +446,11 @@ export function createPersistentLoginStore(deps: {
           await serialized(async () => {
             const vault = await readVault();
             const entry = vault.byOrigin[origin];
-            if (entry) {
+            if (
+              entry &&
+              entry.encryptedPassword === credential.encryptedPassword &&
+              entry.updatedAt === credential.updatedAt
+            ) {
               delete entry.encryptedPassword;
               entry.autoSignIn = false;
               entry.updatedAt = new Date().toISOString();

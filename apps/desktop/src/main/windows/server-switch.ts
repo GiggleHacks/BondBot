@@ -17,7 +17,12 @@ const SWITCH_CAPTURE_TIMEOUT_MS = 350;
 /** Time for the incoming page to lay the outgoing picture over itself before it is shown. */
 const TRANSITION_PREP_DELAY_MS = 80;
 
-const warmWindowIdleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+type WarmWindowIdleEntry = {
+  timer: ReturnType<typeof setTimeout>;
+  dispose: () => void;
+};
+
+const warmWindowIdleTimers = new Map<string, WarmWindowIdleEntry>();
 
 function warmWindowIdleMs(): number {
   const override = Number(process.env.RAKAZO_WARM_WINDOW_IDLE_MS);
@@ -32,22 +37,39 @@ function notifyServerVisibility(win: BrowserWindow, visible: boolean) {
 }
 
 export function clearWarmWindowIdleTimer(key: string) {
-  const timer = warmWindowIdleTimers.get(key);
-  if (timer !== undefined) {
-    clearTimeout(timer);
+  const entry = warmWindowIdleTimers.get(key);
+  if (entry !== undefined) {
+    clearTimeout(entry.timer);
+    entry.dispose();
     warmWindowIdleTimers.delete(key);
   }
 }
 
 export function clearAllWarmWindowIdleTimers() {
-  for (const timer of warmWindowIdleTimers.values()) clearTimeout(timer);
+  for (const entry of warmWindowIdleTimers.values()) {
+    clearTimeout(entry.timer);
+    entry.dispose();
+  }
   warmWindowIdleTimers.clear();
 }
 
 function scheduleWarmWindowEviction(key: string, win: BrowserWindow) {
   clearWarmWindowIdleTimer(key);
+  let entry: WarmWindowIdleEntry;
+  const onClosed = () => {
+    if (warmWindowIdleTimers.get(key) === entry) {
+      clearWarmWindowIdleTimer(key);
+    }
+  };
+  const dispose = () => {
+    if (typeof win.off === "function") win.off("closed", onClosed);
+    else if (typeof win.removeListener === "function") win.removeListener("closed", onClosed);
+  };
   const timer = setTimeout(() => {
-    warmWindowIdleTimers.delete(key);
+    if (warmWindowIdleTimers.get(key) === entry) {
+      warmWindowIdleTimers.delete(key);
+      dispose();
+    }
     if (desktop.warmServerWindows.get(key) !== win) return;
     desktop.warmServerWindows.delete(key);
     if (!win.isDestroyed() && win !== desktop.mainWindow) {
@@ -56,13 +78,10 @@ function scheduleWarmWindowEviction(key: string, win: BrowserWindow) {
     emitServerListChanged();
   }, warmWindowIdleMs());
   if (typeof timer.unref === "function") timer.unref();
-  warmWindowIdleTimers.set(key, timer);
+  entry = { timer, dispose };
+  warmWindowIdleTimers.set(key, entry);
   if (typeof win.once === "function") {
-    win.once("closed", () => {
-      if (warmWindowIdleTimers.get(key) === timer) {
-        clearWarmWindowIdleTimer(key);
-      }
-    });
+    win.once("closed", onClosed);
   }
 }
 
@@ -78,12 +97,19 @@ export function safeUrlOrigin(rawUrl: string | null | undefined): string | null 
 export async function captureWindowSnapshot(win: BrowserWindow | null): Promise<string | null> {
   if (win === null || win.isDestroyed() || !win.isVisible()) return null;
   const capture = async () => {
-    const image = await Promise.race([
-      win.webContents.capturePage(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), SWITCH_CAPTURE_TIMEOUT_MS)),
-    ]);
-    if (image === null || image.isEmpty()) return null;
-    return `data:image/jpeg;base64,${image.toJPEG(86).toString("base64")}`;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const image = await Promise.race([
+        win.webContents.capturePage(),
+        new Promise<null>((resolve) => {
+          timeoutId = setTimeout(() => resolve(null), SWITCH_CAPTURE_TIMEOUT_MS);
+        }),
+      ]);
+      if (image === null || image.isEmpty()) return null;
+      return `data:image/jpeg;base64,${image.toJPEG(86).toString("base64")}`;
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
   };
   return (await bestEffort("capture outgoing server snapshot", capture())) ?? null;
 }
@@ -228,9 +254,11 @@ export function registerServerSwitcherIpc(userDataDir: string, rebuildMenu?: () 
   // Only the app window's own page may call, so the face belongs to the server it shows.
   handleIpc("desktop.server.setFace", async (_event, rawFace) => {
     const face = parseServerFace(rawFace);
-    const setup = desktop.currentSetup;
-    if (face === null || setup === null) return;
-    const key = normalizeServerUrl(setup.serverUrl) ?? setup.serverUrl;
+    const serverUrl =
+      (desktop.mainWindow ? appWindowTargets.get(desktop.mainWindow) : undefined) ??
+      desktop.currentSetup?.serverUrl;
+    if (face === null || !serverUrl) return;
+    const key = normalizeServerUrl(serverUrl) ?? serverUrl;
     const known = desktop.serverFaces.get(key);
     if (known && JSON.stringify(known) === JSON.stringify(face)) return;
     desktop.serverFaces.delete(key);
@@ -283,15 +311,4 @@ export function switchToListedServer(serverUrl: unknown, rebuildMenu: () => void
   const server = desktop.savedServers.find((saved) => saved.serverUrl === serverUrl);
   if (server === undefined) return Promise.reject(new Error("That server is not saved."));
   return switchServer(server, rebuildMenu);
-}
-
-/** The app page's server channels: open setup, read the saved servers, switch to one of them. */
-export function registerServerIpc(rebuildMenu: () => void) {
-  handleIpc("desktop.server.change", () => {
-    showSetupWindow();
-  });
-  handleIpc("desktop.server.saved", () => desktop.savedServers.map((server) => server.serverUrl));
-  handleIpc("desktop.server.switch", (_event, serverUrl) =>
-    switchToListedServer(serverUrl, rebuildMenu),
-  );
 }
