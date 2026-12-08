@@ -759,18 +759,23 @@ export class PiAgentRuntime implements AgentRuntime {
                   ),
                 }
               : undefined;
-            if (!request.claimSteering) return update;
-            if (
+            const ending =
               turnSignal?.aborted ||
               isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,
                 terminatedReply,
                 toolCallBudgetExceeded: host.toolCallBudget.exceeded,
-              })
-            )
-              return update;
+              });
+            // The run's own notes, such as a loop-guard nudge, go first, before any steering.
+            const notes = ending
+              ? []
+              : (request.claimRunNotes?.() ?? []).map(
+                  (text): Message => ({ role: "user", content: text, timestamp: Date.now() }),
+                );
+            const withNotes = notes.length > 0 ? { ...update, messages: notes } : update;
+            if (!request.claimSteering || ending) return withNotes;
             const steering = await request.claimSteering([...seenSteeringIds]);
-            if (steering.length === 0) return update;
+            if (steering.length === 0) return withNotes;
             seenSteeringIds.push(...steering.map((item) => item.id));
             for (const item of steering) {
               representedHistoryIds.add(item.messageId);
@@ -801,7 +806,7 @@ export class PiAgentRuntime implements AgentRuntime {
             // Returned rather than steered: Pi polls its steering queue once per turn before
             // this hook runs, and skips the poll after it when that one found a message, such
             // as a finished shell's output. Returned messages always go into the next request.
-            return { ...update, messages };
+            return { ...update, messages: [...notes, ...messages] };
           },
           initialState: {
             systemPrompt,

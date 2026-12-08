@@ -216,6 +216,10 @@ export interface RunState {
   toolRefusals?: Map<string, ToolRefusal>;
   /** Consecutive `computer_act`/`browser_act` batches over the action limit, this one included. */
   overLimitActionCalls: number;
+  /** Loop-guard nudges sent for the current repeating run of calls; see `loopGuardNudge`. */
+  loopGuardNudges?: number;
+  /** Notes for the model that the runtime takes at its next turn boundary (`claimRunNotes`). */
+  runNotes?: string[];
   /**
    * Whether outside content has entered the run. A run someone else started begins tainted,
    * and so does a later attempt, including one with restored untrusted tool results. It only

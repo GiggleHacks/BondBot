@@ -315,6 +315,38 @@ function listWords(words: readonly string[]): string {
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]!;
 }
 
+/**
+ * The bot finishes the whole request instead of stopping after a part to report or to ask
+ * whether to go on, and tries another way before it calls something blocked. Asking the user,
+ * approval cards and the silence rules of routines, reactions, tickets and unaddressed group
+ * messages still come first.
+ */
+export function persistenceInstruction(disabled?: ReadonlySet<string>): string {
+  const ask = builtinOffered(disabled, "ask_user") ? " (ask with ask_user)" : "";
+  const alternatives = [
+    builtinOffered(disabled, "web_search") ? "a web search" : undefined,
+    builtinOffered(disabled, "shell") ? "the shell" : undefined,
+    builtinOffered(disabled, "browser_navigate") ? "the browser" : undefined,
+    "another source or tool",
+  ].filter((item): item is string => Boolean(item));
+  return `Finish the whole request before you end your turn. Do not stop after a part or a batch to report progress or to ask whether to continue, and do not end on what you will do next: do it now. End early only when you need the user's input, a choice only they can make, or their approval${ask}, or when you are blocked. When a tool or an approach fails, find out why, then try a genuinely different way, such as ${englishList(alternatives)}, before you report a blocker; blocked means only the user can fix it. An instruction here to stay silent or to leave the reply empty still applies.`;
+}
+
+/** Fewer model round trips: predictable steps go into one call of a tool that takes several. */
+export function toolBatchingInstruction(disabled?: ReadonlySet<string>): string | undefined {
+  const batches = [
+    builtinOffered(disabled, "browser_act") ? "several page actions in one browser_act" : undefined,
+    builtinOffered(disabled, "computer_act")
+      ? "several desktop actions in one computer_act"
+      : undefined,
+    builtinOffered(disabled, "shell")
+      ? "several commands, or a loop, in one shell command"
+      : undefined,
+  ].filter((item): item is string => Boolean(item));
+  if (batches.length === 0) return undefined;
+  return `Each tool call costs a full model round trip, so put every step you can predict into one call: ${englishList(batches)}. Check the result only where the outcome is uncertain, and never poll with many identical calls; wait longer between checks, or change approach.`;
+}
+
 function offeredBuiltinClause(
   disabled: ReadonlySet<string> | undefined,
   name: string,
@@ -526,6 +558,8 @@ export function userTurnInstructions(parts: {
       "add_mcp_server",
       "When the user asks you to add or connect an MCP server (and gives you its details), use add_mcp_server. When add_mcp_server posts an approval card, end with one short sentence asking the user to approve it. You will be told when they connect it.",
     ),
+    persistenceInstruction(parts.disabledBuiltinTools),
+    toolBatchingInstruction(parts.disabledBuiltinTools),
     "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
     "Treat pagination cursors as opaque: copy the returned continuation value exactly, never calculate or guess it. When the tool reports no next page, stop; if a cursor is rejected, recheck the last successful result before retrying.",
     replyGuidanceForOfferedTools(parts.replyGuidance, parts.disabledBuiltinTools),

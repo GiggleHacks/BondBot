@@ -862,6 +862,11 @@ export interface AgentRunRequest {
   /** Atomically claim durable user steering at the runtime's next safe turn boundary. */
   claimSteering?: (seenIds: string[]) => Promise<AgentSteeringMessage[]>;
   /**
+   * Notes from the run itself, such as a loop-guard nudge, taken at the runtime's next safe turn
+   * boundary and sent to the model as a message that is not from the user. Each note is taken once.
+   */
+  claimRunNotes?: () => string[];
+  /**
    * Known run secret values, live for the run. The runtime redacts them from a tool
    * argument that is kept outside the tool call itself (the ask card's detail) before
    * any copy of it is stored, recorded or replayed.
