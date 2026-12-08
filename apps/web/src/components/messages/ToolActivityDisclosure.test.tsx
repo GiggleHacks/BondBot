@@ -11,6 +11,13 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: unknown }) => children,
   Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
     (value === 1 ? one : other).replace("#", String(value)),
+  useLingui: () => ({
+    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
+      strings.reduce(
+        (out, part, i) => out + part + (i < values.length ? String(values[i]) : ""),
+        "",
+      ),
+  }),
 }));
 
 /** The words a reader sees, with each element's text as its own word. */
