@@ -351,7 +351,11 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     }
     try {
       const oauth = options?.oauth ?? (await mcpOAuth.summaryFor(server, actor));
-      if (server.endpoint && uncredentialedRemote(server, oauth)) {
+      if (
+        server.endpoint &&
+        uncredentialedRemote(server, oauth) &&
+        typeof mcpOAuth.inspectOAuthRequirements === "function"
+      ) {
         const inspected = await mcpOAuth.inspectOAuthRequirements(server.endpoint);
         if (inspected.oauthClientRequired) {
           const required: McpServerHealthUpdate = {

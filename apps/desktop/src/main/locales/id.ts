@@ -97,10 +97,10 @@ export const ID_MESSAGES: Record<string, string> = {
     "Anda dapat menutup tab ini dan kembali ke Rakazo.",
 
   // Setup window
-  "Set up Rakazo": "Siapkan Rakazo",
-  "Quit Rakazo": "Keluar dari Rakazo",
-  "Welcome to Rakazo": "Selamat datang di Rakazo",
-  "Choose where Rakazo runs.": "Pilih tempat Rakazo berjalan.",
+  "Set up BondBot": "Siapkan BondBot",
+  "Quit BondBot": "Keluar dari BondBot",
+  "Welcome to BondBot": "Selamat datang di BondBot",
+  "Choose where BondBot runs.": "Pilih tempat BondBot berjalan.",
   Instance: "Instans",
   "This computer": "Komputer ini",
   "Existing instance": "Instans yang sudah ada",
@@ -268,4 +268,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Izinkan {name} menampilkan notifikasi?",
   "{name} was removed.": "{name} telah dihapus.",
   "Move to Trash": "Pindahkan ke Sampah",
+  Remove: "Hapus",
+  "Remove from this device?": "Hapus dari perangkat ini?",
+  "Saved servers": "Server tersimpan",
 };

@@ -98,10 +98,10 @@ export const IT_MESSAGES: Record<string, string> = {
     "Puoi chiudere questa scheda e tornare su Rakazo.",
 
   // Setup window
-  "Set up Rakazo": "Configura Rakazo",
-  "Quit Rakazo": "Esci da Rakazo",
-  "Welcome to Rakazo": "Benvenuto in Rakazo",
-  "Choose where Rakazo runs.": "Scegli dove eseguire Rakazo.",
+  "Set up BondBot": "Configura BondBot",
+  "Quit BondBot": "Esci da BondBot",
+  "Welcome to BondBot": "Benvenuto in BondBot",
+  "Choose where BondBot runs.": "Scegli dove eseguire BondBot.",
   Instance: "Istanza",
   "This computer": "Questo computer",
   "Existing instance": "Istanza esistente",
@@ -272,4 +272,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Consentire a {name} di mostrare notifiche?",
   "{name} was removed.": "{name} è stato rimosso.",
   "Move to Trash": "Sposta nel Cestino",
+  Remove: "Rimuovi",
+  "Remove from this device?": "Rimuovere da questo dispositivo?",
+  "Saved servers": "Server salvati",
 };

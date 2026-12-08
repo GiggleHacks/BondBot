@@ -40,7 +40,6 @@ import {
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
-import { assertBotModelChange } from "../bots/bot-model-validation.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
@@ -136,13 +135,23 @@ export function botsRoutes(ctx: RouterContext) {
           input.modelCredentialId !== undefined ||
           input.thinkingLevel !== undefined
         ) {
-          await assertBotModelChange(botModelValidation(context.actor), context.actor, {
-            provider: input.modelProvider ?? null,
-            model: input.modelId ?? null,
-            thinkingLevel: input.thinkingLevel,
-            credentialId: input.modelCredentialId ?? null,
-            current: { provider: null, model: null, credentialId: null },
-          });
+          await validateBotModelUpdate(
+            deps.prisma,
+            botModelValidation(context.actor),
+            context.actor,
+            {
+              modelProvider: null,
+              modelId: null,
+              modelCredentialId: null,
+              thinkingLevel: null,
+            },
+            {
+              modelProvider: input.modelProvider,
+              modelId: input.modelId,
+              modelCredentialId: input.modelCredentialId,
+              thinkingLevel: input.thinkingLevel,
+            },
+          );
         }
         const bot = await repos.createBot(context.actor, {
           ...request,

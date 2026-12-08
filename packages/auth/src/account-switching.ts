@@ -188,6 +188,8 @@ export function accountSwitching(): BetterAuthPlugin {
         {
           matcher: (ctx) => ctx.path === "/sign-out",
           handler: createAuthMiddleware(async (ctx) => {
+            // Signing out a bearer-authenticated native session must not revoke browser cookies.
+            if (/^bearer\s+/i.test(ctx.headers?.get("authorization") ?? "")) return;
             await endRemembered(ctx);
           }),
         },

@@ -95,10 +95,10 @@ export const AR_MESSAGES: Record<string, string> = {
     "يمكنك إغلاق علامة التبويب هذه والعودة إلى Rakazo.",
 
   // Setup window
-  "Set up Rakazo": "إعداد Rakazo",
-  "Quit Rakazo": "إنهاء Rakazo",
-  "Welcome to Rakazo": "مرحبًا بك في Rakazo",
-  "Choose where Rakazo runs.": "اختر مكان تشغيل Rakazo.",
+  "Set up BondBot": "إعداد BondBot",
+  "Quit BondBot": "إنهاء BondBot",
+  "Welcome to BondBot": "مرحبًا بك في BondBot",
+  "Choose where BondBot runs.": "اختر مكان تشغيل BondBot.",
   Instance: "المثيل",
   "This computer": "هذا الحاسوب",
   "Existing instance": "مثيل موجود",
@@ -260,4 +260,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "هل تسمح لـ {name} بعرض الإشعارات؟",
   "{name} was removed.": "تمت إزالة {name}.",
   "Move to Trash": "نقل إلى سلة المهملات",
+  Remove: "إزالة",
+  "Remove from this device?": "هل تريد الإزالة من هذا الجهاز؟",
+  "Saved servers": "الخوادم المحفوظة",
 };
