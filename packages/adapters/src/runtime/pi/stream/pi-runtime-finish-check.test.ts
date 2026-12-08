@@ -201,3 +201,24 @@ it("does not check a reply of NO_RESPONSE", async () => {
     await fixture.close();
   }
 });
+
+it("shows the check what the person sent while the agent worked", async () => {
+  const fixture = await modelFixture(
+    (n) => (n === 1 ? shell("mv a b") : say("Renamed the first file and stopped, as you asked.")),
+    () => say('{"verdict":"done"}'),
+  );
+  let claims = 0;
+  try {
+    await run(fixture.port, {
+      claimSteering: async () =>
+        ++claims === 2
+          ? [{ id: "c1", messageId: "s1", text: "Never mind, only the first one.", origin: "user" }]
+          : [],
+    });
+    expect(fixture.checkerRequests).toHaveLength(1);
+    expect(fixture.checkerRequests[0]).toContain("<later-messages>");
+    expect(fixture.checkerRequests[0]).toContain("Never mind, only the first one.");
+  } finally {
+    await fixture.close();
+  }
+});

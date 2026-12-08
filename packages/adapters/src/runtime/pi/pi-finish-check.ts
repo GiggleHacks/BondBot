@@ -5,6 +5,7 @@ import type {
   Message,
 } from "@earendil-works/pi-ai";
 import { getLogger } from "@rakazo/logging";
+import { AUTOMATED_MESSAGE_LABEL } from "../../messaging/automated-messages.prompt.js";
 import { parseFinishCheckVerdict } from "../../runs/turn/finish-check.js";
 import type { FinishCheckStep, FinishCheckVerdict } from "../../runs/turn/finish-check.prompt.js";
 import {
@@ -51,6 +52,18 @@ export function finishCheckSteps(messages: readonly Message[]): FinishCheckStep[
         })
       : [],
   );
+}
+
+/** Messages that arrived during the run, such as the person's steering, without Rakazo's own notes. */
+export function finishCheckLaterMessages(messages: readonly Message[]): string[] {
+  return messages.flatMap((message) => {
+    if (message.role !== "user") return [];
+    const text =
+      typeof message.content === "string"
+        ? message.content
+        : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(" ");
+    return text.trim() && !text.startsWith(AUTOMATED_MESSAGE_LABEL) ? [text] : [];
+  });
 }
 
 /**

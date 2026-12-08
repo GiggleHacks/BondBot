@@ -98,6 +98,18 @@ describe("finishCheckPrompt", () => {
     expect(prompt).toContain("continued automatically 1 times");
   });
 
+  it("shows the person's later messages only when there are some", () => {
+    const input = {
+      request: "Rename all five files.",
+      steps: [],
+      answer: "Done.",
+      continuations: 0,
+    };
+    expect(finishCheckPrompt(input)).not.toContain("<later-messages>");
+    const prompt = finishCheckPrompt({ ...input, later: ["Only the first two, please."] });
+    expect(prompt).toContain("<later-messages>\nOnly the first two, please.\n</later-messages>");
+  });
+
   it("keeps the start and end of a long answer", () => {
     const answer = `${"a".repeat(3_000)}${"z".repeat(3_000)}`;
     const prompt = finishCheckPrompt({ request: "r", steps: [], answer, continuations: 0 });

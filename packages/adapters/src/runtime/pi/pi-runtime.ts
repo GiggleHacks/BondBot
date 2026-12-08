@@ -62,7 +62,12 @@ import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { withModelServerCheck } from "./models/pi-model-server-check.js";
-import { checkFinish, FINISH_CHECK_MAX_TOKENS, finishCheckSteps } from "./pi-finish-check.js";
+import {
+  checkFinish,
+  FINISH_CHECK_MAX_TOKENS,
+  finishCheckLaterMessages,
+  finishCheckSteps,
+} from "./pi-finish-check.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   ANSWERED_ON_RESUME,
@@ -1055,6 +1060,10 @@ export class PiAgentRuntime implements AgentRuntime {
                   }),
                 {
                   request: finishCheck.request,
+                  // A restored turn's messages include older chat, which is not "later".
+                  later: restored
+                    ? []
+                    : finishCheckLaterMessages(agent.state.messages.slice(runMessagesStart)),
                   steps: finishCheckSteps(agent.state.messages.slice(runMessagesStart)),
                   answer,
                   continuations: finishContinuations,
