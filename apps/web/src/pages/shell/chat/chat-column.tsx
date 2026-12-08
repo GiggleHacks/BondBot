@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { CSSProperties, PointerEvent, ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
 import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
@@ -21,6 +21,7 @@ export function ChatColumn({
   pinTarget,
   onJumpToMessage,
   chatBackground,
+  onEmptyAreaPointerDown,
   children,
   composer,
 }: {
@@ -35,6 +36,7 @@ export function ChatColumn({
   pinTarget?: ChatTarget;
   onJumpToMessage?: (messageId: string) => void;
   chatBackground?: string | null;
+  onEmptyAreaPointerDown?: (event: PointerEvent<HTMLElement>) => void;
   children: ReactNode;
   composer: ReactNode;
 }) {
@@ -48,6 +50,7 @@ export function ChatColumn({
       data-space-switch="main"
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
+      onPointerDown={onEmptyAreaPointerDown}
       style={surfaceStyle}
       className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >

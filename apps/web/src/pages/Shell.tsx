@@ -15,6 +15,7 @@ import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
+import { bondbotFeatures } from "../lib/preferences/bondbot-features";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
 import { multiviewOpenPreference } from "../lib/preferences/multiview-pref";
@@ -47,6 +48,7 @@ import { ShellComputerPanel } from "./shell/computers/shell-computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { useShellViewModes } from "./shell/computers/use-shell-view-modes";
 import { useFleetShell } from "./shell/fleet/FleetShellHost";
+import { openBotsInMultiviewConfig } from "./shell/multiview/multiview-state";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
 import { useShellDialogs } from "./shell/shell-dialogs";
@@ -743,15 +745,65 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     await bestEffort("refresh bots after creating one", refreshBots());
   }
 
+  const multiviewEnabled = bondbotFeatures.multiview.use();
   const bulkMenuBots =
     bulkSelectedBots.length >= 2 || (bulk.allSelected && bulkSelectedBots.length >= 1)
       ? bulkSelectedBots
       : [];
+  const openBulkScreens = useCallback(
+    (targets: readonly BulkBotTarget[]) => {
+      const currentSpaceId = bootstrapMe?.spaceId ?? shellSpaceId;
+      const liveSpaceIds = new Set(
+        bots
+          .filter((bot) => !bot.archivedAt && (!currentSpaceId || bot.spaceId === currentSpaceId))
+          .map((bot) => bot.id),
+      );
+      const selectedSet = new Set(targets.map((target) => target.id));
+      const orderedSelected = orderedVisibleBotIds.filter(
+        (id) => selectedSet.has(id) && liveSpaceIds.has(id),
+      );
+      const targetIds =
+        orderedSelected.length > 0
+          ? orderedSelected
+          : targets.map((target) => target.id).filter((id) => liveSpaceIds.has(id));
+      if (targetIds.length === 0) return;
+      multiview.updateConfig((prev) =>
+        openBotsInMultiviewConfig(prev, targetIds, bots, active?.id, isMobileSidebar),
+      );
+      setMobileSidebarOpen(false);
+      bulk.clearSelection();
+      multiviewOpenPreference.set(true);
+    },
+    [
+      active?.id,
+      bootstrapMe?.spaceId,
+      bots,
+      bulk,
+      isMobileSidebar,
+      multiview,
+      orderedVisibleBotIds,
+      setMobileSidebarOpen,
+      shellSpaceId,
+    ],
+  );
+  const activeSpaceLiveBotIds = useMemo(() => {
+    const currentSpaceId = bootstrapMe?.spaceId ?? shellSpaceId;
+    return new Set(
+      bots
+        .filter((bot) => !bot.archivedAt && (!currentSpaceId || bot.spaceId === currentSpaceId))
+        .map((bot) => bot.id),
+    );
+  }, [bootstrapMe?.spaceId, bots, shellSpaceId]);
+  const hasActiveSpaceBulkSelection = bulkMenuBots.some((target) =>
+    activeSpaceLiveBotIds.has(target.id),
+  );
   const chatMenu = useChatMenu({
     bots,
     groups,
     bulkBots: bulkMenuBots,
     onOpenBulkDialog: setBulkDialog,
+    onViewBulkScreens:
+      multiviewEnabled && hasActiveSpaceBulkSelection ? openBulkScreens : undefined,
     rpc,
     sections: botSections,
     spaceId: bootstrapMe?.spaceId,
@@ -771,7 +823,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       computerOpen={computerOpen}
       data-testid="shell-root"
       data-ready={shellReady}
-      className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
+      className={`relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none ${
+        bulk.marqueeRect || bulk.externalMarqueeRect ? "select-none" : ""
+      }`}
       {...swipeHandlers}
     >
       <ShellSidebar
@@ -938,6 +992,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         screenDockActive={screenDockActive}
         showNewBotPrompt={showNewBotPrompt}
         roster={roster}
+        onEmptyAreaPointerDown={
+          !isMobileSidebar && !computerOpen ? bulk.handleExternalPointerDown : undefined
+        }
       />
 
       <ShellSidePanel
@@ -1040,6 +1097,19 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         refreshThread={refreshThread}
         fleetShell={fleetShell}
       />
+      {bulk.externalMarqueeRect ? (
+        <div
+          aria-hidden="true"
+          data-testid="sidebar-marquee-box"
+          className="pointer-events-none fixed z-50 rounded border border-primary/80 bg-primary/15"
+          style={{
+            left: bulk.externalMarqueeRect.left,
+            top: bulk.externalMarqueeRect.top,
+            width: bulk.externalMarqueeRect.width,
+            height: bulk.externalMarqueeRect.height,
+          }}
+        />
+      ) : null}
     </BotsSidebarLayout>
   );
 

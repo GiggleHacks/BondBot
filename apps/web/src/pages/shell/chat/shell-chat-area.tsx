@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, PointerEvent } from "react";
 import { lazy, Suspense } from "react";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
@@ -117,6 +117,7 @@ export function ShellChatArea({
   screenDockActive,
   showNewBotPrompt,
   roster,
+  onEmptyAreaPointerDown,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: ReturnType<typeof spaceQueries>;
@@ -182,6 +183,7 @@ export function ShellChatArea({
   screenDockActive: boolean;
   showNewBotPrompt: boolean;
   roster: Roster;
+  onEmptyAreaPointerDown?: (event: PointerEvent<HTMLElement>) => void;
 }) {
   const { bootstrapMe, bots, botsRef, archivedBots, setBots, refreshBots } = roster;
   const { computerBot, openComputer } = computerControls;
@@ -251,6 +253,7 @@ export function ShellChatArea({
           pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
           onJumpToMessage={jumpToReplyMessage}
           chatBackground={chatBackground}
+          onEmptyAreaPointerDown={onEmptyAreaPointerDown}
           drawerOpen={mobileSidebarOpen}
           covered={panelCoversChat}
           findOpen={findOpen}

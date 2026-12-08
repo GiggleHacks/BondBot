@@ -8,7 +8,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@rakazo/ui-web";
-import { Archive, Bell, BellDot, Cpu, Folder, Pin, Send, Trash2 } from "lucide-react";
+import { Archive, Bell, BellDot, Cpu, Folder, Monitor, Pin, Send, Trash2 } from "lucide-react";
 import type { BulkBotTarget } from "./bulk-bot-actions";
 
 /** Right-click context menu for bulk-selected bots in the sidebar roster. */
@@ -19,6 +19,7 @@ export function BulkBotContextMenu({
   onClose: _onClose,
   onChangeModel,
   onSendPrompt,
+  onViewScreens,
   onMoveToSection,
   onTogglePinned,
   onToggleUnread,
@@ -32,6 +33,7 @@ export function BulkBotContextMenu({
   onClose: () => void;
   onChangeModel: () => void;
   onSendPrompt: () => void;
+  onViewScreens?: () => void;
   onMoveToSection: (sectionId: string | null) => void;
   onTogglePinned: (pinned: boolean) => void;
   onToggleUnread: (unread: boolean) => void;
@@ -65,6 +67,12 @@ export function BulkBotContextMenu({
         <Send />
         {t`Send Prompt…`}
       </ContextMenuItem>
+      {onViewScreens ? (
+        <ContextMenuItem data-testid="bulk-menu-view-screens" onClick={onViewScreens}>
+          <Monitor />
+          {count === 1 ? t`View screen` : t`View screens`}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuSeparator />
       <ContextMenuItem onClick={() => onTogglePinned(anyUnpinned)}>
         <Pin />

@@ -135,6 +135,7 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
   it("renders open menu without Base UI primitive errors and triggers actions", () => {
     const onChangeModel = vi.fn();
     const onSendPrompt = vi.fn();
+    const onViewScreens = vi.fn();
 
     act(() => {
       root.render(
@@ -155,6 +156,7 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
             onClose={vi.fn()}
             onChangeModel={onChangeModel}
             onSendPrompt={onSendPrompt}
+            onViewScreens={onViewScreens}
             onMoveToSection={vi.fn()}
             onTogglePinned={vi.fn()}
             onToggleUnread={vi.fn()}
@@ -170,6 +172,7 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
     expect(menu?.textContent).toContain("2 bots selected");
     expect(menu?.textContent).toContain("Change Model");
     expect(menu?.textContent).toContain("Send Prompt");
+    expect(menu?.textContent).toContain("View screens");
 
     const changeModelItem = document.body.querySelector(
       '[data-testid="bulk-menu-change-model"]',
@@ -177,8 +180,17 @@ describe("BulkBotContextMenu (real Base UI ContextMenu)", () => {
     const sendPromptItem = document.body.querySelector(
       '[data-testid="bulk-menu-send-prompt"]',
     ) as HTMLElement;
+    const viewScreensItem = document.body.querySelector(
+      '[data-testid="bulk-menu-view-screens"]',
+    ) as HTMLElement;
     expect(changeModelItem).not.toBeNull();
     expect(sendPromptItem).not.toBeNull();
+    expect(viewScreensItem).not.toBeNull();
+
+    act(() => {
+      viewScreensItem.click();
+    });
+    expect(onViewScreens).toHaveBeenCalledOnce();
 
     act(() => {
       changeModelItem.click();

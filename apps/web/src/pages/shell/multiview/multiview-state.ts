@@ -225,6 +225,41 @@ export function removeMultiviewTile(currentIds: readonly string[], botId: string
   return currentIds.filter((id) => id !== botId);
 }
 
+/** Updates Multiview config to open the requested bots' screens immediately. */
+export function openBotsInMultiviewConfig(
+  prev: MultiviewSpaceConfig,
+  targetIds: readonly string[],
+  bots: readonly Bot[],
+  activeBotId: string | undefined,
+  isMobile: boolean,
+): MultiviewSpaceConfig {
+  if (targetIds.length === 0) return prev;
+  const selectedIdSet = new Set(targetIds);
+  const closedScreens = prev.closedScreens.filter((id) => !selectedIdSet.has(id));
+  if (targetIds.length > MULTIVIEW_MAX_TILES && !isMobile) {
+    const wallGridMode: MultiviewWallCount =
+      targetIds.length <= 9 ? 9 : targetIds.length <= 16 ? 16 : 25;
+    return {
+      ...prev,
+      layout: "screens",
+      wallGridMode,
+      tileBotIds: [...targetIds],
+      closedScreens,
+    };
+  }
+  const tileBotIds =
+    targetIds.length === 1
+      ? resolveMultiviewTileIds(targetIds, bots, activeBotId, MULTIVIEW_MIN_TILES)
+      : targetIds.slice(0, MULTIVIEW_MAX_TILES);
+  return {
+    ...prev,
+    layout: "screens",
+    wallGridMode: null,
+    tileBotIds,
+    closedScreens,
+  };
+}
+
 /** Mobile shows at most 2 simultaneous screens per page to keep streams and layout clean. */
 export function mobileMultiviewPageCount(tileCount: number): number {
   return tileCount > MULTIVIEW_MOBILE_PAGE_SIZE ? 2 : 1;

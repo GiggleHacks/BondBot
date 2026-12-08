@@ -123,6 +123,18 @@ export function MultiviewWorkspace({
 
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const liveBots = useMemo(() => bots.filter((bot) => !bot.archivedAt), [bots]);
+  const wallBots = useMemo(() => {
+    if (!config.tileBotIds.length) return liveBots;
+    const priority = new Map(config.tileBotIds.map((id, index) => [id, index]));
+    return [...liveBots].sort((a, b) => {
+      const pa = priority.get(a.id);
+      const pb = priority.get(b.id);
+      if (pa !== undefined && pb !== undefined) return pa - pb;
+      if (pa !== undefined) return -1;
+      if (pb !== undefined) return 1;
+      return 0;
+    });
+  }, [config.tileBotIds, liveBots]);
   const liveBotCount = liveBots.length;
   const wallGridMode: FleetWallGridCount | null = !isMobile ? (config.wallGridMode ?? null) : null;
   const draggedBotId = useRosterDraggedBotId();
@@ -511,7 +523,7 @@ export function MultiviewWorkspace({
         </div>
       ) : wallGridMode ? (
         <FleetWallView
-          bots={liveBots}
+          bots={wallBots}
           gridCount={wallGridMode}
           covered={drawerOpen || covered || maximizedBotId !== null}
           vpn={vpn}

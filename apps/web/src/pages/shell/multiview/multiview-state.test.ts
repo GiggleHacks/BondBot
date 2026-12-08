@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   mobileMultiviewPageCount,
   multiviewHighlightedBotIds,
+  openBotsInMultiviewConfig,
   readMultiviewConfig,
   removeMultiviewTile,
   resizedChatHeight,
@@ -110,5 +111,42 @@ describe("multiview-state", () => {
     vi.stubGlobal("localStorage", { getItem: () => saved });
     expect(readMultiviewConfig("s1")).toMatchObject({ layout: "text", closedScreens: ["b1"] });
     vi.unstubAllGlobals();
+  });
+
+  it("opens selected bots in Multiview screens and switches large selections to Fleet Wall on desktop", () => {
+    const base = {
+      tileBotIds: ["b1", "b2"],
+      layout: "text" as const,
+      threeLayout: "columns" as const,
+      fourLayout: "grid" as const,
+      chatHeights: {},
+      closedScreens: ["b2", "b3", "b4"],
+      wallGridMode: 9 as const,
+    };
+
+    expect(openBotsInMultiviewConfig(base, ["b2", "b3", "b4"], bots, "b1", false)).toEqual({
+      ...base,
+      layout: "screens",
+      wallGridMode: null,
+      tileBotIds: ["b2", "b3", "b4"],
+      closedScreens: [],
+    });
+
+    const sixBots = ["b1", "b2", "b3", "b4", "b5", "b6"];
+    expect(openBotsInMultiviewConfig(base, sixBots, bots, "b1", false)).toEqual({
+      ...base,
+      layout: "screens",
+      wallGridMode: 9,
+      tileBotIds: sixBots,
+      closedScreens: [],
+    });
+
+    expect(openBotsInMultiviewConfig(base, sixBots, bots, "b1", true)).toEqual({
+      ...base,
+      layout: "screens",
+      wallGridMode: null,
+      tileBotIds: ["b1", "b2", "b3", "b4"],
+      closedScreens: [],
+    });
   });
 });

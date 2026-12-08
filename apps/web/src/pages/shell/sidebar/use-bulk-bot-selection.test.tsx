@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
@@ -28,22 +28,34 @@ function renderSelection(
 ) {
   let api!: BulkBotSelection;
   function Harness({ order, all }: { order: readonly string[]; all: ReadonlySet<string> }) {
-    api = useBulkBotSelection({ orderedBotIds: order, allBotIds: all });
+    const scrollRef = useRef<HTMLDivElement | null>(null);
+    api = useBulkBotSelection({
+      orderedBotIds: order,
+      allBotIds: all,
+      scrollContainerRef: scrollRef,
+    });
     return (
-      <div data-testid="bots-sidebar">
-        <div
-          data-testid="roster-scroll"
-          onPointerDown={(event) => api.handleContainerPointerDown(event, event.currentTarget)}
-        >
-          {order.map((id) => (
-            <button key={id} type="button" data-roster-bot-id={id}>
-              {id}
+      <div className="flex">
+        <div data-testid="bots-sidebar">
+          <div
+            ref={scrollRef}
+            data-testid="roster-scroll"
+            onPointerDown={(event) => api.handleContainerPointerDown(event, event.currentTarget)}
+          >
+            {order.map((id) => (
+              <button key={id} type="button" data-roster-bot-id={id}>
+                {id}
+              </button>
+            ))}
+            <button type="button" data-roster-group-row="g1">
+              Group
             </button>
-          ))}
-          <button type="button" data-roster-group-row="g1">
-            Group
-          </button>
+          </div>
         </div>
+        <main data-testid="chat-empty-area" onPointerDown={api.handleExternalPointerDown}>
+          <div data-testid="message-bubble-frame">Selectable chat text</div>
+          <p data-testid="direct-text-target">Plain paragraph</p>
+        </main>
       </div>
     );
   }
@@ -257,5 +269,106 @@ describe("useBulkBotSelection", () => {
 
     dialog.remove();
     outside.remove();
+  });
+
+  it("starts marquee selection from empty chat space outside the sidebar while ignoring message text", () => {
+    const h = renderSelection();
+    const scrollEl = container.querySelector('[data-testid="roster-scroll"]') as HTMLDivElement;
+    const chatArea = container.querySelector('[data-testid="chat-empty-area"]') as HTMLElement;
+    const bubble = container.querySelector('[data-testid="message-bubble-frame"]') as HTMLElement;
+    const directText = container.querySelector('[data-testid="direct-text-target"]') as HTMLElement;
+
+    vi.spyOn(scrollEl, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 260,
+      bottom: 400,
+      width: 260,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    Object.defineProperty(scrollEl, "scrollWidth", { value: 260, configurable: true });
+    Object.defineProperty(scrollEl, "scrollHeight", { value: 400, configurable: true });
+    Object.defineProperty(scrollEl, "clientHeight", { value: 400, configurable: true });
+
+    const rects: Record<string, { top: number; bottom: number }> = {
+      b1: { top: 20, bottom: 50 },
+      b2: { top: 60, bottom: 90 },
+      b3: { top: 100, bottom: 130 },
+      b4: { top: 220, bottom: 250 },
+    };
+    for (const el of scrollEl.querySelectorAll<HTMLElement>("[data-roster-bot-id]")) {
+      const id = el.dataset.rosterBotId!;
+      const r = rects[id]!;
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+        left: 10,
+        top: r.top,
+        right: 240,
+        bottom: r.bottom,
+        width: 230,
+        height: r.bottom - r.top,
+        x: 10,
+        y: r.top,
+        toJSON: () => ({}),
+      });
+    }
+
+    // Dragging inside a message bubble or direct text must not trigger sidebar marquee selection.
+    for (const blockedTarget of [bubble, directText]) {
+      act(() => {
+        blockedTarget.dispatchEvent(
+          new MouseEvent("pointerdown", { button: 0, clientX: 350, clientY: 15, bubbles: true }),
+        );
+      });
+      act(() => {
+        window.dispatchEvent(
+          new MouseEvent("pointermove", { clientX: 150, clientY: 120, bubbles: true }),
+        );
+      });
+      expect(h.get().externalMarqueeRect).toBeNull();
+      expect([...h.get().selectedIds]).toEqual([]);
+      act(() => {
+        window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+      });
+    }
+
+    // Starting on empty chat space to the right of the sidebar and dragging into the roster selects b2..b3.
+    act(() => {
+      chatArea.dispatchEvent(
+        new MouseEvent("pointerdown", { button: 0, clientX: 340, clientY: 65, bubbles: true }),
+      );
+    });
+    act(() => {
+      window.dispatchEvent(
+        new MouseEvent("pointermove", { clientX: 180, clientY: 120, bubbles: true }),
+      );
+    });
+    expect(h.get().marqueeRect).toBeNull();
+    expect(h.get().externalMarqueeRect).toEqual({
+      left: 180,
+      top: 65,
+      width: 160,
+      height: 55,
+    });
+    expect([...h.get().selectedIds].sort()).toEqual(["b2", "b3"]);
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    });
+    expect(h.get().externalMarqueeRect).toBeNull();
+    expect([...h.get().selectedIds].sort()).toEqual(["b2", "b3"]);
+
+    // Plain click on empty chat space clears the selection.
+    act(() => {
+      chatArea.dispatchEvent(
+        new MouseEvent("pointerdown", { button: 0, clientX: 340, clientY: 65, bubbles: true }),
+      );
+    });
+    act(() => {
+      window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    });
+    expect([...h.get().selectedIds]).toEqual([]);
   });
 });

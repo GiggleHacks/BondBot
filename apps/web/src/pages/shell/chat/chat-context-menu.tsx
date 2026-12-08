@@ -128,6 +128,7 @@ export function ChatContextMenu({
   group,
   bulkBots = [],
   onOpenBulkDialog,
+  onViewBulkScreens,
   sections,
   spaceId,
   onClose,
@@ -145,6 +146,7 @@ export function ChatContextMenu({
   group: Group | undefined;
   bulkBots?: BulkBotTarget[];
   onOpenBulkDialog?: (dialog: NonNullable<BulkDialogState>) => void;
+  onViewBulkScreens?: (bots: BulkBotTarget[]) => void;
   sections: BotSection[];
   spaceId: string | undefined;
   onClose: () => void;
@@ -189,6 +191,14 @@ export function ChatContextMenu({
           onClose();
           onOpenBulkDialog?.({ kind: "prompt", bots: bulkBots });
         }}
+        onViewScreens={
+          onViewBulkScreens
+            ? () => {
+                onClose();
+                onViewBulkScreens(bulkBots);
+              }
+            : undefined
+        }
         onTogglePinned={(pinned) =>
           runQuickBulk(
             "Pin update",

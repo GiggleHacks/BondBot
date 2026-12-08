@@ -12,6 +12,7 @@ export type BulkBotSelection = {
   selectedIds: ReadonlySet<string>;
   allSelected: boolean;
   marqueeRect: MarqueeRect | null;
+  externalMarqueeRect: MarqueeRect | null;
   toggleSelectAll: () => void;
   selectAll: () => void;
   clearSelection: () => void;
@@ -28,6 +29,8 @@ export type BulkBotSelection = {
     event: React.PointerEvent<HTMLDivElement>,
     container: HTMLDivElement | null,
   ) => void;
+  /** Starts a marquee selection drag from empty space outside the sidebar (e.g. chat gutter). */
+  handleExternalPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
   consumeSuppressedClick: () => boolean;
 };
 
@@ -37,6 +40,9 @@ type CachedRowRect = { id: string; rect: Rect };
 
 type MarqueeSession = {
   container: HTMLDivElement;
+  external: boolean;
+  startClientX: number;
+  startClientY: number;
   startX: number;
   startY: number;
   additive: boolean;
@@ -47,6 +53,27 @@ type MarqueeSession = {
   scrollTop: number;
   rows: CachedRowRect[];
 };
+
+const EXTERNAL_MARQUEE_IGNORE_SELECTOR =
+  "input, textarea, select, button, a, summary, label, [role='button'], [role='menuitem'], [role='link'], [role='textbox'], [role='slider'], [role='tab'], [contenteditable='true'], [data-slot='popover-content'], [role='dialog'], [role='alertdialog'], [role='menu'], [data-testid='composer-bar'], [data-testid='chat-find-bar'], [data-testid='docked-screen'], [data-testid='message-bubble-frame'], [data-chat-part], [data-testid='message-reactions'], [data-testid='message-hover-actions'], [data-testid='quote-selection'], [data-testid='routine-event-row'], [data-testid='time-separator']";
+
+function hasDirectText(element: HTMLElement): boolean {
+  for (const node of element.childNodes) {
+    if (node.nodeType === 3 && node.textContent?.trim()) return true;
+  }
+  return false;
+}
+
+function isOnScrollbar(element: HTMLElement, clientX: number, clientY: number): boolean {
+  const rect = element.getBoundingClientRect();
+  if (element.scrollHeight > element.clientHeight && element.clientWidth > 0) {
+    if (clientX - rect.left >= element.clientWidth) return true;
+  }
+  if (element.scrollWidth > element.clientWidth && element.clientHeight > 0) {
+    if (clientY - rect.top >= element.clientHeight) return true;
+  }
+  return false;
+}
 
 function rectsIntersect(a: Rect, b: Rect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -98,6 +125,7 @@ export function useBulkBotSelection({
 }): BulkBotSelection {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+  const [externalMarqueeRect, setExternalMarqueeRect] = useState<MarqueeRect | null>(null);
   const [marqueeActive, setMarqueeActive] = useState(false);
   const anchorIdRef = useRef<string | null>(null);
   const suppressNextClickRef = useRef(false);
@@ -115,6 +143,7 @@ export function useBulkBotSelection({
     marqueeSessionRef.current = null;
     setMarqueeActive(false);
     setMarqueeRect(null);
+    setExternalMarqueeRect(null);
     if (selectedIdsRef.current.size > 0) {
       const empty = new Set<string>();
       selectedIdsRef.current = empty;
@@ -260,6 +289,9 @@ export function useBulkBotSelection({
       const startRect = container.getBoundingClientRect();
       marqueeSessionRef.current = {
         container,
+        external: false,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
         startX: event.clientX - startRect.left + container.scrollLeft,
         startY: event.clientY - startRect.top + container.scrollTop,
         additive: event.ctrlKey || event.metaKey,
@@ -275,45 +307,123 @@ export function useBulkBotSelection({
     [active],
   );
 
+  const handleExternalPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      const container = scrollContainerRef?.current;
+      if (!active || !container || event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(EXTERNAL_MARQUEE_IGNORE_SELECTOR) ||
+        hasDirectText(target) ||
+        isOnScrollbar(target, event.clientX, event.clientY)
+      ) {
+        return;
+      }
+
+      const startRect = container.getBoundingClientRect();
+      marqueeSessionRef.current = {
+        container,
+        external: true,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startX: event.clientX - startRect.left + container.scrollLeft,
+        startY: event.clientY - startRect.top + container.scrollTop,
+        additive: event.ctrlKey || event.metaKey,
+        rangeAdd: event.shiftKey,
+        baseline: new Set(selectedIdsRef.current),
+        dragging: false,
+        scrollLeft: container.scrollLeft,
+        scrollTop: container.scrollTop,
+        rows: measureRosterRows(container, startRect),
+      };
+      setMarqueeActive(true);
+    },
+    [active, scrollContainerRef],
+  );
+
   const onMarqueePointerMove = useCallback((moveEvent: PointerEvent) => {
     const session = marqueeSessionRef.current;
     if (!session) return;
-    const { container, startX, startY, additive, rangeAdd, baseline } = session;
+    const {
+      container,
+      external,
+      startClientX,
+      startClientY,
+      startX,
+      startY,
+      additive,
+      rangeAdd,
+      baseline,
+    } = session;
     const rect = container.getBoundingClientRect();
     if (session.scrollLeft !== container.scrollLeft || session.scrollTop !== container.scrollTop) {
       session.scrollLeft = container.scrollLeft;
       session.scrollTop = container.scrollTop;
       session.rows = measureRosterRows(container, rect);
     }
-    const curX = Math.max(
-      0,
-      Math.min(container.scrollWidth, moveEvent.clientX - rect.left + container.scrollLeft),
-    );
-    const curY = Math.max(
-      0,
-      Math.min(container.scrollHeight, moveEvent.clientY - rect.top + container.scrollTop),
-    );
-    const dx = curX - startX;
-    const dy = curY - startY;
-    if (!session.dragging && Math.hypot(dx, dy) < 5) return;
-    if (!session.dragging) {
-      session.dragging = true;
-      suppressNextClickRef.current = true;
-    }
-    const box: MarqueeRect = {
-      left: Math.min(startX, curX),
-      top: Math.min(startY, curY),
-      width: Math.abs(dx),
-      height: Math.abs(dy),
-    };
-    setMarqueeRect(box);
 
-    const scrollBox: Rect = {
-      left: box.left,
-      top: box.top,
-      right: box.left + box.width,
-      bottom: box.top + box.height,
-    };
+    let scrollBox: Rect;
+    if (external) {
+      const dx = moveEvent.clientX - startClientX;
+      const dy = moveEvent.clientY - startClientY;
+      if (!session.dragging && Math.hypot(dx, dy) < 5) return;
+      if (!session.dragging) {
+        session.dragging = true;
+        suppressNextClickRef.current = true;
+        window.getSelection()?.removeAllRanges();
+      }
+      setExternalMarqueeRect({
+        left: Math.min(startClientX, moveEvent.clientX),
+        top: Math.min(startClientY, moveEvent.clientY),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      });
+      const curX = moveEvent.clientX - rect.left + container.scrollLeft;
+      const curY = moveEvent.clientY - rect.top + container.scrollTop;
+      const rawTop = Math.min(startY, curY);
+      const rawBottom = Math.max(startY, curY);
+      const hasViewportHeight = container.clientHeight > 0;
+      const hitTop = hasViewportHeight ? Math.max(rawTop, container.scrollTop) : rawTop;
+      const hitBottom = hasViewportHeight
+        ? Math.min(rawBottom, container.scrollTop + container.clientHeight)
+        : rawBottom;
+      scrollBox = {
+        left: Math.min(startX, curX),
+        top: hitTop,
+        right: Math.max(startX, curX),
+        bottom: Math.max(hitTop, hitBottom),
+      };
+    } else {
+      const curX = Math.max(
+        0,
+        Math.min(container.scrollWidth, moveEvent.clientX - rect.left + container.scrollLeft),
+      );
+      const curY = Math.max(
+        0,
+        Math.min(container.scrollHeight, moveEvent.clientY - rect.top + container.scrollTop),
+      );
+      const dx = curX - startX;
+      const dy = curY - startY;
+      if (!session.dragging && Math.hypot(dx, dy) < 5) return;
+      if (!session.dragging) {
+        session.dragging = true;
+        suppressNextClickRef.current = true;
+      }
+      const box: MarqueeRect = {
+        left: Math.min(startX, curX),
+        top: Math.min(startY, curY),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      };
+      setMarqueeRect(box);
+      scrollBox = {
+        left: box.left,
+        top: box.top,
+        right: box.left + box.width,
+        bottom: box.top + box.height,
+      };
+    }
     const hitIds: string[] = [];
     for (const row of session.rows) {
       if (rectsIntersect(scrollBox, row.rect)) {
@@ -337,6 +447,7 @@ export function useBulkBotSelection({
     marqueeSessionRef.current = null;
     setMarqueeActive(false);
     setMarqueeRect(null);
+    setExternalMarqueeRect(null);
     if (!session) return;
     if (session.dragging) {
       requestAnimationFrame(() => {
@@ -396,24 +507,28 @@ export function useBulkBotSelection({
       selectedIds,
       allSelected,
       marqueeRect,
+      externalMarqueeRect,
       toggleSelectAll,
       selectAll,
       clearSelection,
       handleBotClick,
       handleBotContextMenu,
       handleContainerPointerDown,
+      handleExternalPointerDown,
       consumeSuppressedClick,
     }),
     [
       selectedIds,
       allSelected,
       marqueeRect,
+      externalMarqueeRect,
       toggleSelectAll,
       selectAll,
       clearSelection,
       handleBotClick,
       handleBotContextMenu,
       handleContainerPointerDown,
+      handleExternalPointerDown,
       consumeSuppressedClick,
     ],
   );
