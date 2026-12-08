@@ -278,24 +278,27 @@ async function readSupervisorEventStream(
   }
 }
 
-async function runMonitorLeader(deps: VpnMonitorDeps, signal: AbortSignal): Promise<void> {
+export async function runMonitorLeader(deps: VpnMonitorDeps, signal: AbortSignal): Promise<void> {
   const creds = supervisorVpnCredentials(deps.env);
   if (!creds) return;
   const fingerprints = new Map<string, string>();
-  let evaluateInFlight: Promise<void> | undefined;
+  let evaluateInFlight: Promise<boolean> | undefined;
+  let streaming = false;
   let pendingTrigger = false;
 
   const triggerSweep = () => {
     if (signal.aborted) return;
     if (evaluateInFlight) {
       pendingTrigger = true;
-      return;
+      return evaluateInFlight;
     }
     evaluateInFlight = (async () => {
+      let supported = false;
       do {
         pendingTrigger = false;
         try {
           const status = await fetchSupervisorVpnStatus(deps.env);
+          supported = status.supported;
           if (!signal.aborted) {
             await evaluateVpnStatusSnapshot(deps, status, fingerprints);
           }
@@ -308,28 +311,37 @@ async function runMonitorLeader(deps: VpnMonitorDeps, signal: AbortSignal): Prom
           await abortableDelay(EVENT_DEBOUNCE_MS, signal);
         }
       } while (pendingTrigger && !signal.aborted);
+      return supported;
     })().finally(() => {
       evaluateInFlight = undefined;
     });
+    return evaluateInFlight;
   };
 
-  triggerSweep();
-
-  // Slow safety sweep in case an upstream event stream drops or an older supervisor lacks `/vpn/events`.
+  // Check for missed updates while the event stream is open. The reconnect loop checks status otherwise.
   const safetyLoop = (async () => {
     while (!signal.aborted) {
       await abortableDelay(SAFETY_SWEEP_MS, signal);
-      if (!signal.aborted) triggerSweep();
+      if (streaming) triggerSweep();
     }
   })();
 
   const streamLoop = (async () => {
     while (!signal.aborted) {
+      const supported = await (evaluateInFlight ?? triggerSweep());
+      if (signal.aborted) break;
+      if (!supported) {
+        await abortableDelay(SAFETY_SWEEP_MS, signal);
+        continue;
+      }
       try {
+        streaming = true;
         await readSupervisorEventStream(creds, signal, triggerSweep);
       } catch (error) {
         if (signal.aborted) break;
         getLogger().debug("vpn event stream disconnected, reconnecting", { error: String(error) });
+      } finally {
+        streaming = false;
       }
       if (!signal.aborted) {
         await abortableDelay(STREAM_RECONNECT_MS, signal);
