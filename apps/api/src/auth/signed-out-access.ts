@@ -44,6 +44,9 @@ export async function updateSignedOutAccess(
   let url = input.signedOutRedirectUrl?.trim();
   if (url !== undefined) {
     const parsed = URL.parse(url);
+    if (parsed?.username || parsed?.password) {
+      throw new ClientError("BAD_REQUEST", "The redirect address must not contain credentials");
+    }
     if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
       throw new ClientError("BAD_REQUEST", "The redirect address must be an http or https URL");
     }
