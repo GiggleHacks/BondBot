@@ -164,38 +164,52 @@ async function saveManifest(
   await writeTextToBot(deps, bot, actor, MANIFEST_REL_PATH, JSON.stringify(skills, null, 2));
 }
 
+const manifestLocks = new Map<string, Promise<unknown>>();
+
+function withManifestLock<T>(botId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = manifestLocks.get(botId) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  const tracked = next.finally(() => {
+    if (manifestLocks.get(botId) === tracked) manifestLocks.delete(botId);
+  });
+  manifestLocks.set(botId, tracked);
+  return next;
+}
+
 export async function saveCompiledSkill(
   deps: FleetSkillsDeps,
   bot: BotWithComputerAndThread,
   actor: Actor,
   input: CreateCompiledSkillInput,
 ): Promise<CompiledSkill> {
-  const existing = await listCompiledSkills(deps, bot, actor);
-  const now = new Date().toISOString();
-  const id = input.id ?? `skill_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-  const prev = existing.find((entry) => entry.id === id);
-  const entrypoint = `${SKILLS_DIR}/${id}.${skillExtension(input.language)}`;
-  const record: CompiledSkill = {
-    id,
-    botId: bot.id,
-    name: input.name,
-    description: input.description,
-    language: input.language,
-    entrypoint,
-    script: input.script,
-    createdAt: prev?.createdAt ?? now,
-    updatedAt: now,
-    lastRunAt: prev?.lastRunAt ?? null,
-    lastRunStatus: prev?.lastRunStatus ?? null,
-    lastRunError: prev?.lastRunError ?? null,
-    runCount: prev?.runCount ?? 0,
-  };
-  await writeTextToBot(deps, bot, actor, entrypoint, input.script);
-  const next = prev
-    ? existing.map((entry) => (entry.id === id ? record : entry))
-    : [record, ...existing];
-  await saveManifest(deps, bot, actor, next);
-  return record;
+  return withManifestLock(bot.id, async () => {
+    const existing = await listCompiledSkills(deps, bot, actor);
+    const now = new Date().toISOString();
+    const id = input.id ?? `skill_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const prev = existing.find((entry) => entry.id === id);
+    const entrypoint = `${SKILLS_DIR}/${id}.${skillExtension(input.language)}`;
+    const record: CompiledSkill = {
+      id,
+      botId: bot.id,
+      name: input.name,
+      description: input.description,
+      language: input.language,
+      entrypoint,
+      script: input.script,
+      createdAt: prev?.createdAt ?? now,
+      updatedAt: now,
+      lastRunAt: prev?.lastRunAt ?? null,
+      lastRunStatus: prev?.lastRunStatus ?? null,
+      lastRunError: prev?.lastRunError ?? null,
+      runCount: prev?.runCount ?? 0,
+    };
+    await writeTextToBot(deps, bot, actor, entrypoint, input.script);
+    const next = prev
+      ? existing.map((entry) => (entry.id === id ? record : entry))
+      : [record, ...existing];
+    await saveManifest(deps, bot, actor, next);
+    return record;
+  });
 }
 
 function commandArgvForSkill(
@@ -314,7 +328,7 @@ export async function runCompiledSkill(
 
     const healingPrompt = [
       `Compiled skill "${skill.name}" (id: ${skill.id}) failed during $0-token deterministic execution (exit code ${exitCode}).`,
-      `Script path: ${skill.entrypoint}`,
+      `Script path: ${scriptRelPath}`,
       stderr ? `STDERR:\n\`\`\`\n${stderr.slice(-4_000)}\n\`\`\`` : null,
       stdout ? `STDOUT:\n\`\`\`\n${stdout.slice(-2_000)}\n\`\`\`` : null,
       "Inspect the failure trace (and attached screen capture if present), repair any broken selectors or steps in the script file, verify it runs cleanly, and update the compiled skill manifest.",
@@ -339,26 +353,28 @@ export async function runCompiledSkill(
     if (healingRunId) await wakeRun(deps.jobs, healingRunId);
   }
 
-  const now = new Date().toISOString();
-  const latestSkills = await listCompiledSkills(deps, bot, actor).catch(() => skills);
-  const currentSkill = latestSkills.find((entry) => entry.id === skill.id) ?? skill;
-  const updated: CompiledSkill = {
-    ...currentSkill,
-    entrypoint: scriptRelPath,
-    updatedAt: now,
-    lastRunAt: now,
-    lastRunStatus: ok ? "ok" : healingRunId ? "healing" : "failed",
-    lastRunError: ok ? null : (stderr || stdout || `Exit code ${exitCode}`).slice(0, 1_000),
-    runCount: currentSkill.runCount + 1,
-  };
-  await saveManifest(
-    deps,
-    bot,
-    actor,
-    latestSkills.some((entry) => entry.id === skill.id)
-      ? latestSkills.map((entry) => (entry.id === skill.id ? updated : entry))
-      : [...latestSkills, updated],
-  ).catch((error) => {
+  await withManifestLock(bot.id, async () => {
+    const now = new Date().toISOString();
+    const latestSkills = await listCompiledSkills(deps, bot, actor).catch(() => skills);
+    const currentSkill = latestSkills.find((entry) => entry.id === skill.id) ?? skill;
+    const updated: CompiledSkill = {
+      ...currentSkill,
+      entrypoint: scriptRelPath,
+      updatedAt: now,
+      lastRunAt: now,
+      lastRunStatus: ok ? "ok" : healingRunId ? "healing" : "failed",
+      lastRunError: ok ? null : (stderr || stdout || `Exit code ${exitCode}`).slice(0, 1_000),
+      runCount: currentSkill.runCount + 1,
+    };
+    await saveManifest(
+      deps,
+      bot,
+      actor,
+      latestSkills.some((entry) => entry.id === skill.id)
+        ? latestSkills.map((entry) => (entry.id === skill.id ? updated : entry))
+        : [...latestSkills, updated],
+    );
+  }).catch((error) => {
     getLogger().warn("fleet.skill.manifest_update_failed", {
       botId: bot.id,
       skillId: skill.id,
