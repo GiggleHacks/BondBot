@@ -76,6 +76,7 @@ describe("index.html theme bootstrap", () => {
     "spectrum-proton",
     "spectrum-monokai",
     "spectrum-ebony",
+    "spectrum-whatsapp",
     null,
   ])("paints a saved chat palette (%s) the way the preference reads it", (saved) => {
     const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };

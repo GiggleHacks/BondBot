@@ -65,6 +65,7 @@ describe("iOS switch tint", () => {
     "proton-mail",
     "monokai",
     "ebony",
+    "whatsapp",
   ] as const)(
     "resolves %s to dark colorScheme and leaves the system tint unset",
     async (preference) => {

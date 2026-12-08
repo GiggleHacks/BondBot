@@ -67,4 +67,7 @@ it("saves the swatch that is clicked", () => {
 
   act(() => swatch("Ebony").click());
   expect(onChange).toHaveBeenCalledWith("spectrum-ebony");
+
+  act(() => swatch("WhatsApp").click());
+  expect(onChange).toHaveBeenCalledWith("spectrum-whatsapp");
 });

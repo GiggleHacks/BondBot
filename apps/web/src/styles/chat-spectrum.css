@@ -199,6 +199,26 @@
   --ccs-link: #639eff;
 }
 
+/* WhatsApp: matches WhatsApp Dark with emerald green, teal, receipt sky blue, mint, and slate. */
+[data-chat-colors="spectrum-whatsapp"] {
+  --ccs-think: #53bdeb;
+  --ccs-shell: #21c063;
+  --ccs-web: #00a884;
+  --ccs-computer: #38bdf8;
+  --ccs-files: #9ca3af;
+  --ccs-memory: #2dd4bf;
+  --ccs-other: #8e9994;
+  --ccs-needs: #ef4444;
+  --ccs-helper: #f59e0b;
+  --ccs-routine: #25d366;
+  --ccs-heading: #25d366;
+  --ccs-strong: #53bdeb;
+  --ccs-em: #2dd4bf;
+  --ccs-code: #4ade80;
+  --ccs-number: #53bdeb;
+  --ccs-link: #53bdeb;
+}
+
 [data-chat-colors^="spectrum"] {
   --cc-needs: var(--ccs-needs);
   --cc-helper: var(--ccs-helper);

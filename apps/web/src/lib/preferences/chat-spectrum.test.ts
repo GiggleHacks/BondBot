@@ -52,6 +52,7 @@ describe("the Spectrum chat colours", () => {
     expect(drawn("spectrum-proton", null)).toBe(true);
     expect(drawn("spectrum-monokai", null)).toBe(true);
     expect(drawn("spectrum-ebony", null)).toBe(true);
+    expect(drawn("spectrum-whatsapp", null)).toBe(true);
     expect(drawn("off", "spectrum")).toBe(true);
     expect(drawn("off", "spectrum-pastel")).toBe(true);
     expect(drawn("off", "spectrum-neon")).toBe(true);
@@ -62,6 +63,7 @@ describe("the Spectrum chat colours", () => {
     expect(drawn("off", "spectrum-proton")).toBe(true);
     expect(drawn("off", "spectrum-monokai")).toBe(true);
     expect(drawn("off", "spectrum-ebony")).toBe(true);
+    expect(drawn("off", "spectrum-whatsapp")).toBe(true);
     expect(drawn("spectrum", "off")).toBe(false);
   });
 
@@ -86,6 +88,7 @@ describe("the Spectrum chat colours", () => {
     expect(parseChatPalette("spectrum-proton")).toBe("spectrum-proton");
     expect(parseChatPalette("spectrum-monokai")).toBe("spectrum-monokai");
     expect(parseChatPalette("spectrum-ebony")).toBe("spectrum-ebony");
+    expect(parseChatPalette("spectrum-whatsapp")).toBe("spectrum-whatsapp");
     expect(parseChatPalette("steel")).toBe("spectrum");
   });
 
@@ -100,6 +103,7 @@ describe("the Spectrum chat colours", () => {
     "spectrum-proton",
     "spectrum-monokai",
     "spectrum-ebony",
+    "spectrum-whatsapp",
   ])("paints %s from the first frame after a reload", (palette) => {
     const script = read("../../../public/theme.js");
     const root = { dataset: {} as Record<string, string>, style: {} as Record<string, string> };

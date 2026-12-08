@@ -8,6 +8,7 @@ export const APPEARANCE_PREFERENCES = [
   "proton-mail",
   "monokai",
   "ebony",
+  "whatsapp",
 ] as const;
 
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
@@ -23,7 +24,8 @@ export type ThemePalette =
   | "neon"
   | "proton-mail"
   | "monokai"
-  | "ebony";
+  | "ebony"
+  | "whatsapp";
 
 /** The pixel animation a theme can draw behind the chat on web and desktop. */
 export type ThemeBackdrop = "glitch" | "stars" | "sea";
@@ -45,6 +47,7 @@ export const NAMED_THEMES = {
   "proton-mail": { name: "Proton Mail", base: "dark", palette: "proton-mail" },
   monokai: { name: "Monokai", base: "dark", palette: "monokai" },
   ebony: { name: "Ebony", base: "dark", palette: "ebony" },
+  whatsapp: { name: "WhatsApp", base: "dark", palette: "whatsapp" },
 } as const satisfies Record<Exclude<AppearancePreference, "dark">, NamedTheme>;
 
 /** The animation a palette's theme draws, if it has one. */
@@ -485,6 +488,19 @@ export const themePaletteOverrides = {
     primaryHover: "#3B7CF6",
     primaryForeground: "#FFFFFF",
     link: "#639EFF",
+  }),
+  // WhatsApp Dark: neutral charcoal surfaces with WhatsApp emerald green accent.
+  whatsapp: tintedPalette({
+    background: "#161717",
+    sidebar: "#1D1F1E",
+    dialog: "#202221",
+    card: "#242625",
+    ink: "#E9EDEF",
+    tint: "#8E9994",
+    primary: "#21C063",
+    primaryHover: "#2FD172",
+    primaryForeground: "#07170D",
+    link: "#25D366",
   }),
 } as const satisfies Record<Exclude<ThemePalette, "default">, Partial<WebColorTokens>>;
 

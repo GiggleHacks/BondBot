@@ -40,6 +40,7 @@ describe("appearance preference", () => {
     expect(normalizeAppearancePreference("proton-mail")).toBe("proton-mail");
     expect(normalizeAppearancePreference("monokai")).toBe("monokai");
     expect(normalizeAppearancePreference("ebony")).toBe("ebony");
+    expect(normalizeAppearancePreference("whatsapp")).toBe("whatsapp");
     expect(resolveAppearance("dark")).toBe("dark");
     expect(resolveAppearance("abyss", "light")).toBe("dark");
     expect(paletteForPreference("abyss")).toBe("abyss");
@@ -47,6 +48,7 @@ describe("appearance preference", () => {
     expect(paletteForPreference("proton-mail")).toBe("proton-mail");
     expect(paletteForPreference("monokai")).toBe("monokai");
     expect(paletteForPreference("ebony")).toBe("ebony");
+    expect(paletteForPreference("whatsapp")).toBe("whatsapp");
     expect(paletteForPreference("dark")).toBe("default");
     expect(tokensForAppearance("dark", "abyss").background).not.toBe(darkTokens.background);
     expect(webTokensForAppearance("light", "abyss")).toBe(webLightTokens);
@@ -55,6 +57,7 @@ describe("appearance preference", () => {
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="proton-mail"]');
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="monokai"]');
     expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="ebony"]');
+    expect(renderTokensCss()).toContain('[data-theme="dark"][data-palette="whatsapp"]');
   });
 
   it("gives every theme its own page colour", () => {

@@ -350,3 +350,37 @@
   --scrollbar: #98a4c038;
   --scrollbar-hover: #98a4c080;
 }
+
+[data-theme="dark"][data-palette="whatsapp"] {
+  color-scheme: dark;
+  --background: #161717;
+  --dialog: #202221;
+  --foreground: #e9edef;
+  --card: #242625;
+  --card-foreground: #e9edef;
+  --popover: #242625;
+  --popover-foreground: #e9edef;
+  --primary: #21c063;
+  --primary-hover: #2fd172;
+  --primary-disabled: #21c06340;
+  --primary-foreground: #07170d;
+  --secondary: #e9edef0d;
+  --secondary-foreground: #e9edef;
+  --muted: #242625;
+  --muted-foreground: #e9edefa8;
+  --faint-foreground: #e9edef8a;
+  --accent: #8e99941f;
+  --accent-foreground: #e9edef;
+  --border: #8e99941f;
+  --input: #8e99943d;
+  --ring: #21c063;
+  --sidebar: #1d1f1e;
+  --sidebar-foreground: #e9edef;
+  --sidebar-border: #21c0634d;
+  --sidebar-accent: #8e99941a;
+  --sidebar-accent-foreground: #e9edef;
+  --link: #25d366;
+  --status-working: #25d366;
+  --scrollbar: #8e999438;
+  --scrollbar-hover: #8e999480;
+}

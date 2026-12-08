@@ -245,7 +245,7 @@ export function BondBotSettingsPanel() {
           description={
             namedTheme(appearance)?.backdrop
               ? "Animated pixel theme."
-              : "Dark, Neon, Proton Mail, Monokai, Ebony or animated."
+              : "Dark, Neon, Proton Mail, Monokai, Ebony, WhatsApp or animated."
           }
           control={
             <AppearancePicker value={appearance} onChange={(next) => setUiAppearance(next)} />

@@ -109,6 +109,7 @@ export function ChatPalettePicker({
     "spectrum-proton": "Proton Mail",
     "spectrum-monokai": "Monokai",
     "spectrum-ebony": "Ebony",
+    "spectrum-whatsapp": "WhatsApp",
   };
   return (
     <ToggleGroup

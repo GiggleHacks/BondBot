@@ -54,6 +54,18 @@ describe("ChatBubbleSettings", () => {
     expect(chatBubbleThemePreference.get().preset).toBe("daylight");
     const preview = container.querySelector<HTMLElement>('[data-testid="chat-bubble-preview"]')!;
     expect(preview.style.backgroundColor).toBe("rgb(230, 235, 238)");
+
+    const whatsapp = container.querySelector<HTMLButtonElement>(
+      '[data-testid="chat-bubble-preset-whatsapp"]',
+    )!;
+    act(() => whatsapp.click());
+
+    expect(chatBubbleThemePreference.get().preset).toBe("whatsapp");
+    expect(preview.style.backgroundColor).toBe("rgb(22, 23, 23)");
+    const userBubble = container.querySelector<HTMLElement>(
+      '[data-testid="chat-bubble-preview-user"]',
+    )!;
+    expect(userBubble.style.backgroundColor).toBe("rgb(20, 77, 55)");
   });
 
   it("keeps the bot bubble a different color if the user sets human bubble to match it", () => {

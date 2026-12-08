@@ -29,7 +29,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Theme",
     group: "BondBot",
-    words: "appearance dark corrupted void abyss neon proton mail animated",
+    words: "appearance dark corrupted void abyss neon proton mail whatsapp animated",
   },
   {
     section: "bondbot",
@@ -119,7 +119,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Chat colors",
     group: "BondBot",
-    words: "human bot bubble text background custom telegram imessage preview",
+    words: "human bot bubble text background custom telegram imessage whatsapp preview",
   },
   {
     section: "bondbot",
@@ -137,7 +137,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Syntax & tool colors",
     group: "BondBot",
-    words: "colours spectrum pastel neon tactical cobalt ember matrix proton mail monokai ebony",
+    words:
+      "colours spectrum pastel neon tactical cobalt ember matrix proton mail monokai ebony whatsapp",
   },
   { section: "bondbot", label: "Font", group: "BondBot", words: "typeface mono serif" },
   {

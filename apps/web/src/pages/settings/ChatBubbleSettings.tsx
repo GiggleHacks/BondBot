@@ -184,7 +184,7 @@ export function ChatBubbleSettings({ chatPalette }: { chatPalette: ChatPalette }
           ) : null}
         </div>
         <fieldset
-          className="grid grid-cols-5 gap-2 border-0 p-0"
+          className="grid grid-cols-3 gap-2 border-0 p-0 sm:grid-cols-6"
           aria-label="Chat look presets"
           data-testid="chat-bubble-presets"
         >

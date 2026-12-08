@@ -10,6 +10,7 @@
     "proton-mail": ["dark", "proton-mail", "#15141a"],
     monokai: ["dark", "monokai", "#120f16"],
     ebony: ["dark", "ebony", "#000000"],
+    whatsapp: ["dark", "whatsapp", "#161717"],
   };
   let preference = "dark";
   try {
@@ -57,6 +58,7 @@
         "spectrum-proton",
         "spectrum-monokai",
         "spectrum-ebony",
+        "spectrum-whatsapp",
       ].includes(chatColors)
     )
       root.dataset.chatColors = chatColors;
