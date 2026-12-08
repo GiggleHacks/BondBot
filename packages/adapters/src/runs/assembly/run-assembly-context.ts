@@ -22,6 +22,7 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
+import { liveCommentaryEnabled } from "../lifecycle/user-progress.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
@@ -261,11 +262,12 @@ export async function createRunContext(
     groupReplyOptional,
     emptyResponseText,
     replyMode,
-    liveCommentary: runShowsLiveCommentary(run.trigger, replyMode, {
-      allowSilentEmpty: allowSilentEmptyRun,
-      groupReplyOptional,
-      voiceCall,
-    }),
+    liveCommentary: runShowsLiveCommentary(
+      run.trigger,
+      replyMode,
+      { allowSilentEmpty: allowSilentEmptyRun, groupReplyOptional, voiceCall },
+      liveCommentaryEnabled() && parts.records.ownerLiveUpdates,
+    ),
     state,
     settleRunningHelpers: settleHelpers,
     stopHeartbeatAfterCompletion,

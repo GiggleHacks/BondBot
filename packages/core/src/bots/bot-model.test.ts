@@ -22,7 +22,7 @@ describe("botModelState", () => {
     expect(state.shownKey).toBe("acme::fast");
     expect(state.choices.map((choice) => choice.key)).toEqual(["acme::fast", "acme::plain"]);
     expect(state.thinkingLevels).toEqual(["low", "high"]);
-    expect(state.defaultThinkingLevel).toBe("high");
+    expect(state.defaultThinkingLevel).toBe("low");
   });
 
   it("names the level the model's own settings chose as its default", () => {
@@ -108,8 +108,8 @@ describe("botModelState", () => {
     expect(state.savedModelKey("acme::fast")).toBe("");
     expect(state.savedModelKey("acme::plain")).toBe("acme::plain");
     const following = botModelState({ credentials, catalog, me, modelKey: "" });
-    expect(following.savedThinkingLevel("high")).toBeNull();
-    expect(following.savedThinkingLevel("low")).toBe("low");
+    expect(following.savedThinkingLevel("low")).toBeNull();
+    expect(following.savedThinkingLevel("high")).toBe("high");
   });
 
   it("turns a pick into the bot update, starting the new model on its default thinking", () => {

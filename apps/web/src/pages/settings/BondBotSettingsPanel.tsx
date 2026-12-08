@@ -13,6 +13,7 @@ import {
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { BondBotFeatureKey } from "../../lib/preferences/bondbot-features";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
+import { useAccountChatPreferences } from "../../lib/preferences/chat-preferences";
 import type { ChatPalette } from "../../lib/preferences/chat-style-prefs";
 import {
   appFontPreference,
@@ -169,6 +170,31 @@ function FeatureSwitchRow({ feature }: { feature: FeatureSwitch }) {
   );
 }
 
+function LiveUpdatesRow() {
+  const id = useId();
+  const { chatPreferences, isLoading, chatSave } = useAccountChatPreferences();
+  if (chatPreferences?.liveUpdates === undefined) return null;
+  return (
+    <SettingsRow
+      label={
+        <Label htmlFor={id} className="text-body font-normal text-foreground">
+          Live work updates
+        </Label>
+      }
+      description="Stream short progress bubbles as bots work instead of hiding steps."
+      control={
+        <Switch
+          id={id}
+          data-testid="bondbot-feature-liveUpdates"
+          checked={chatPreferences.liveUpdates}
+          disabled={chatSave.pending || isLoading}
+          onCheckedChange={(liveUpdates) => chatSave.run({ liveUpdates })}
+        />
+      }
+    />
+  );
+}
+
 function AllFeaturesButton({ switches }: { switches: readonly FeatureSwitch[] }) {
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -266,6 +292,7 @@ export function BondBotSettingsPanel() {
           {group.switches.map((feature) => (
             <FeatureSwitchRow key={feature.id} feature={feature} />
           ))}
+          {group.title === "Chat & motion" ? <LiveUpdatesRow /> : null}
         </SettingsGroup>
       ))}
 

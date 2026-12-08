@@ -411,6 +411,49 @@ describe("CreateBotDialog", () => {
     });
   });
 
+  it("constrains grid columns and wrappers when a long model name is shown", async () => {
+    rpcMocks.credentials = [
+      {
+        id: "cred-1",
+        provider: "openai-compatible",
+        label: "OpenAI-compatible",
+        hasKey: true,
+        isDefault: true,
+        modelId: "deepseek-v4-1-flash-1017-uncensored",
+      },
+    ];
+    rpcMocks.catalog = [
+      {
+        provider: "openai-compatible",
+        providerName: "OpenAI-compatible",
+        id: "deepseek-v4-1-flash-1017-uncensored",
+        label: "deepseek-v4-1-flash-1017-uncensored",
+        billing: "",
+        reasoning: false,
+      },
+    ];
+    rpcMocks.me = {
+      defaultProvider: "openai-compatible",
+      defaultModel: "deepseek-v4-1-flash-1017-uncensored",
+    };
+
+    await render(async () => undefined);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const dialog = document.querySelector<HTMLElement>('[data-testid="create-bot-dialog"]')!;
+    const modelTrigger = document.querySelector<HTMLElement>("#create-bot-model")!;
+    const modelWrapper = modelTrigger.parentElement!;
+    expect(dialog.classList.contains("grid-cols-1")).toBe(true);
+    expect(modelTrigger.classList.contains("min-w-0")).toBe(true);
+    expect(modelWrapper.classList.contains("min-w-0")).toBe(true);
+    expect(modelWrapper.parentElement?.classList.contains("min-w-0")).toBe(true);
+    expect(modelTrigger.querySelector(".min-w-0.truncate")?.textContent).toContain(
+      "deepseek-v4-1-flash-1017-uncensored",
+    );
+  });
+
   it("only retries uncreated rows after a partial batch failure", async () => {
     const onCreate = vi
       .fn(

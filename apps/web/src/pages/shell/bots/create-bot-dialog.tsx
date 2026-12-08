@@ -493,7 +493,7 @@ export function CreateBotDialog({
             </p>
           ) : null}
 
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <Field>
               <FieldLabel htmlFor="create-bot-style-select">
                 <Trans>Style</Trans>
@@ -539,7 +539,7 @@ export function CreateBotDialog({
             </Field>
           </div>
 
-          <div className="space-y-3 border-t border-border/60 pt-3">
+          <div className="min-w-0 space-y-3 border-t border-border/60 pt-3">
             {hasQueryClient ? (
               <CreateBotModelFields disabled={submitting} onChange={setModelOverride} />
             ) : null}
@@ -637,8 +637,8 @@ function CreateBotModelFields({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="rounded-lg border border-input px-3">
+    <div className="min-w-0 space-y-3">
+      <div className="min-w-0 rounded-lg border border-input px-3">
         <ChatModelPicker
           id="create-bot-model"
           choices={choices}

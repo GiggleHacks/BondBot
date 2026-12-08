@@ -4,29 +4,40 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const { previewCueMock, previewVoiceMock, stopPreviewMock, rpcMock } = vi.hoisted(() => ({
-  previewCueMock: vi.fn(async () => 400),
-  previewVoiceMock: vi.fn(async () => 500),
-  stopPreviewMock: vi.fn(),
-  rpcMock: {
-    me: vi.fn(async () => ({
-      chatPreferences: {
-        notificationSounds: false,
-        streamReplies: true,
-        composerModelPicker: true,
-      },
-    })),
-    preferences: {
-      update: vi.fn(async ({ chatPreferences }: { chatPreferences: Record<string, boolean> }) => ({
+const { previewCueMock, previewVoiceMock, stopPreviewMock, rpcMock, meState } = vi.hoisted(() => {
+  const meState = { liveUpdates: false };
+  return {
+    meState,
+    previewCueMock: vi.fn(async () => 400),
+    previewVoiceMock: vi.fn(async () => 500),
+    stopPreviewMock: vi.fn(),
+    rpcMock: {
+      me: vi.fn(async () => ({
         chatPreferences: {
-          notificationSounds: Boolean(chatPreferences.notificationSounds),
+          notificationSounds: false,
+          liveUpdates: meState.liveUpdates,
           streamReplies: true,
           composerModelPicker: true,
         },
       })),
+      preferences: {
+        update: vi.fn(async ({ chatPreferences }: { chatPreferences: Record<string, boolean> }) => {
+          if (chatPreferences.liveUpdates !== undefined) {
+            meState.liveUpdates = Boolean(chatPreferences.liveUpdates);
+          }
+          return {
+            chatPreferences: {
+              notificationSounds: Boolean(chatPreferences.notificationSounds),
+              liveUpdates: meState.liveUpdates,
+              streamReplies: true,
+              composerModelPicker: true,
+            },
+          };
+        }),
+      },
     },
-  },
-}));
+  };
+});
 
 vi.mock("../../lib/sounds/chat-sounds", () => ({
   chatSounds: {
@@ -66,6 +77,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   resetFeaturePreferences();
   mutedChatSoundsPreference.set([]);
+  meState.liveUpdates = false;
   vi.clearAllMocks();
 });
 
@@ -191,4 +203,26 @@ it("auditions cues and synthesized thinking/typing voices even while sounds are 
 
   await view.cleanup();
   expect(stopPreviewMock).toHaveBeenCalled();
+});
+
+it("toggles live work updates via account chat preferences", async () => {
+  const view = await mountPanel();
+
+  const toggle = await vi.waitFor(() => {
+    const found = view.container.querySelector<HTMLButtonElement>(
+      '[data-testid="bondbot-feature-liveUpdates"]',
+    );
+    expect(found?.getAttribute("aria-checked")).toBe("false");
+    return found!;
+  });
+
+  await act(async () => toggle.click());
+  expect(rpcMock.preferences.update).toHaveBeenCalledWith({
+    chatPreferences: { liveUpdates: true },
+  });
+  await vi.waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  await view.cleanup();
 });

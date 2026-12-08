@@ -105,6 +105,8 @@ async function runTurn(
     /** The computer has a screen and a page browser, and the model can see. */
     graphical?: boolean;
     replyMode?: "chat" | "messages";
+    /** The account's live updates switch; unset leaves it on. */
+    ownerLiveUpdates?: boolean;
     /** The run belongs to a group chat; `optional` is whether the send named nobody. */
     group?: { optional: boolean; namedWhileRunning?: boolean };
     /** The run already put a message in the chat, such as an ask card answered by its button. */
@@ -185,7 +187,11 @@ async function runTurn(
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
-    user: { findUnique: vi.fn(async () => null) },
+    user: {
+      findUnique: vi.fn(async () =>
+        options.ownerLiveUpdates === false ? { labs: [], liveUpdates: false } : null,
+      ),
+    },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
@@ -2707,6 +2713,14 @@ describe("live commentary", () => {
   it("is off when the deployment turns it off", async () => {
     vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "false");
     const turn = await runTurn("All done.", false, ["Checking.", "Found it."]);
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(longWorkProgressGuidance());
+  });
+
+  it("is off when the account turns live updates off", async () => {
+    const turn = await runTurn("All done.", false, ["Checking.", "Found it."], [], "fyi", {
+      ownerLiveUpdates: false,
+    });
     expect(sentTexts(turn.messages)).toEqual([]);
     expect(instructions(turn)).toContain(longWorkProgressGuidance());
   });

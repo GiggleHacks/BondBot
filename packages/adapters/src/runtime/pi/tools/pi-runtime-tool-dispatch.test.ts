@@ -2340,7 +2340,8 @@ describe("Pi connector tool dispatch", () => {
     });
   });
 
-  it("allows more than 80 tool calls by default when no fuse is configured", async () => {
+  it("allows more than 80 tool calls when MAX_TOOL_CALLS_PER_TURN is 0", async () => {
+    process.env.MAX_TOOL_CALLS_PER_TURN = "0";
     fakeAgentState.mode = "parent-limit";
     const executeTool = vi.fn(async () => ({ ok: true }));
     const runtime = new PiAgentRuntime();
@@ -2693,11 +2694,11 @@ describe("Pi connector tool dispatch", () => {
     expect(events.filter((event) => (event as { type?: string }).type === "subagent")).toEqual([]);
   });
 
-  it("reads MAX_TOOL_CALLS_PER_TURN strictly, with unset, empty, and 0 meaning unlimited", () => {
-    expect(maxToolCallsPerTurn({})).toBe(0);
-    expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "" })).toBe(0);
+  it("reads MAX_TOOL_CALLS_PER_TURN strictly, defaulting unset and empty to 100 while 0 means unlimited", () => {
+    expect(maxToolCallsPerTurn({})).toBe(100);
+    expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "" })).toBe(100);
     expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "0" })).toBe(0);
-    expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "25" })).toBe(25);
+    expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "100" })).toBe(100);
     expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: " 80 " })).toBe(80);
     for (const bad of ["25x", "-1", "1.5", "fifty", "1e3"])
       expect(() => maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: bad })).toThrow(

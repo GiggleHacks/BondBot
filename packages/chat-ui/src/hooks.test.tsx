@@ -111,8 +111,10 @@ it("types text out over a few frames and shows it whole when disabled", () => {
   act(() => root.render(<Typed text={text} enabled seen={typed} />));
   expect(typed.at(-1)).toBe("");
   act(() => vi.advanceTimersByTime(16));
-  expect(typed.at(-1)?.length).toBeGreaterThan(0);
-  expect(typed.at(-1)?.length).toBeLessThan(text.length);
+  const partial = typed.at(-1) ?? "";
+  expect(partial.length).toBeGreaterThan(0);
+  expect(partial.length).toBeLessThan(text.length);
+  expect(partial.endsWith(" ")).toBe(true);
   act(() => vi.advanceTimersByTime(500));
   expect(typed.at(-1)).toBe(text);
 

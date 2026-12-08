@@ -314,8 +314,8 @@ it("requires entry even when main and computer are the same model", async () => 
   expect(fake.stream.mock.calls.map((c) => c[2].reasoning)).toEqual([
     "high",
     "high",
-    "medium",
-    "medium",
+    "low",
+    "low",
     "high",
   ]);
 });
@@ -495,12 +495,7 @@ it("switches main -> computer -> main before any GUI effect, preserving namespac
     "computer",
     "main",
   ]);
-  expect(fake.stream.mock.calls.map((c) => c[2].reasoning)).toEqual([
-    "high",
-    "medium",
-    "medium",
-    "high",
-  ]);
+  expect(fake.stream.mock.calls.map((c) => c[2].reasoning)).toEqual(["high", "low", "low", "high"]);
   const names = (ctx: TranscriptContext) => getCurrentTools(ctx.messages).map((t) => t.name);
   expect(names(fake.stream.mock.calls[0]![1])).not.toContain("browser_act");
   expect(names(fake.stream.mock.calls[1]![1])).toContain("browser_act");

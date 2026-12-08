@@ -325,7 +325,7 @@ async function streamText(ctx: RunContext, event: RuntimeEvent<"text">) {
   tryFlushPendingTools(reply);
   reply.pendingProgress += reply.redactor.push(event.text);
   const now = Date.now();
-  if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 250) {
+  if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 100) {
     await flushProgress(ctx);
   }
 }
