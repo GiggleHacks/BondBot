@@ -488,6 +488,8 @@ function script(tail: ToolCall[] = []) {
   );
 }
 beforeEach(() => {
+  // These tests count model requests; the finish check adds one and has its own tests.
+  vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
   fake.stream.mockReset();
   startComputer.mockReset().mockResolvedValue({ id: "computer-1", kind: "desktop" });
   delivered.clear();
