@@ -71,6 +71,7 @@ export async function createReplyState(
     pendingToolNames: [],
     toolCalls: [],
     toolOutcomes: new Map(),
+    toolFinishedAt: new Map(),
     toolStepCalls: new Map(),
     keptResultChars: 0,
     pendingProgress: "",
@@ -218,14 +219,24 @@ export function withReplyToolOutcomes(
   reply: ReplyState,
   unfinished?: ToolStepOutcome,
 ): MessageBlock[] {
+  // Calls a stop cuts short end now, when the stop is saved.
+  const stoppedAt = unfinished ? new Date().toISOString() : undefined;
   return withToolStepOutcomes(
     reply.messageSegments,
-    reply.toolCalls.map(({ label, executionId, tool }) => ({
-      label,
-      outcome: reply.toolOutcomes.get(executionId) ?? unfinished,
-      tool,
-      call: reply.toolStepCalls.get(executionId),
-    })),
+    reply.toolCalls.map(({ label, executionId, tool, startedAt }) => {
+      const outcome = reply.toolOutcomes.get(executionId);
+      // A call saved by an older release has no start, so its stop has no lifecycle to end.
+      const finishedAt =
+        reply.toolFinishedAt.get(executionId) ?? (outcome || !startedAt ? undefined : stoppedAt);
+      return {
+        label,
+        outcome: outcome ?? unfinished,
+        tool,
+        call: reply.toolStepCalls.get(executionId),
+        ...(startedAt ? { startedAt } : {}),
+        ...(finishedAt ? { finishedAt } : {}),
+      };
+    }),
   );
 }
 

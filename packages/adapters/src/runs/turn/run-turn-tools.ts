@@ -61,13 +61,25 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
     });
     if (early) keepToolStepResult(reply, early, ctx.secrets);
   }
+  // A call that finished before this event was handled started its measured duration earlier.
+  const earlyEnd = early && Date.parse(reply.toolFinishedAt.get(event.executionId) ?? "");
+  const startedAt = new Date(
+    early && earlyEnd ? earlyEnd - Math.max(0, early.durationMs) : Date.now(),
+  ).toISOString();
   reply.toolCalls.push(
     ...callSteps.map((name) => ({
       label: humanizeToolName(name),
       executionId: event.executionId,
       ...(ownStep ? { tool: event.name } : {}),
+      startedAt,
     })),
   );
+}
+
+/** The call's start as its reply step saved it, so live views show the same time. */
+function startedAtPayload(reply: RunContext["state"]["reply"], executionId: string) {
+  const startedAt = reply.toolCalls.find((call) => call.executionId === executionId)?.startedAt;
+  return startedAt ? { startedAt } : {};
 }
 
 /** Show the tool step, stop a repeating loop, and run the tool for scripted runtimes. */
@@ -96,7 +108,11 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     botId: bot.id,
     type: "agent.tool.called",
     runId,
-    payload: { name: event.name, executionId: event.executionId },
+    payload: {
+      name: event.name,
+      executionId: event.executionId,
+      ...startedAtPayload(reply, event.executionId),
+    },
   });
   await showNarrationStatus(ctx, heldNote);
   tryFlushPendingTools(reply);
@@ -147,12 +163,16 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       result,
     );
     const outcome = toolCompletionOutcome(completion);
+    const finishedAt = outcome ? new Date().toISOString() : undefined;
     if (outcome) reply.toolOutcomes.set(event.executionId, outcome);
+    if (finishedAt) reply.toolFinishedAt.set(event.executionId, finishedAt);
     keepToolStepResult(reply, completion, ctx.secrets);
-    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets);
+    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, finishedAt);
     return isToolPauseResult(result);
   } catch (error) {
+    const finishedAt = new Date().toISOString();
     reply.toolOutcomes.set(event.executionId, "failed");
+    reply.toolFinishedAt.set(event.executionId, finishedAt);
     await appendToolCompletionAudit(
       deps,
       audit,
@@ -163,6 +183,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
         error,
       },
       ctx.secrets,
+      finishedAt,
     );
     throw error;
   }

@@ -886,6 +886,7 @@ describe("notes that can't be posted as messages", () => {
           note: "The meeting is with Anna.",
           // What the call was made with, for a later turn to replay.
           calls: [{ arguments: "{}" }],
+          callTimes: [{ startedAt: expect.any(String) }],
         },
       ],
     });
@@ -1337,8 +1338,13 @@ describe("messages mode", () => {
         });
       const chat = await turn("chat");
       const messages = await turn("messages");
-      expect(messages.finalizeRun.mock.calls[0]![0].blocks).toEqual(
-        chat.finalizeRun.mock.calls[0]![0].blocks,
+      // The two runs' calls ran at different instants; only their times may differ.
+      const untimed = (blocks: unknown) =>
+        JSON.parse(
+          JSON.stringify(blocks, (key, value) => (key === "callTimes" ? undefined : value)),
+        );
+      expect(untimed(messages.finalizeRun.mock.calls[0]![0].blocks)).toEqual(
+        untimed(chat.finalizeRun.mock.calls[0]![0].blocks),
       );
       expect(sentTexts(messages.messages)).toEqual(sentTexts(chat.messages));
       expect(messages.runtimeRun.mock.calls[0]![0].instructions).not.toContain(
