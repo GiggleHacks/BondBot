@@ -1,4 +1,4 @@
-import { withSpaceHeaders } from "../../../lib/query/rpc";
+import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../../../lib/query/rpc";
 
 export type FleetBotStatus = "working" | "needs_you" | "vpn_alert" | "idle" | "error";
 
@@ -169,7 +169,9 @@ function normalizeBotSummary(raw: unknown): FleetBotSummary | null {
     vpnCountryName: asString(rec.vpnCountryName || vpn?.countryName || vpn?.country) || null,
     vpnExitIp: asString(rec.vpnExitIp || vpn?.exitIp || vpn?.ip) || null,
     vpnOpsecStatus:
-      asString(rec.vpnOpsecStatus || vpnState || vpn?.opsecStatus || vpn?.status) || null,
+      asString(rec.vpnOpsecStatus || vpn?.opsecStatus || vpn?.status) ||
+      (vpnState === "vpn" ? "verified" : vpnState) ||
+      null,
     vpnAlert,
     unreadCount,
     todayCostUsd: asNumber(rec.todayCostUsd ?? rec.costTodayUsd ?? rec.todaySpendUsd, 0),
@@ -185,7 +187,10 @@ export async function fetchFleetOverview(signal?: AbortSignal): Promise<FleetOve
     headers: withSpaceHeaders(),
     signal,
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    recheckSessionOnUnauthorized(response.status);
+    throw new Error(`Failed to load fleet overview (${response.status})`);
+  }
   const payload = asRecord(await response.json());
   if (!payload) return null;
   const summary = asRecord(payload.summary);
@@ -246,7 +251,10 @@ export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxI
     headers: withSpaceHeaders(),
     signal,
   });
-  if (!response.ok) return [];
+  if (!response.ok) {
+    recheckSessionOnUnauthorized(response.status);
+    throw new Error(`Failed to load fleet inbox (${response.status})`);
+  }
   const payload = await response.json();
   const rec = asRecord(payload);
   const rawItems = Array.isArray(payload)
@@ -355,7 +363,10 @@ export async function fetchComputerPreviewImage(
     signal,
   });
   if (response.status === 204) return { status: "idle" };
-  if (!response.ok) return { status: "error" };
+  if (!response.ok) {
+    recheckSessionOnUnauthorized(response.status);
+    return { status: "error" };
+  }
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
     const payload = asRecord(await response.json());
@@ -377,7 +388,10 @@ export async function fetchCompiledSkills(
     headers: withSpaceHeaders(),
     signal,
   });
-  if (!response.ok) return [];
+  if (!response.ok) {
+    recheckSessionOnUnauthorized(response.status);
+    return [];
+  }
   const payload = await response.json();
   const rec = asRecord(payload);
   const rawList = Array.isArray(payload)

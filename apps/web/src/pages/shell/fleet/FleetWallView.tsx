@@ -89,7 +89,14 @@ const FleetWallTile = memo(function FleetWallTile({
   const [idle, setIdle] = useState(true);
   const [cycle, setCycle] = useState(0);
   const [waitingNext, setWaitingNext] = useState(false);
+  const [errorBackoffMs, setErrorBackoffMs] = useState(0);
   const objectUrlRef = useRef<string | null>(null);
+
+  const rawStatus = bot.status ?? bot.threadStatus ?? "idle";
+  const working = rawStatus === "running" || rawStatus === "queued" || rawStatus === "working";
+  const needsYou = rawStatus === "waiting_input";
+  const pollDelayMs =
+    errorBackoffMs > 0 ? errorBackoffMs : bot.computerAsleep && !working ? 10_000 : 1_000;
 
   useEffect(() => {
     return () => {
@@ -105,7 +112,7 @@ const FleetWallTile = memo(function FleetWallTile({
       setWaitingNext(false);
       setCycle((prev) => prev + 1);
     },
-    active && waitingNext ? 1_000 : null,
+    active && waitingNext ? pollDelayMs : null,
     cycle,
   );
 
@@ -124,6 +131,7 @@ const FleetWallTile = memo(function FleetWallTile({
           return;
         }
         if (result.status === "ok") {
+          setErrorBackoffMs(0);
           const previous = objectUrlRef.current;
           objectUrlRef.current = result.revoke ? result.imageUrl : null;
           setPreviewUrl(result.imageUrl);
@@ -132,15 +140,21 @@ const FleetWallTile = memo(function FleetWallTile({
         } else {
           setIdle(true);
           if (result.status === "idle") {
+            setErrorBackoffMs(0);
             const previous = objectUrlRef.current;
             objectUrlRef.current = null;
             setPreviewUrl(null);
             if (previous) URL.revokeObjectURL(previous);
+          } else {
+            setErrorBackoffMs((prev) => (prev === 0 ? 2_000 : Math.min(15_000, prev * 2)));
           }
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setIdle(true);
+        if (!controller.signal.aborted) {
+          setIdle(true);
+          setErrorBackoffMs((prev) => (prev === 0 ? 2_000 : Math.min(15_000, prev * 2)));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setWaitingNext(true);
@@ -159,9 +173,6 @@ const FleetWallTile = memo(function FleetWallTile({
   const countryCode = botVpn?.exitCountry ?? vpnProfile?.countryCode ?? null;
   const countryLabel = vpnProfile?.countryName ?? countryCode ?? undefined;
   const flag = countryFlag(countryCode);
-  const rawStatus = bot.status ?? bot.threadStatus ?? "idle";
-  const working = rawStatus === "running" || rawStatus === "queued" || rawStatus === "working";
-  const needsYou = rawStatus === "waiting_input";
 
   return (
     <section

@@ -51,14 +51,14 @@ export function parseFanoutInput(input: string, hasHeaderRow: boolean): ParsedFa
   let headers: string[] = [];
   let dataLines = lines;
 
-  if (isCsv && hasHeaderRow && lines.length >= 2) {
+  if (isCsv && hasHeaderRow && lines.length >= 2 && lines[0]!.includes(",")) {
     headers = parseCsvLine(lines[0]!).map((header, idx) => header || `col${idx + 1}`);
     dataLines = lines.slice(1);
   }
 
   const rows = dataLines.map((raw) => {
     const cols = isCsv ? parseCsvLine(raw) : [raw];
-    const byHeader: Record<string, string> = {};
+    const byHeader: Record<string, string> = Object.create(null) as Record<string, string>;
     for (let i = 0; i < cols.length; i += 1) {
       const value = cols[i] ?? "";
       byHeader[`col${i + 1}`] = value;
@@ -87,9 +87,9 @@ export function renderFanoutPrompt(
     if (key === "row") return row.raw;
     if (key === "bot.name") return botName;
     if (key === "index") return String(index + 1);
-    if (key in row.byHeader) return row.byHeader[key] ?? "";
+    if (Object.hasOwn(row.byHeader, key)) return row.byHeader[key] ?? "";
     const lower = key.toLowerCase();
-    if (lower in row.byHeader) return row.byHeader[lower] ?? "";
+    if (Object.hasOwn(row.byHeader, lower)) return row.byHeader[lower] ?? "";
     return "";
   });
 }
@@ -102,6 +102,8 @@ export type BroadcastMatrixRow = {
   status: "queued" | "working" | "done" | "error";
   reply: string;
   error?: string;
+  dispatchedSeq?: number;
+  runId?: string;
 };
 
 export function broadcastRowsToMarkdown(rows: readonly BroadcastMatrixRow[]): string {
@@ -116,7 +118,10 @@ export function broadcastRowsToMarkdown(rows: readonly BroadcastMatrixRow[]): st
 }
 
 export function broadcastRowsToCsv(rows: readonly BroadcastMatrixRow[]): string {
-  const escapeCsv = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const escapeCsv = (value: string) => {
+    const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const lines = [
     ["Bot", "Status", "Prompt", "Latest Reply"].map(escapeCsv).join(","),
     ...rows.map((row) =>

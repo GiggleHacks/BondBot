@@ -54,7 +54,7 @@ export async function dispatchFanoutBroadcast({
         });
         artifactIds.push(artifactId);
       }
-      await rpc.threads.send(
+      const sent = await rpc.threads.send(
         {
           botId: item.bot.id,
           text: item.prompt,
@@ -70,6 +70,8 @@ export async function dispatchFanoutBroadcast({
         prompt: item.prompt,
         status: "queued",
         reply: "",
+        dispatchedSeq: sent.seq,
+        runId: sent.runId,
       });
     } catch (error) {
       const reason = errorText(error, "Failed to send");
