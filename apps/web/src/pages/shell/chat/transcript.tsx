@@ -327,6 +327,15 @@ export const Transcript = memo(function Transcript({
     [visibleReceipts, exchanges],
   );
   const separatorIds = useMemo(() => timeSeparatorIds(shownMessages), [shownMessages]);
+  const previousAtById = useMemo(() => {
+    const map = new Map<string, string>();
+    let previous: string | undefined;
+    for (const message of shownMessages) {
+      if (previous) map.set(message.id, previous);
+      if (message.createdAt) previous = message.createdAt;
+    }
+    return map;
+  }, [shownMessages]);
   const unreadDividerId = useMemo(
     () => unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId),
     [shownMessages, unreadAfterSeq, olderCursor, meId],
@@ -902,6 +911,8 @@ export const Transcript = memo(function Transcript({
                         onRefresh={onRefresh}
                         onBotChanged={onBotChanged}
                         onAddRoutine={onAddRoutine}
+                        previousAt={previousAtById.get(message.id)}
+                        separated={separatorIds.has(message.id)}
                         voiceReady={voiceReady}
                         speaking={speakingMessageId === message.id}
                         callHoldsSpeaker={callHoldsSpeaker}

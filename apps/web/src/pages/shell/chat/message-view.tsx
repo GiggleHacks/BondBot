@@ -18,6 +18,7 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  replyStamp,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import {
@@ -39,6 +40,7 @@ import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { McpAppCard } from "../../../components/messages/McpAppCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
+import { StampTime } from "../../../components/messages/StampTime";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
@@ -52,6 +54,11 @@ import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { authClient } from "../../../lib/auth/auth";
+import {
+  lastToolFinishedAt,
+  messagePublishedAt,
+  stepsBlockTiming,
+} from "../../../lib/chat/sparse-stamp-fields";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -138,6 +145,8 @@ export const MessageView = memo(function MessageView({
   onRefresh,
   onBotChanged,
   onAddRoutine,
+  previousAt,
+  separated,
   voiceReady,
   speaking,
   callHoldsSpeaker,
@@ -206,6 +215,10 @@ export const MessageView = memo(function MessageView({
   onOpenAgentImport?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
+  /** When the previous visible chat item was posted, for a delayed reply's clock. */
+  previousAt?: string;
+  /** A time separator sits above this message. */
+  separated?: boolean;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
@@ -257,6 +270,7 @@ export const MessageView = memo(function MessageView({
     </div>
   ) : null;
   const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const replyAt = visibleReplyStamp(message, isLive, previousAt, separated);
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -392,7 +406,7 @@ export const MessageView = memo(function MessageView({
       <>
         {messageContext}
         <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
-          <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
+          <div className="flex w-fit max-w-full justify-start gap-2 [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
@@ -407,6 +421,7 @@ export const MessageView = memo(function MessageView({
                       stepCount={toolStepCount(block.steps)}
                       durationMs={block.durationMs}
                       steps={block.steps}
+                      timing={stepsBlockTiming(block, isLive)}
                     >
                       <ToolSteps
                         steps={block.steps}
@@ -438,6 +453,9 @@ export const MessageView = memo(function MessageView({
                 return null;
               })}
             </div>
+            {replyAt ? (
+              <StampTime at={replyAt} label={t`Replied at`} className="self-end pb-1 text-label" />
+            ) : null}
           </div>
           {hoverActions}
         </div>
@@ -458,6 +476,7 @@ export const MessageView = memo(function MessageView({
                 steps={block.steps}
                 stepCount={toolStepCount(block.steps)}
                 durationMs={block.durationMs}
+                timing={stepsBlockTiming(block, isLive)}
               />
             );
           }
@@ -1014,4 +1033,24 @@ export function ReasoningBlock({ reasoning, live = false }: { reasoning: string;
       />
     </div>
   );
+}
+
+/** A reply's own clock: only when it lands apart from its tool anchor or after a pause. */
+export function visibleReplyStamp(
+  message: ThreadMessage,
+  live: boolean,
+  previousAt: string | undefined,
+  separated: boolean | undefined,
+): string | null {
+  if (live || message.role !== "bot" || !message.blocks.some((block) => block.kind === "text")) {
+    return null;
+  }
+  const at = replyStamp(
+    { publishedAt: messagePublishedAt(message) },
+    { toolFinishedAt: lastToolFinishedAt(message.blocks), previousItemAt: previousAt },
+  );
+  if (!at) return null;
+  // The separator above already shows this minute.
+  const minute = (iso: string) => Math.floor(new Date(iso).getTime() / 60_000);
+  return separated && message.createdAt && minute(at) === minute(message.createdAt) ? null : at;
 }
