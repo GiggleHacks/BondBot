@@ -34,8 +34,19 @@ def tunnel_address_ok(address: str) -> bool:
 
 
 def private_key_of(text: str) -> str | None:
-    found = PRIVATE_KEY_LINE_RE.search(text)
-    return found.group(1) if found else None
+    section = None
+    for line in text.splitlines():
+        s = line.split("#", 1)[0].strip()
+        if not s:
+            continue
+        if s.startswith("[") and s.endswith("]"):
+            section = s[1:-1].strip().lower()
+            continue
+        if section == "interface" and "=" in s:
+            key, value = (part.strip() for part in s.split("=", 1))
+            if key.lower() == "privatekey" and value:
+                return value
+    return None
 COUNTRY_NAMES = {
     "AU": "Australia",
     "BR": "Brazil",
@@ -172,12 +183,21 @@ def parse_profile_file(path: str, used_tables: set[int], used_marks: set[int]) -
     used_marks.add(mark)
 
     addr_v4 = None
+    section = None
     for line in raw.splitlines():
-        m_addr = re.match(r"^\s*Address\s*=\s*(.+)$", line, re.IGNORECASE)
-        if m_addr:
-            for part in m_addr.group(1).split(","):
+        s = line.split("#", 1)[0].strip()
+        if not s:
+            continue
+        if s.startswith("[") and s.endswith("]"):
+            section = s[1:-1].strip().lower()
+            continue
+        if section != "interface" or "=" not in s:
+            continue
+        key, value = (part.strip() for part in s.split("=", 1))
+        if key.lower() == "address":
+            for part in value.split(","):
                 p = part.strip()
-                if "." in p:
+                if "." in p and tunnel_address_ok(p):
                     addr_v4 = p
                     break
             break
@@ -227,11 +247,17 @@ def validate_config(text: object) -> str:
         if "=" not in s or section is None:
             raise ValueError("This is not a WireGuard file. Upload the .conf file your VPN gave you.")
         key, value = (part.strip() for part in s.split("=", 1))
-        if key.lower() in HOOK_KEYS:
+        key_lower = key.lower()
+        if key_lower in HOOK_KEYS:
             raise ValueError("This file runs commands (PreUp, PostUp, PreDown or PostDown). Remove those lines and upload it again.")
-        if key.lower() == "fwmark":
+        if key_lower == "fwmark":
             raise ValueError("This file sets FwMark, which would mix its traffic with other VPNs. Remove that line and upload it again.")
-        (interfaces if section == "interface" else peers)[-1][key.lower()] = value
+        if key_lower == "listenport":
+            raise ValueError("This file sets ListenPort, which can conflict with other tunnels. Remove that line and upload it again.")
+        target_section = (interfaces if section == "interface" else peers)[-1]
+        if key_lower in target_section:
+            raise ValueError(f"This file sets {key} more than once in [{section}]. Remove duplicate lines and upload it again.")
+        target_section[key_lower] = value
 
     if len(interfaces) != 1:
         raise ValueError("This is not a WireGuard file: it needs one [Interface] section.")

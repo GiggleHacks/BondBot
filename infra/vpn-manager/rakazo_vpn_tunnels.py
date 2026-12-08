@@ -281,11 +281,12 @@ def retry_missing_tunnels(now: float) -> None:
         if now < next_at:
             continue
         link_exists = manager.sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0
-        probe_info = manager.tunnel_probe_info(manager.TUNNEL_PROBE_CACHE, pid)
-        probe_failed = (
-            manager.tunnel_reachable(manager.TUNNEL_PROBE_CACHE, pid) is False
-            and probe_info["fails"] >= 2
-        )
+        with manager.LOCK:
+            probe_info = manager.tunnel_probe_info(manager.TUNNEL_PROBE_CACHE, pid)
+            probe_failed = (
+                manager.tunnel_reachable(manager.TUNNEL_PROBE_CACHE, pid) is False
+                and probe_info["fails"] >= 2
+            )
         if link_exists and not probe_failed:
             continue
         try:
@@ -320,7 +321,13 @@ def monitor_loop(stop_event) -> None:
             with manager.LOCK:
                 profile_list = list(manager.PROFILES.values())
             manager.probe_tunnels(
-                profile_list, manager.TUNNEL_PROBE_CACHE, host_ip, manager.sh, time.time(), manager.LOCK
+                profile_list,
+                manager.TUNNEL_PROBE_CACHE,
+                host_ip,
+                manager.sh,
+                time.time(),
+                manager.LOCK,
+                active_profiles=manager.PROFILES,
             )
             manager.apply_iptables_policies()
         except Exception as exc:
