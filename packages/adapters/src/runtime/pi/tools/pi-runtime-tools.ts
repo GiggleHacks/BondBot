@@ -73,13 +73,15 @@ const AGENT_TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const MAX_AGENT_TOOL_NAME_LENGTH = 64;
 const FALLBACK_AGENT_TOOL_NAME = "connector_tool";
 
-/** Optional self-host fuse. Unset, empty, or 0 means unlimited (default); anything else must be a whole number. */
+export const DEFAULT_MAX_TOOL_CALLS_PER_TURN = 100;
+
+/** Turn tool-call cap. "0" means unlimited; unset or empty uses DEFAULT_MAX_TOOL_CALLS_PER_TURN. */
 export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.MAX_TOOL_CALLS_PER_TURN?.trim();
-  if (!raw) return 0;
+  if (!raw) return DEFAULT_MAX_TOOL_CALLS_PER_TURN;
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))
     throw new Error(
-      `MAX_TOOL_CALLS_PER_TURN must be a whole number of 0 or more (0 or unset means unlimited), got "${raw}"`,
+      `MAX_TOOL_CALLS_PER_TURN must be a whole number of 0 or more (0 means unlimited), got "${raw}"`,
     );
   return Number(raw);
 }
