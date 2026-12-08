@@ -1,12 +1,13 @@
 import type { AppearancePreference, ResolvedAppearance, ThemePalette } from "@rakazo/ui-tokens";
 import {
+  normalizeAppearancePreference,
   paletteForPreference,
-  persistAppearancePreference,
   resolveAppearance,
-  resolveAppearancePreference,
+  UI_APPEARANCE_STORAGE_KEY,
   webTokensForAppearance,
 } from "@rakazo/ui-tokens";
 import { useSyncExternalStore } from "react";
+import { createStoredPreference } from "./stored-preference";
 
 export type { AppearancePreference, ResolvedAppearance };
 
@@ -31,6 +32,14 @@ export function useUiAppearancePreference(): AppearancePreference {
     getUiAppearancePreference,
   );
 }
+
+export const uiAppearancePreference = createStoredPreference({
+  key: UI_APPEARANCE_STORAGE_KEY,
+  parse: normalizeAppearancePreference,
+  serialize: (preference) => preference,
+});
+
+uiAppearancePreference.subscribe(() => applyUiAppearance());
 
 export function readSystemAppearance(
   media: Pick<MediaQueryList, "matches"> | null = typeof window !== "undefined"
@@ -60,7 +69,7 @@ export function applyResolvedAppearance(
 }
 
 export function applyUiAppearance(
-  preference: AppearancePreference = resolveAppearancePreference(),
+  preference: AppearancePreference = uiAppearancePreference.get(),
   system: ResolvedAppearance = readSystemAppearance(),
 ): ResolvedAppearance {
   const resolved = resolveAppearance(preference, system);
@@ -69,14 +78,14 @@ export function applyUiAppearance(
 }
 
 export function setUiAppearance(preference: AppearancePreference): ResolvedAppearance {
-  persistAppearancePreference(preference);
+  uiAppearancePreference.set(preference);
   const resolved = applyUiAppearance(preference);
   notifyAppearanceListeners();
   return resolved;
 }
 
 export function getUiAppearancePreference(): AppearancePreference {
-  return resolveAppearancePreference();
+  return uiAppearancePreference.get();
 }
 
 /** All appearances are dark-based, so OS scheme changes are a no-op. */

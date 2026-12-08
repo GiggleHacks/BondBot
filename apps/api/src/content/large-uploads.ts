@@ -17,7 +17,7 @@ import {
   validateAttachmentMimeType,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { findReplayedArtifact, recordOwnedArtifact } from "./artifacts.js";
+import { findReplayedArtifact, privateMemberFor, recordOwnedArtifact } from "./artifacts.js";
 
 /** Unfinished uploads are dropped after this long without a new piece. */
 const STALE_UPLOAD_MS = 24 * 60 * 60_000;
@@ -170,7 +170,9 @@ export async function startLargeUpload(
     clientNonce: string;
   },
 ): Promise<LargeUploadStart> {
-  const replayed = await findReplayedArtifact(deps.prisma, actor, input);
+  const replayed = await findReplayedArtifact(deps.prisma, actor, input, () =>
+    privateMemberFor(deps.prisma, actor, input.botId),
+  );
   if (replayed) return { artifactId: replayed.id };
   if (!input.name || !input.clientNonce || input.clientNonce.length > 200)
     throw new ClientError("BAD_REQUEST", "Upload details are missing");
@@ -291,7 +293,9 @@ function sealLargeUpload(
     const meta = await ownedUpload(deps, actor, uploadId);
     if ((await partInfo(deps, uploadId))?.size !== meta.size)
       throw new ClientError("BAD_REQUEST", "The upload is incomplete");
-    const replayed = await findReplayedArtifact(deps.prisma, actor, meta);
+    const replayed = await findReplayedArtifact(deps.prisma, actor, meta, () =>
+      privateMemberFor(deps.prisma, actor, meta.botId),
+    );
     if (replayed) {
       await discard(deps, uploadId);
       return { artifactId: replayed.id };
@@ -306,7 +310,7 @@ function sealLargeUpload(
       }
     }
     const stored = await deps.artifacts.putStream(
-      { name: meta.name, mimeType: meta.mimeType, content: hashed() },
+      { name: meta.name, mimeType: meta.mimeType, bytes: hashed() },
       createAdapterContext(actor, meta.botId, `artifact-create:${meta.botId}`),
     );
     const artifact = await recordOwnedArtifact(deps, actor, {

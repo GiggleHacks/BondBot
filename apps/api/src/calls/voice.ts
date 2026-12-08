@@ -23,7 +23,7 @@ import {
   ConnectionSetupError,
   MIN_VOICE_API_KEY_LENGTH,
 } from "@rakazo/contracts";
-import { ClientError, speakable, toUtterances } from "@rakazo/core";
+import { ClientError, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
@@ -340,8 +340,7 @@ export async function withVoiceConnection<T>(
 /** A provider outage or a request it left unanswered past its deadline, as one error to wait out. */
 function voiceOutage(error: unknown): VoiceProviderUnavailableError | undefined {
   if (error instanceof VoiceProviderUnavailableError) return error;
-  if (error instanceof Error && error.name === "TimeoutError")
-    return new VoiceProviderUnavailableError(undefined, { cause: error });
+  if (isTimeoutError(error)) return new VoiceProviderUnavailableError(undefined, { cause: error });
   return undefined;
 }
 

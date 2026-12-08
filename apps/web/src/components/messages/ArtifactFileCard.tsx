@@ -318,7 +318,7 @@ function FilePreview({
                 setDownloadError(null);
                 try {
                   if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);
-                  else await downloadArtifact(target, artifactId, name, mimeType);
+                  else await downloadArtifact(target, artifactId, name);
                 } catch {
                   setDownloadError(t`Could not download ${name}. Try again.`);
                 }

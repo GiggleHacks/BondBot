@@ -403,6 +403,8 @@ export function useThreadSync({
         (seed?.thread?.botId === active.id ? seed.thread : undefined));
     if (
       cachedThread &&
+      // A bot switched between shared and private chats opens the viewer's other chat.
+      cachedThread.threadId === active.threadId &&
       snapshotRef.current?.botId !== active.id &&
       (active.threadStatus === undefined ||
         activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
@@ -506,7 +508,7 @@ export function useThreadSync({
       const left = snapshotRef.current;
       if (left?.botId === active.id && !left.groupId) queryClient.setQueryData(threadKey, left);
     };
-  }, [enabled, active?.id, markBotReadIfVisible, notifyBrowserForEvent, meId]);
+  }, [enabled, active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId]);
 
   useEffect(() => {
     if (!enabled || !groupId || !activeGroup) return;

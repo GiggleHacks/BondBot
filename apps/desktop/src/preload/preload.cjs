@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     list: () => ipcRenderer.invoke("desktop.server.list"),
     remove: (serverUrl) => ipcRenderer.invoke("desktop.server.remove", serverUrl),
     switchTo: (serverUrl) => ipcRenderer.invoke("desktop.server.switchTo", serverUrl),
+    saved: () => ipcRenderer.invoke("desktop.server.saved"),
+    switch: (serverUrl) => ipcRenderer.invoke("desktop.server.switch", serverUrl),
     onTransition: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the transition payload.
       const handler = (_event, transition) => listener(transition);

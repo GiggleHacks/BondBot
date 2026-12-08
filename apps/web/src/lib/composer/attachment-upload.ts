@@ -91,6 +91,7 @@ export async function uploadAttachmentFile({
   spaceId,
   pending,
   limits,
+  expectedThreadId,
   unsupportedError,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -99,6 +100,7 @@ export async function uploadAttachmentFile({
   spaceId?: string | null;
   pending: { id: string; file: File; mimeType?: AttachmentMimeType };
   limits: UploadLimits | null | undefined;
+  expectedThreadId?: string;
   unsupportedError: (fileName: string) => Error;
 }): Promise<string> {
   const mimeType =
@@ -123,6 +125,7 @@ export async function uploadAttachmentFile({
     mimeType,
     contentBase64,
     clientNonce: uploadNonce,
+    ...(expectedThreadId ? { expectedThreadId } : {}),
   };
   const artifact = spaceId
     ? await rpc.artifacts.create(input, { context: { spaceId } })

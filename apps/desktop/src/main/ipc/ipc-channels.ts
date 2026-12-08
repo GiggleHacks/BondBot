@@ -157,6 +157,9 @@ export const ipcChannels = {
   "desktop.server.switchTo": appPage<NonNullable<NonNullable<Desktop["server"]>["switchTo"]>>({
     ok: false,
   }),
+  "desktop.server.saved": appPage<NonNullable<NonNullable<Desktop["server"]>["saved"]>>([]),
+  "desktop.server.switch":
+    appPage<NonNullable<NonNullable<Desktop["server"]>["switch"]>>(undefined),
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
   "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),

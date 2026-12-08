@@ -870,7 +870,7 @@ app.whenReady().then(async () => {
     hostBridge.revoke();
   });
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
-  registerServerSwitcherIpc(userDataDir);
+  registerServerSwitcherIpc(userDataDir, () => installApplicationMenu());
   registerPersistentLoginIpc(
     createPersistentLoginStore({ persistentDir, cipher: createPersistentLoginCipher() }),
   );

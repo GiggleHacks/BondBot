@@ -49,7 +49,6 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  messagingAddresses,
   ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
@@ -117,6 +116,7 @@ import { mountAppHttp } from "./http/mount-app-http.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import { withListedServers } from "./integrations/plugin-submissions.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
+import { messagingRouterStatus } from "./messaging/messaging-runtime.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
 import { apiPhoneCalls } from "./phone-calls/app-phone-calls.js";
@@ -695,15 +695,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing,
     messagingInstallations,
     messagingDelivery,
-    messaging: {
-      enabled: Boolean(messaging),
-      providers: messaging?.platforms().map((platform) => platform.provider) ?? [],
-      get addresses() {
-        return messagingAddresses(messaging?.platforms() ?? []);
-      },
-      resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
-      openSignup: env.messagingOpenSignup,
-    },
+    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup),
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);

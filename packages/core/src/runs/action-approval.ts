@@ -24,6 +24,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "launch_app",
   "rotate_vpn",
   "remember",
+  "suggest_team_learning",
   "request_takeover",
   "request_secret",
   "save_secret",
@@ -313,7 +314,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",
-  "attach_file",
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
@@ -337,6 +337,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "save_memory",
   "save_page",
   "delete_shared_memory",
+  "suggest_team_learning",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -373,7 +374,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**

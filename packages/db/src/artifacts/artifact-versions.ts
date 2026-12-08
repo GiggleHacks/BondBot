@@ -41,6 +41,7 @@ export async function resolveNextArtifactVersion(
     spaceId: string;
     botId: string;
     groupId?: string | null;
+    memberUserId?: string | null;
     name: string;
   },
 ): Promise<{ rootArtifactId: string | null; version: number }> {
@@ -48,6 +49,12 @@ export async function resolveNextArtifactVersion(
   const groupId = params.groupId ?? null;
   const groupFilter =
     groupId !== null ? Prisma.sql`"groupId" = ${groupId}` : Prisma.sql`"groupId" IS NULL`;
+  // Each member's private files are their own families, apart from shared ones and each other's.
+  const memberUserId = params.memberUserId ?? null;
+  const memberFilter =
+    memberUserId !== null
+      ? Prisma.sql`"memberUserId" = ${memberUserId}`
+      : Prisma.sql`"memberUserId" IS NULL`;
   // Literal case-insensitive equality: Prisma's insensitive `equals` compiles to ILIKE, where `_`
   // and `%` act as wildcards and can merge distinct filenames into one version family.
   const [previous] = await prisma.$queryRaw<ArtifactVersionRow[]>(Prisma.sql`
@@ -56,6 +63,7 @@ export async function resolveNextArtifactVersion(
     WHERE "spaceId" = ${params.spaceId}
       AND "botId" = ${params.botId}
       AND ${groupFilter}
+      AND ${memberFilter}
       AND lower("name") = lower(${name})
       AND "standalone" = false
       AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
@@ -84,6 +92,7 @@ export async function withResolvedArtifactVersion<T>(
     spaceId: string;
     botId: string;
     groupId?: string | null;
+    memberUserId?: string | null;
     name: string;
   },
   attempt: (db: Prisma.TransactionClient, version: ArtifactVersionWrite) => Promise<T>,
@@ -117,6 +126,9 @@ function artifactVersionLockPrefix(params: {
   spaceId: string;
   botId: string;
   groupId?: string | null;
+  memberUserId?: string | null;
 }): string {
-  return [params.spaceId, params.botId, params.groupId ?? "", ""].join("\u001f");
+  // A shared family keeps the key the previous release takes, so both serialize on one lock.
+  const member = params.memberUserId ? [params.memberUserId] : [];
+  return [params.spaceId, params.botId, params.groupId ?? "", ...member, ""].join("\u001f");
 }

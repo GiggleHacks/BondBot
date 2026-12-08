@@ -1,6 +1,7 @@
-import type { DesktopServerTransition } from "@rakazo/contracts";
+import type { DesktopServerTransition, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
+import { dialog } from "electron";
 import { appWindowTargets, desktop } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
@@ -215,10 +216,14 @@ export function commitServerSwitchWindow() {
   emitServerListChanged();
 }
 
-export function registerServerSwitcherIpc(userDataDir: string) {
+export function registerServerSwitcherIpc(userDataDir: string, rebuildMenu?: () => void) {
   handleIpc("desktop.server.change", () => {
     showSetupWindow();
   });
+  handleIpc("desktop.server.saved", () => desktop.savedServers.map((server) => server.serverUrl));
+  handleIpc("desktop.server.switch", (_event, serverUrl) =>
+    switchToListedServer(serverUrl, rebuildMenu ?? (() => undefined)),
+  );
   handleIpc("desktop.server.list", () => connectedServers());
   // Only the app window's own page may call, so the face belongs to the server it shows.
   handleIpc("desktop.server.setFace", async (_event, rawFace) => {
@@ -253,4 +258,40 @@ export function registerServerSwitcherIpc(userDataDir: string) {
     }
     return result;
   });
+}
+
+/** Switches to a saved server, then rebuilds the menu and reports a failure against that server. */
+export async function switchServer(server: DesktopSetup, rebuildMenu: () => void) {
+  const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
+  const result = await switchToSavedServer(server);
+  rebuildMenu();
+  if (result.ok) return;
+  // Setup would show the server still in use; the failure belongs to the one picked.
+  if (!setupWasOpen) destroySetupWindow();
+  void dialog.showMessageBox({
+    type: "warning",
+    message: new URL(server.serverUrl).host,
+    detail: result.error ?? "",
+  });
+}
+
+/**
+ * The app page's switch: only a server already in the saved list, matched exactly, so a page
+ * can never point the app at an address of its own.
+ */
+export function switchToListedServer(serverUrl: unknown, rebuildMenu: () => void): Promise<void> {
+  const server = desktop.savedServers.find((saved) => saved.serverUrl === serverUrl);
+  if (server === undefined) return Promise.reject(new Error("That server is not saved."));
+  return switchServer(server, rebuildMenu);
+}
+
+/** The app page's server channels: open setup, read the saved servers, switch to one of them. */
+export function registerServerIpc(rebuildMenu: () => void) {
+  handleIpc("desktop.server.change", () => {
+    showSetupWindow();
+  });
+  handleIpc("desktop.server.saved", () => desktop.savedServers.map((server) => server.serverUrl));
+  handleIpc("desktop.server.switch", (_event, serverUrl) =>
+    switchToListedServer(serverUrl, rebuildMenu),
+  );
 }

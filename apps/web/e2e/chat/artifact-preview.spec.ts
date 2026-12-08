@@ -42,7 +42,7 @@ test("agent-attached files appear as cards with previews and downloads", async (
   const previewReady = new Promise<void>((resolve) => {
     releasePreview = resolve;
   });
-  await page.route("**/rpc/artifacts/get", async (route) => {
+  await page.route("**/api/artifacts/*", async (route) => {
     await previewReady;
     await route.continue();
   });
@@ -123,7 +123,7 @@ test("audio attachments can retry a failed preview without leaving the card", as
     buffer: wav,
   });
   // BondBot shows audio as a voice note, which loads as it scrolls into view.
-  await page.route("**/rpc/artifacts/get", (route) => route.abort("failed"));
+  await page.route("**/api/artifacts/*", (route) => route.abort("failed"));
   const composer = page.getByRole("combobox", { name: /Message/ });
   await composer.fill("Here is the audio clip");
   await composer.press("Enter");
@@ -133,7 +133,7 @@ test("audio attachments can retry a failed preview without leaving the card", as
   await expect(play).toBeEnabled();
   await expect(note.getByRole("button", { name: "Download clip.wav", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "audio-preview-failure-retry");
-  await page.unroute("**/rpc/artifacts/get");
+  await page.unroute("**/api/artifacts/*");
   await play.click();
   await expect(note.locator("audio")).toHaveAttribute("src", /^blob:/);
   await expect(note).not.toContainText("Could not load");
@@ -155,7 +155,7 @@ test("MP4 attachments play inside the transcript", async ({ page }, testInfo) =>
   const transcript = page.getByTestId("transcript");
   let artifactReads = 0;
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/rpc/artifacts/get") artifactReads++;
+    if (new URL(request.url()).pathname.startsWith("/api/artifacts/")) artifactReads++;
   });
   await composer.press("Enter");
 

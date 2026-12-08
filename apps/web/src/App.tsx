@@ -25,6 +25,7 @@ import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
 import { playServerSwitchFx } from "./components/ServerSwitchFx";
 import { SignedOutRedirect } from "./components/SignedOutRedirect";
+import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
 import { readRememberMePreference, writeLastLoginEmail } from "./lib/auth/remember-login";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
@@ -282,10 +283,10 @@ function SessionApp() {
                     key={path}
                     path={path}
                     element={
-                      user ? (
+                      user && !isAddingAccount(user.id) ? (
                         <Navigate to={next ?? "/app"} replace />
                       ) : (
-                        <AuthPage key={path} mode="in" />
+                        <AuthPage key={path} mode="in" addingAccount={Boolean(user)} />
                       )
                     }
                   />
@@ -295,11 +296,11 @@ function SessionApp() {
                     key={path}
                     path={path}
                     element={
-                      user ? (
+                      user && !isAddingAccount(user.id) ? (
                         <Navigate to={newAccountDestination(next)} replace />
                       ) : (
                         <SignedOutRedirect to={`${pathname}${search}`}>
-                          <AuthPage key={path} mode="up" />
+                          <AuthPage key={path} mode="up" addingAccount={Boolean(user)} />
                         </SignedOutRedirect>
                       )
                     }
@@ -308,7 +309,11 @@ function SessionApp() {
                 <Route
                   path="/forgot-password"
                   element={
-                    user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
+                    user && !isAddingAccount(user.id) ? (
+                      <Navigate to="/app" replace />
+                    ) : (
+                      <AuthPage key="forgot" mode="forgot" addingAccount={Boolean(user)} />
+                    )
                   }
                 />
                 <Route path="/reset-password" element={<PasswordResetPage />} />

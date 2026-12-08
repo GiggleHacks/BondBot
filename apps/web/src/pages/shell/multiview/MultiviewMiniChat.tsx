@@ -6,15 +6,12 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
+import { composerDraftKey } from "@rakazo/core";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { memo, useMemo, useRef, useState } from "react";
-import {
-  composerDraftKey,
-  readComposerDraft,
-  writeComposerDraft,
-} from "../../../lib/composer/composer-draft";
+import { readComposerDraft, writeComposerDraft } from "../../../lib/composer/composer-draft";
 import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";

@@ -12,6 +12,7 @@ import type {
 import {
   activeThreadRuns,
   applyThreadSendReceipt,
+  composerDraftKey,
   createRefreshCoalescer,
   isRunTerminalEvent,
   isRunWorking,
@@ -28,7 +29,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { transcriptIsNearEnd } from "../../../lib/chat/transcript-scroll";
 import {
   beginComposerDraftSubmission,
-  composerDraftKey,
   settleComposerDraftSubmission,
 } from "../../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../../lib/query/query";

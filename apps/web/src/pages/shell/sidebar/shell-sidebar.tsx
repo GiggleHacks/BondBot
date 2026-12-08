@@ -1,18 +1,26 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, NavLink } from "@rakazo/contracts";
+import type { Bot, Group, NavLink, SwitchableAccount } from "@rakazo/contracts";
+import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import { formatBillingDate } from "@rakazo/i18n/billing";
 import { Button, InputGroup, InputGroupAddon, InputGroupInput, Sidebar } from "@rakazo/ui-web";
 import { LayoutGrid, Search } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { UpdateCard } from "../../../components/bondbot-update/UpdateCard";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
+import {
+  addAccount,
+  fetchSwitchableAccounts,
+  switchAccount,
+} from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -382,6 +390,24 @@ function ShellSidebarFooter({
   const usage = useUsageHint();
   const connectApps = bondbotFeatures.connectAppsButton.use();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
+  const [droppedAccount, setDroppedAccount] = useState<SwitchableAccount | null>(null);
+  const [servers, setServers] = useState<string[]>([]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    let current = true;
+    void fetchSwitchableAccounts().then((found) => {
+      if (current) setAccounts(found);
+    });
+    void desktopBridge()
+      ?.server?.saved?.()
+      .then((found) => {
+        if (current) setServers(found);
+      });
+    return () => {
+      current = false;
+    };
+  }, [menuOpen]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
@@ -490,7 +516,41 @@ function ShellSidebarFooter({
           setMenuOpen(false);
           setCreatingOrganization(true);
         }}
+        accounts={accounts}
+        onSwitchAccount={(account) => {
+          setMenuOpen(false);
+          if (userId) void switchAccount(account, userId);
+        }}
+        onAddAccount={
+          userId
+            ? () => {
+                setMenuOpen(false);
+                // A full browser signs out of the account used longest ago; say so first.
+                const dropped =
+                  accounts && accounts.length + 1 >= MAX_SIGNED_IN_ACCOUNTS
+                    ? accounts.at(-1)
+                    : null;
+                if (dropped) setDroppedAccount(dropped);
+                else void addAccount(userId);
+              }
+            : undefined
+        }
+        servers={servers}
+        onSwitchServer={(serverUrl) => {
+          setMenuOpen(false);
+          void desktopBridge()?.server?.switch?.(serverUrl);
+        }}
       />
+      {droppedAccount && userId ? (
+        <ConfirmDialog
+          variant="default"
+          title={t`Sign out of ${droppedAccount.email}?`}
+          description={t`You can stay signed in to up to ${MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago.`}
+          confirmLabel={t`Add account`}
+          onCancel={() => setDroppedAccount(null)}
+          onConfirm={() => void addAccount(userId)}
+        />
+      ) : null}
       <CreateOrganizationDialog
         open={creatingOrganization}
         onOpenChange={setCreatingOrganization}
