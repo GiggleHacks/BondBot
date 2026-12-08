@@ -64,8 +64,7 @@ import {
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
-import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
+import { setUiAppearance, uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
@@ -144,9 +143,6 @@ export function GeneralSettingsPanels({
   const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => getActiveUiLocale());
   const localeRequestRef = useRef(0);
-  const [appearance, setAppearance] = useState<AppearancePreference>(() =>
-    getUiAppearancePreference(),
-  );
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
@@ -324,9 +320,8 @@ export function GeneralSettingsPanels({
           label={<Trans>Appearance</Trans>}
           control={
             <AppearancePicker
-              value={appearance}
+              value={uiAppearancePreference.use()}
               onChange={(next) => {
-                setAppearance(next);
                 setUiAppearance(next);
               }}
             />

@@ -295,6 +295,13 @@ export const MultiviewTile = memo(function MultiviewTile({
     movingHeight === null ? null : CHAT_HEIGHT_SETTLE_MS,
     movingHeight,
   );
+  const changeChatHeight = useCallback(
+    (height: number) => {
+      setMovingHeight(null);
+      onChangeChatHeight(height);
+    },
+    [onChangeChatHeight],
+  );
   const effectiveChatHeight = movingHeight ?? chatHeight ?? defaultChatHeight;
   // A tall, narrow tile would letterbox its screen; until a height is chosen the chat grows.
   const chatGrows = screenOnTop && !fillChat && chatHeight === undefined && movingHeight === null;
@@ -597,7 +604,7 @@ export const MultiviewTile = memo(function MultiviewTile({
                     }
                     label={effectiveChatHeight === 0 ? t`Show mini chat` : t`Hide mini chat`}
                     onClick={() => {
-                      onChangeChatHeight(
+                      changeChatHeight(
                         effectiveChatHeight === 0 ? MULTIVIEW_DEFAULT_CHAT_HEIGHT : 0,
                       );
                       setMoreOpen(false);
@@ -804,7 +811,7 @@ export const MultiviewTile = memo(function MultiviewTile({
         chatHeight={effectiveChatHeight}
         automatic={chatHeight === undefined && movingHeight === null}
         drawerRef={drawerRef}
-        onChangeChatHeight={onChangeChatHeight}
+        onChangeChatHeight={changeChatHeight}
         onResizeChat={resizeChat}
         onMoveChat={moveChat}
         onResetChat={resetChat}

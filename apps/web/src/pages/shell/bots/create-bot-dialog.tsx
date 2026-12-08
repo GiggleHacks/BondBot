@@ -35,6 +35,7 @@ import { primeBotCreateAudio } from "../../../lib/fx/bot-create-sounds";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 import type { ComputerVpnController } from "../use-computer-vpn";
 
@@ -176,7 +177,7 @@ export function CreateBotDialog({
   });
   const submitting = save.pending;
   const error = save.error ? errorText(save.error, t`Could not create bot`) : null;
-
+  const { botsLocked } = useMemberLimits(spaceId);
   const activeRows = rows.slice(0, quantity);
   const pendingRows = activeRows
     .map((row, index) => ({ row, index }))
@@ -184,6 +185,7 @@ export function CreateBotDialog({
 
   const canSubmit =
     !submitting &&
+    !botsLocked &&
     pendingRows.length > 0 &&
     (quantity === 1
       ? baseName.trim().length > 0

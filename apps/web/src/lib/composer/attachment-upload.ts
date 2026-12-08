@@ -1,5 +1,5 @@
 import type { AttachmentMimeType, Me } from "@rakazo/contracts";
-import { attachmentMaxCount, attachmentSizeLabel } from "@rakazo/contracts";
+import { attachmentMaxBytes, attachmentMaxCount, attachmentSizeLabel } from "@rakazo/contracts";
 import { inferAttachmentMimeType, newClientId } from "@rakazo/core";
 import { composerUploadLimit, needsLargeUpload, uploadLargeFile } from "../large-upload";
 import type { createSpaceRpc } from "../query/rpc";
@@ -91,6 +91,7 @@ export async function uploadAttachmentFile({
   spaceId,
   pending,
   limits,
+  expectedThreadId,
   unsupportedError,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -99,6 +100,7 @@ export async function uploadAttachmentFile({
   spaceId?: string | null;
   pending: { id: string; file: File; mimeType?: AttachmentMimeType };
   limits: UploadLimits | null | undefined;
+  expectedThreadId?: string;
   unsupportedError: (fileName: string) => Error;
 }): Promise<string> {
   const mimeType =
@@ -113,9 +115,24 @@ export async function uploadAttachmentFile({
       mimeType,
       blob: pending.file,
       clientNonce: uploadNonce,
+      expectedThreadId,
     });
   }
   const prepared = await prepareImage(pending.file);
+  if (
+    prepared.size > attachmentMaxBytes(limits) &&
+    composerUploadLimit(limits) > attachmentMaxBytes(limits)
+  ) {
+    return uploadLargeFile({
+      target,
+      spaceId: spaceId ?? selectedSpaceId(),
+      name: pending.file.name,
+      mimeType: prepared.type || mimeType,
+      blob: prepared,
+      clientNonce: uploadNonce,
+      expectedThreadId,
+    });
+  }
   const contentBase64 = await readFileAsBase64(prepared);
   const input = {
     ...target,
@@ -123,6 +140,7 @@ export async function uploadAttachmentFile({
     mimeType,
     contentBase64,
     clientNonce: uploadNonce,
+    ...(expectedThreadId ? { expectedThreadId } : {}),
   };
   const artifact = spaceId
     ? await rpc.artifacts.create(input, { context: { spaceId } })

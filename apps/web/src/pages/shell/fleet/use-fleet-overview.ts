@@ -86,33 +86,42 @@ export function useFleetOverview({
   const [remote, setRemote] = useState<FleetOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
-  const inFlightRef = useRef(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = ++seqRef.current;
     setLoading(true);
     try {
-      const data = await fetchFleetOverview();
-      if (data) {
+      const data = await fetchFleetOverview(controller.signal);
+      if (!controller.signal.aborted && seq === seqRef.current && data) {
         setRemote(data);
         setLastError(null);
       }
     } catch (error) {
-      setLastError(error instanceof Error ? error.message : "Could not load fleet overview");
+      if (!controller.signal.aborted && seq === seqRef.current) {
+        setLastError(error instanceof Error ? error.message : "Could not load fleet overview");
+      }
     } finally {
-      inFlightRef.current = false;
-      setLoading(false);
+      if (seq === seqRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!enabled || !visible) return;
+    if (!enabled || !visible) {
+      controllerRef.current?.abort();
+      return;
+    }
     void refresh();
   }, [enabled, visible, pollTick, refresh]);
 
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
   const fallback = useMemo(() => deriveFallbackOverview(bots, vpn), [bots, vpn]);
-  const overview = remote && remote.bots.length > 0 ? remote : fallback;
+  const overview = enabled && remote && remote.bots.length > 0 ? remote : fallback;
 
   return {
     overview,

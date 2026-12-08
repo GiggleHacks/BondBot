@@ -6,8 +6,10 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { messageAuthorName } from "@rakazo/core";
+import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps } from "react";
+import { useEffect } from "react";
+import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { BotVpnAlertBar } from "../computer-vpn-control";
 import type { Panel } from "../right-panel-state";
@@ -78,6 +80,12 @@ export function ChatComposerArea({
   vpn?: ComputerVpnController;
 }) {
   const { t } = useLingui();
+  const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
+  // A bot that moves this person between its shared and private chats leaves each its own draft.
+  const draftKey = inGroup
+    ? chatKey
+    : chatThreadKey(chatKey, shownBotThreadId(active?.id, activeSnapshot, active?.threadId));
+  useEffect(() => forwardComposerOffers(chatKey, draftKey), [chatKey, draftKey]);
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
   const authorOf = (message: ThreadMessage) =>
@@ -86,7 +94,6 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
-  const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   return (
     // Let messages continue behind the composer's rounded top corners.
     <div className="pointer-events-none relative z-30 -mt-7">
@@ -101,8 +108,8 @@ export function ChatComposerArea({
         </div>
       ) : null}
       <Composer
-        key={chatKey}
-        draftKey={chatKey}
+        key={draftKey}
+        draftKey={draftKey}
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={

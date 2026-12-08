@@ -57,4 +57,25 @@ describe("fanout-parser", () => {
     expect(broadcastRowsToMarkdown(rows)).toContain("Looks \\| good line2");
     expect(broadcastRowsToCsv(rows)).toContain('"Bot","Status","Prompt","Latest Reply"');
   });
+
+  it("ignores prototype keys, requires comma on header row, and neutralizes CSV formulas", () => {
+    const parsed = parseFanoutInput("Title without comma\nfoo,bar", true);
+    expect(parsed.headers).toEqual([]);
+    expect(parsed.rows).toHaveLength(2);
+    expect(renderFanoutPrompt("{{toString}}|{{constructor}}", parsed.rows[0]!, "Bot", 0)).toBe("|");
+
+    const csv = broadcastRowsToCsv([
+      {
+        botId: "b1",
+        botName: "=SUM(1,2)",
+        spaceId: "s1",
+        prompt: "+cmd",
+        status: "done",
+        reply: "@evil",
+      },
+    ]);
+    expect(csv).toContain(`"'=SUM(1,2)"`);
+    expect(csv).toContain(`"'+cmd"`);
+    expect(csv).toContain(`"'@evil"`);
+  });
 });

@@ -6,15 +6,12 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
+import { chatThreadKey, composerDraftKey, shownBotThreadId } from "@rakazo/core";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
 import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { memo, useMemo, useRef, useState } from "react";
-import {
-  composerDraftKey,
-  readComposerDraft,
-  writeComposerDraft,
-} from "../../../lib/composer/composer-draft";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { readComposerDraft, writeComposerDraft } from "../../../lib/composer/composer-draft";
 import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
@@ -194,8 +191,14 @@ export const MultiviewMiniChat = memo(function MultiviewMiniChat({
     [],
   );
   const { userBubble, botBubble, chatBackground } = useChatBubbleColors();
-  const draftKey = composerDraftKey({ botId: bot.id });
+  const draftKey = chatThreadKey(
+    composerDraftKey({ botId: bot.id }),
+    shownBotThreadId(bot.id, view.activeSnapshot, bot.threadId),
+  );
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  useEffect(() => {
+    setDraft(readComposerDraft(draftKey));
+  }, [draftKey]);
   function editDraft(text: string) {
     setDraft(text);
     writeComposerDraft(draftKey, text);

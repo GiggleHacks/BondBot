@@ -2,10 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
 import { Activity, Bell, LayoutGrid, Plus, Search } from "lucide-react";
+import type { ComponentProps } from "react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { useAppRail } from "../app-rail";
 import { BotCreatePicker } from "../bots/bot-picker";
 import type { Panel } from "../right-panel-state";
@@ -159,7 +161,7 @@ export function SidebarHeader({
               align="end"
               className="app-no-drag w-auto gap-0 overflow-hidden p-0 data-closed:animate-none"
             >
-              <BotCreatePicker
+              <PolicyBotCreatePicker
                 bots={bots}
                 onCreateBot={() => {
                   setCreateMenuOpen(false);
@@ -193,4 +195,11 @@ export function SidebarHeader({
       </div>
     </div>
   );
+}
+
+/** Mounted with the menu, so the Space's policy is read only once it opens. */
+function PolicyBotCreatePicker(
+  props: Omit<ComponentProps<typeof BotCreatePicker>, "createLocked">,
+) {
+  return <BotCreatePicker {...props} createLocked={useMemberLimits().botsLocked} />;
 }

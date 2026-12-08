@@ -19,13 +19,13 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  botModelCredentialAfter,
+  assertCanChangeBot,
   botProfileLabelsChanged,
   commitBotUpdate,
+  conversationModeOf,
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
-  restoreBotUnderComputerQuota,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -39,6 +39,7 @@ import {
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
+import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { assertBotModelChange } from "../bots/bot-model-validation.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
@@ -51,7 +52,7 @@ import {
 } from "../email/bot-email-address.js";
 import { recordModelSwitch } from "../model-switch-note.js";
 import type { RouterDeps } from "../router.js";
-import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
+import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
@@ -193,6 +194,7 @@ export function botsRoutes(ctx: RouterContext) {
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,
+          conversationMode: conversationModeOf(source),
         });
         const assignments = await deps.prisma.botMcpServer.findMany({
           where: {
@@ -221,6 +223,10 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
+        const modeChange =
+          input.conversationMode !== undefined &&
+          input.conversationMode !== conversationModeOf(existing);
+        await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
@@ -241,24 +247,13 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const provider =
-          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
-        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
-        const modelCredentialId = botModelCredentialAfter(
-          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
-          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
+          deps.prisma,
+          botModelValidation(context.actor),
+          context.actor,
+          existing,
+          input,
         );
-        await assertBotModelChange(botModelValidation(context.actor), context.actor, {
-          provider,
-          model,
-          thinkingLevel: input.thinkingLevel,
-          credentialId: modelCredentialId,
-          current: {
-            provider: existing.modelProvider,
-            model: existing.modelId,
-            credentialId: existing.modelCredentialId,
-          },
-        });
         if (!existing.thread) throw new IsolationError();
         const owner =
           input.avatarSet || input.followDefaultAvatarSet
@@ -272,7 +267,17 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const expectedModel =
+          modelPatch || thinkingLevel !== undefined
+            ? {
+                modelProvider: existing.modelProvider,
+                modelId: existing.modelId,
+                modelCredentialId: existing.modelCredentialId ?? null,
+                thinkingLevel: existing.thinkingLevel,
+              }
+            : undefined;
         const updated = await commitBotUpdate({
+          actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: context.actor.spaceId,
@@ -282,8 +287,10 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
-            input.replyMode !== undefined,
+            input.replyMode !== undefined ||
+            modeChange,
           expectedInstructions: input.expectedInstructions,
+          expectedModel,
           expectedSettings: {
             ...input.expectedSettings,
             color: input.expectedColor,
@@ -306,16 +313,8 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-              ? {
-                  modelProvider: provider,
-                  modelId: model,
-                  ...(input.modelCredentialId !== undefined
-                    ? { modelCredentialId: input.modelCredentialId }
-                    : {}),
-                }
-              : {}),
-            thinkingLevel: input.thinkingLevel,
+            ...modelPatch,
+            thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
               : {}),
@@ -328,6 +327,7 @@ export function botsRoutes(ctx: RouterContext) {
               ? { fleetManagement: input.fleetManagement }
               : {}),
             ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
+            ...(modeChange ? { conversationMode: input.conversationMode } : {}),
             ...(input.disabledBuiltinTools !== undefined
               ? { disabledBuiltinTools: input.disabledBuiltinTools }
               : {}),
@@ -342,6 +342,8 @@ export function botsRoutes(ctx: RouterContext) {
               "CONFLICT",
               "Settings changed; review the current settings first.",
             );
+          if (expectedModel && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
           throw error;
         });
         if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
@@ -353,8 +355,10 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         if (!bot.thread) throw new IsolationError();
         await commitBotUpdate({
+          actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: context.actor.spaceId,
@@ -389,6 +393,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         await archiveBot(
           {
             prisma: deps.prisma,
@@ -401,27 +406,14 @@ export function botsRoutes(ctx: RouterContext) {
           },
           bot,
           computerContext(context.actor, bot.id, "archive"),
+          { actor: context.actor },
         );
         return { ok: true as const };
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
-        if (!bot.archivedAt) {
-          // Finishes a restore that brought the bot back but stopped before its routines.
-          await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
-          return { ok: true as const };
-        }
-        if (bot.computer) {
-          // The limit is the computer's owner's: a shared Team Computer is the space owner's.
-          await restoreBotUnderComputerQuota(deps.prisma, {
-            userId: bot.computer.userId,
-            botId: bot.id,
-            computerId: bot.computer.id,
-          });
-        } else {
-          await deps.prisma.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
-        }
-        await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
+        await restoreBotAndRoutines(deps, context.actor, bot);
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {

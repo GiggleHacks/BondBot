@@ -117,7 +117,7 @@ export function ChatModelPicker({
       <ModelMarkIcon mark={mark} className="size-3.5 shrink-0 text-foreground" />
       {/* A narrow message box keeps the mark alone, so the text field has room. */}
       <span className="min-w-0 truncate text-foreground @max-md/composer:hidden">{model}</span>
-      {detail ? <span className="shrink-0 @max-md/composer:hidden">{detail}</span> : null}
+      {detail ? <span className="min-w-0 truncate @max-md/composer:hidden">{detail}</span> : null}
       {textOnly ? <TextOnlyMark /> : null}
       <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
     </PopoverTrigger>

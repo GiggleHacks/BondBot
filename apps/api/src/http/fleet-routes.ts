@@ -22,9 +22,13 @@ import { ACTIVE_RUN_STATUSES, fallbackProfilesAfterSwitch, isApprovalAskBlock } 
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerToolQuestion,
+  isPrivateBot,
+  memberVisibleWhere,
+  PRIVATE_CHAT_COMPUTER_OFF,
   readVpnFallbackProfiles,
   resolveVpnSwitchPromptAtomic,
   runAsSystem,
+  runAsTenant,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -41,7 +45,8 @@ import {
 import { answerComputerRequest } from "../computers/computer-control.js";
 import type { RouterDeps } from "../router.js";
 import { listCompiledSkills, runCompiledSkill, saveCompiledSkill } from "./fleet-skills.js";
-import { crossSiteCookieRequest } from "./rpc-route.js";
+import { requestBodyLimit } from "./request-body-limit.js";
+import { crossSiteCookieGet, crossSiteCookieRequest } from "./rpc-route.js";
 
 const PREVIEW_CACHE_TTL_MS = 900;
 const PREVIEW_CACHE_MAX_ENTRIES = 128;
@@ -141,9 +146,13 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             name: true,
             description: true,
             color: true,
-            avatarArtifactId: true,
+            conversationMode: true,
             updatedAt: true,
             thread: { select: { id: true, nextMessageSeq: true } },
+            memberThreads: {
+              where: { memberUserId: actor.userId },
+              select: { id: true, nextMessageSeq: true },
+            },
             computer: {
               select: {
                 id: true,
@@ -164,6 +173,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           where: {
             spaceId: { in: spaceIds },
             status: { in: [...ACTIVE_RUN_STATUSES] },
+            thread: memberVisibleWhere(actor.userId),
           },
           orderBy: [{ createdAt: "desc" }],
           select: { id: true, botId: true, status: true, trigger: true },
@@ -171,7 +181,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       ),
       runAsSystem("fleet.overview.usage", () =>
         deps.prisma.usageRecord.groupBy({
-          by: ["botId"],
+          by: ["botId", "userId"],
           where: {
             spaceId: { in: spaceIds },
             createdAt: { gte: dayStart },
@@ -189,7 +199,13 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       fetchSupervisorVpnStatus(deps.env),
     ]);
 
-    const threadIds = bots.flatMap((bot) => (bot.thread ? [bot.thread.id] : []));
+    const privateBotIds = new Set(bots.filter((bot) => isPrivateBot(bot)).map((bot) => bot.id));
+    const viewerThreadFor = (bot: (typeof bots)[number]) =>
+      isPrivateBot(bot) ? (bot.memberThreads[0] ?? null) : bot.thread;
+    const threadIds = bots.flatMap((bot) => {
+      const thread = viewerThreadFor(bot);
+      return thread ? [thread.id] : [];
+    });
     const threadReads =
       threadIds.length > 0
         ? await runAsSystem("fleet.overview.reads", () =>
@@ -211,8 +227,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     let todayCostUsd = 0;
     for (const row of todayUsage) {
       if (!row.botId) continue;
+      if (privateBotIds.has(row.botId) && row.userId !== actor.userId) continue;
       const cost = Number(row._sum.costUsd ?? 0);
-      costByBot.set(row.botId, cost);
+      costByBot.set(row.botId, (costByBot.get(row.botId) ?? 0) + cost);
       todayCostUsd += cost;
     }
 
@@ -227,8 +244,11 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     let workingCount = 0;
     let needsAttentionCount = 0;
     let vpnAlertsCount = pendingVpnPrompts.length;
+    const alertedComputerIds = new Set<string>();
 
     const botSummaries: FleetBotSummary[] = bots.map((bot) => {
+      const isPrivate = isPrivateBot(bot);
+      const viewerThread = viewerThreadFor(bot);
       const botRuns = runsByBot.get(bot.id) ?? [];
       const runStatus = classifyRunStatus(
         botRuns.map((r) => r.status),
@@ -240,25 +260,29 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       if (runStatus === "working") workingCount += 1;
       if (pendingApprovalsCount > 0) needsAttentionCount += 1;
 
-      const vpnInfo = bot.computer
+      const computer = isPrivate ? null : bot.computer;
+      const vpnInfo = computer
         ? buildBotVpnStatus(
             bot.id,
-            bot.computer,
-            vpnStatus.bridges[bridgeNameForHomeKey(bot.computer.homeKey)],
+            computer,
+            vpnStatus.bridges[bridgeNameForHomeKey(computer.homeKey)],
             vpnStatus.hostIp,
             vpnStatus.hostCountry,
           )
         : null;
       if (
+        computer &&
         vpnInfo &&
         (vpnInfo.state === "blocked" || vpnInfo.state === "fallback") &&
-        (promptCountByComputer.get(bot.computer!.id) ?? 0) === 0
+        (promptCountByComputer.get(computer.id) ?? 0) === 0 &&
+        !alertedComputerIds.has(computer.id)
       ) {
+        alertedComputerIds.add(computer.id);
         vpnAlertsCount += 1;
       }
 
-      const nextSeq = bot.thread?.nextMessageSeq ?? 0;
-      const readSeq = bot.thread ? readSeqByThread.get(bot.thread.id) : undefined;
+      const nextSeq = viewerThread?.nextMessageSeq ?? 0;
+      const readSeq = viewerThread ? readSeqByThread.get(viewerThread.id) : undefined;
       const unreadCount =
         readSeq === undefined || nextSeq === 0 ? 0 : Math.max(0, nextSeq - 1 - readSeq);
 
@@ -266,18 +290,14 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         botId: bot.id,
         spaceId: bot.spaceId,
         spaceName: spaces.get(bot.spaceId) ?? "Space",
-        threadId: bot.thread?.id ?? null,
+        threadId: viewerThread?.id ?? null,
         name: bot.name,
         description: bot.description ?? null,
         color: bot.color ?? null,
-        avatarArtifactId: bot.avatarArtifactId ?? null,
-        computerId: bot.computer?.id ?? null,
-        computerMode: bot.computer
-          ? bot.computer.scope === "dedicated"
-            ? "dedicated"
-            : "team"
-          : null,
-        computerState: bot.computer?.state ?? null,
+        avatarArtifactId: null,
+        computerId: computer?.id ?? null,
+        computerMode: computer ? (computer.scope === "dedicated" ? "dedicated" : "team") : null,
+        computerState: computer?.state ?? null,
         runStatus,
         activeRunId: botRuns[0]?.id ?? null,
         activeRunTrigger: botRuns[0]?.trigger ?? null,
@@ -320,7 +340,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         deps.prisma.run.findMany({
           where: {
             spaceId: { in: spaceIds },
-            status: { in: ["waiting_input", "waiting_takeover"] },
+            userId: actor.userId,
+            status: { in: ["waiting_input", "waiting_takeover", "running"] },
+            thread: memberVisibleWhere(actor.userId),
           },
           orderBy: { createdAt: "desc" },
           select: {
@@ -350,14 +372,14 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       ),
     ]);
 
-    const waitingInputRunIds = waitingRuns
-      .filter((run) => run.status === "waiting_input")
+    const messageRunIds = waitingRuns
+      .filter((run) => run.status === "waiting_input" || run.status === "running")
       .map((run) => run.id);
     const waitingMessages =
-      waitingInputRunIds.length > 0
+      messageRunIds.length > 0
         ? await runAsSystem("fleet.inbox.messages", () =>
             deps.prisma.message.findMany({
-              where: { runId: { in: waitingInputRunIds }, role: "bot" },
+              where: { runId: { in: messageRunIds }, role: "bot" },
               orderBy: { seq: "desc" },
               select: { id: true, runId: true, threadId: true, blocks: true, createdAt: true },
             }),
@@ -374,7 +396,12 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       if (!run) continue;
       const blocks = storedMessageBlocks(message);
       for (const block of blocks) {
-        if (block.kind === "ask" && block.status !== "answered") {
+        if (
+          run.status === "waiting_input" &&
+          block.kind === "ask" &&
+          block.status !== "answered" &&
+          block.input !== "secret"
+        ) {
           if (seenApprovalMsgIds.has(message.id)) continue;
           seenApprovalMsgIds.add(message.id);
           const isApproval = isApprovalAskBlock(block);
@@ -407,7 +434,12 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
               isApproval,
             },
           });
-        } else if (block.kind === "tool_question" && block.status === "pending") {
+        } else if (
+          run.status === "running" &&
+          block.kind === "tool_question" &&
+          block.status === "pending" &&
+          Date.parse(block.expiresAt) > Date.now()
+        ) {
           items.push({
             id: `tool_question:${message.id}`,
             kind: "tool_question",
@@ -497,7 +529,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     return c.json({ items });
   });
 
-  app.post("/api/fleet/inbox/resolve", async (c) => {
+  app.post("/api/fleet/inbox/resolve", requestBodyLimit(64 * 1024), async (c) => {
     if (crossSiteCookieRequest(c.req.raw, deps.env)) {
       return c.json({ error: "Request origin is not allowed." }, 403);
     }
@@ -596,22 +628,19 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
               throw new Error("VPN switch prompt is no longer pending");
             }
             if (item.action === "decline" || item.action === "deny" || item.action === "cancel") {
-              await resolveVpnSwitchPromptAtomic(deps.prisma, {
+              const claimed = await resolveVpnSwitchPromptAtomic(deps.prisma, {
                 promptId: prompt.id,
                 spaceId: spaceActor.spaceId,
                 status: "declined",
                 resolvedByUserId: spaceActor.userId,
                 resolvedProfile: null,
               });
+              if (!claimed) throw new Error("VPN switch prompt is no longer pending");
               return;
             }
             const targetProfile = item.targetProfile ?? prompt.suggestedProfile;
             if (!targetProfile) throw new Error("Choose a fallback VPN profile to switch to");
             await assertVpnProfilesVisible(deps.env, spaceActor.spaceId, [targetProfile]);
-            await setSupervisorHomeVpn(deps.env, prompt.computer.homeKey, {
-              profile: targetProfile,
-              locked: prompt.computer.vpnLocked,
-            });
             const claimed = await resolveVpnSwitchPromptAtomic(deps.prisma, {
               promptId: prompt.id,
               spaceId: spaceActor.spaceId,
@@ -619,25 +648,43 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
               resolvedByUserId: spaceActor.userId,
               resolvedProfile: targetProfile,
             });
-            if (claimed) {
-              const currentFallbacks = readVpnFallbackProfiles(
-                prompt.computer.id,
-                prompt.computer.vpnFallbackProfiles,
-              );
-              const nextFallbacks = fallbackProfilesAfterSwitch(
-                prompt.computer.vpnProfile,
-                targetProfile,
-                currentFallbacks,
-              );
-              await deps.prisma.computer.update({
-                where: { id: prompt.computer.id },
-                data: {
-                  vpnProfile: targetProfile,
-                  vpnFallbackProfiles: nextFallbacks,
-                  ...(item.enableAutoFallback ? { vpnAutoFallback: true } : {}),
-                },
+            if (!claimed) throw new Error("VPN switch prompt is no longer pending");
+            try {
+              await setSupervisorHomeVpn(deps.env, prompt.computer.homeKey, {
+                profile: targetProfile,
+                locked: prompt.computer.vpnLocked,
               });
+            } catch (error) {
+              await deps.prisma.vpnSwitchPrompt
+                .update({
+                  where: { id: prompt.id },
+                  data: {
+                    status: "pending",
+                    resolvedAt: null,
+                    resolvedByUserId: null,
+                    resolvedProfile: null,
+                  },
+                })
+                .catch(() => undefined);
+              throw error;
             }
+            const currentFallbacks = readVpnFallbackProfiles(
+              prompt.computer.id,
+              prompt.computer.vpnFallbackProfiles,
+            );
+            const nextFallbacks = fallbackProfilesAfterSwitch(
+              prompt.computer.vpnProfile,
+              targetProfile,
+              currentFallbacks,
+            );
+            await deps.prisma.computer.update({
+              where: { id: prompt.computer.id },
+              data: {
+                vpnProfile: targetProfile,
+                vpnFallbackProfiles: nextFallbacks,
+                ...(item.enableAutoFallback ? { vpnAutoFallback: true } : {}),
+              },
+            });
           });
           await deps.events.publishSpaceChange?.(spaceActor.spaceId, "vpn");
           resolved += 1;
@@ -654,6 +701,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
   });
 
   app.get("/api/fleet/computers/:botId/preview", async (c) => {
+    if (crossSiteCookieGet(c.req.raw, deps.env)) {
+      return c.json({ error: "Request origin is not allowed." }, 403);
+    }
     const actor = await requireActor(c.req.raw);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     const botId = c.req.param("botId");
@@ -664,6 +714,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         select: {
           id: true,
           spaceId: true,
+          conversationMode: true,
           computer: {
             select: { id: true, kind: true, state: true, providerRef: true, homeKey: true },
           },
@@ -671,6 +722,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       }),
     );
     if (!bot) return c.json({ error: "Bot not found" }, 404);
+    if (isPrivateBot(bot)) return c.json({ error: PRIVATE_CHAT_COMPUTER_OFF }, 400);
     if (!bot.computer || bot.computer.state !== "running" || !bot.computer.providerRef) {
       return c.body(null, 204);
     }
@@ -769,7 +821,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         select: {
           id: true,
           spaceId: true,
+          userId: true,
           name: true,
+          conversationMode: true,
           thread: { select: { id: true } },
           computer: {
             select: {
@@ -793,11 +847,13 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     if (!botId) return c.json({ error: "botId query parameter is required" }, 400);
     const bot = await loadAuthorizedBotForSkills(actor, botId);
     if (!bot) return c.json({ error: "Bot not found" }, 404);
-    const skills = await listCompiledSkills(deps, bot, { ...actor, spaceId: bot.spaceId });
+    if (isPrivateBot(bot)) return c.json({ error: PRIVATE_CHAT_COMPUTER_OFF }, 400);
+    const spaceActor = { ...actor, spaceId: bot.spaceId };
+    const skills = await runAsTenant(spaceActor, () => listCompiledSkills(deps, bot, spaceActor));
     return c.json({ skills });
   });
 
-  app.post("/api/fleet/skills/compiled", async (c) => {
+  app.post("/api/fleet/skills/compiled", requestBodyLimit(512 * 1024), async (c) => {
     if (crossSiteCookieRequest(c.req.raw, deps.env)) {
       return c.json({ error: "Request origin is not allowed." }, 403);
     }
@@ -810,17 +866,16 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     }
     const bot = await loadAuthorizedBotForSkills(actor, parsed.data.botId);
     if (!bot) return c.json({ error: "Bot not found" }, 404);
+    if (isPrivateBot(bot)) return c.json({ error: PRIVATE_CHAT_COMPUTER_OFF }, 400);
     if (!bot.computer) return c.json({ error: "Bot has no computer" }, 400);
-    const skill = await saveCompiledSkill(
-      deps,
-      bot,
-      { ...actor, spaceId: bot.spaceId },
-      parsed.data,
+    const spaceActor = { ...actor, spaceId: bot.spaceId };
+    const skill = await runAsTenant(spaceActor, () =>
+      saveCompiledSkill(deps, bot, spaceActor, parsed.data),
     );
     return c.json({ skill }, 201);
   });
 
-  app.post("/api/fleet/skills/compiled/:skillId/run", async (c) => {
+  app.post("/api/fleet/skills/compiled/:skillId/run", requestBodyLimit(64 * 1024), async (c) => {
     if (crossSiteCookieRequest(c.req.raw, deps.env)) {
       return c.json({ error: "Request origin is not allowed." }, 403);
     }
@@ -838,14 +893,15 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     }
     const bot = await loadAuthorizedBotForSkills(actor, parsed.data.botId);
     if (!bot) return c.json({ error: "Bot not found" }, 404);
+    if (isPrivateBot(bot)) return c.json({ error: PRIVATE_CHAT_COMPUTER_OFF }, 400);
     if (!bot.computer) return c.json({ error: "Bot has no computer" }, 400);
+    const spaceActor = { ...actor, spaceId: bot.spaceId };
     try {
-      const result = await runCompiledSkill(
-        deps,
-        bot,
-        { ...actor, spaceId: bot.spaceId },
-        skillId,
-        { args: parsed.data.args, autoHeal: parsed.data.autoHeal },
+      const result = await runAsTenant(spaceActor, () =>
+        runCompiledSkill(deps, bot, spaceActor, skillId, {
+          args: parsed.data.args,
+          autoHeal: parsed.data.autoHeal,
+        }),
       );
       return c.json(result);
     } catch (error) {

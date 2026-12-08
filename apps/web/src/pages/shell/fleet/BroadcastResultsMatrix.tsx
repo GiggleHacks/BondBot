@@ -19,10 +19,13 @@ import { usePageVisible } from "../../../lib/use-page-visible";
 import type { BroadcastMatrixRow } from "./fanout-parser";
 import { broadcastRowsToCsv, broadcastRowsToMarkdown } from "./fanout-parser";
 
-function extractReplyText(messages: readonly ThreadMessage[]): string {
+const MAX_POLL_CONCURRENCY = 4;
+
+function extractReplyText(messages: readonly ThreadMessage[], afterSeq?: number): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
     if (!msg || msg.role !== "bot") continue;
+    if (afterSeq !== undefined && msg.seq <= afterSeq) continue;
     const textParts: string[] = [];
     for (const block of msg.blocks) {
       if (block.kind === "text" && typeof block.text === "string" && block.text.trim()) {
@@ -32,6 +35,24 @@ function extractReplyText(messages: readonly ThreadMessage[]): string {
     if (textParts.length > 0) return textParts.join("\n");
   }
   return "";
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      results[idx] = await work(items[idx]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 function statusPill(status: BroadcastMatrixRow["status"]): { label: string; className: string } {
@@ -74,17 +95,33 @@ export function BroadcastResultsMatrix({
   onOpenChange: (open: boolean) => void;
   initialRows: readonly BroadcastMatrixRow[];
   rpc: ReturnType<typeof createSpaceRpc>;
-  onOpenBot?: (botId: string) => void;
+  onOpenBot?: (botId: string, spaceId?: string) => void;
 }) {
   const [rows, setRows] = useState<BroadcastMatrixRow[]>(() => [...initialRows]);
   const [copied, setCopied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const visible = usePageVisible();
   const inFlightRef = useRef(false);
+  const generationRef = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
 
   useEffect(() => {
+    generationRef.current += 1;
+    controllerRef.current?.abort();
+    inFlightRef.current = false;
+    setRefreshing(false);
     setRows([...initialRows]);
   }, [initialRows]);
+
+  useEffect(() => {
+    if (!open) {
+      controllerRef.current?.abort();
+    }
+  }, [open]);
+
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   const hasActive = useMemo(
     () => rows.some((row) => row.status === "queued" || row.status === "working"),
@@ -92,46 +129,81 @@ export function BroadcastResultsMatrix({
   );
   const pollTick = useNow(open && visible && hasActive ? 3_000 : null);
 
-  const pollStatuses = useCallback(async () => {
-    if (inFlightRef.current || rows.length === 0) return;
-    inFlightRef.current = true;
-    setRefreshing(true);
-    try {
-      const updates = await Promise.all(
-        rows.map(async (row) => {
-          if (row.status === "error") return row;
-          try {
-            const snap = await rpc.threads.get(
-              { botId: row.botId },
-              { context: { spaceId: row.spaceId } },
-            );
-            const activeRuns = activeThreadRuns(snap);
-            const running = activeRuns.some((run) => isRunWorking(run.status));
-            const reply = extractReplyText(snap.messages);
-            return {
-              ...row,
-              status: running ? ("working" as const) : ("done" as const),
-              reply: reply || row.reply,
-            };
-          } catch (error) {
-            return {
-              ...row,
-              error: error instanceof Error ? error.message : "Failed to read reply",
-            };
-          }
-        }),
-      );
-      setRows(updates);
-    } finally {
-      inFlightRef.current = false;
-      setRefreshing(false);
-    }
-  }, [rows, rpc]);
+  const pollStatuses = useCallback(
+    async (forceAll = false) => {
+      const snapshotRows = rowsRef.current;
+      if (inFlightRef.current || snapshotRows.length === 0) return;
+      inFlightRef.current = true;
+      const gen = generationRef.current;
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setRefreshing(true);
+      try {
+        const updates = await mapWithConcurrency(
+          snapshotRows,
+          MAX_POLL_CONCURRENCY,
+          async (row) => {
+            if (row.status === "error") return row;
+            if (!forceAll && row.status === "done") return row;
+            try {
+              const snap = await rpc.threads.get(
+                { botId: row.botId },
+                { context: { spaceId: row.spaceId }, signal: controller.signal },
+              );
+              const activeRuns = activeThreadRuns(snap);
+              const running = activeRuns.some(
+                (run) =>
+                  isRunWorking(run.status) ||
+                  run.status === "waiting_input" ||
+                  run.status === "waiting_takeover",
+              );
+              const reply = extractReplyText(snap.messages, row.dispatchedSeq);
+              const failedRun =
+                !running &&
+                snap.run?.status === "failed" &&
+                (!row.runId || snap.run.id === row.runId)
+                  ? snap.run
+                  : null;
+              if (failedRun) {
+                return {
+                  ...row,
+                  status: "error" as const,
+                  reply: reply || row.reply,
+                  error: failedRun.error || "Run failed",
+                };
+              }
+              return {
+                ...row,
+                status: running ? ("working" as const) : ("done" as const),
+                reply: reply || row.reply,
+                error: undefined,
+              };
+            } catch (error) {
+              if (controller.signal.aborted) return row;
+              return {
+                ...row,
+                error: error instanceof Error ? error.message : "Failed to read reply",
+              };
+            }
+          },
+        );
+        if (!controller.signal.aborted && gen === generationRef.current) {
+          setRows(updates);
+        }
+      } finally {
+        if (gen === generationRef.current) {
+          inFlightRef.current = false;
+          setRefreshing(false);
+        }
+      }
+    },
+    [rpc],
+  );
 
   useEffect(() => {
     if (!open || !visible || !hasActive) return;
-    void pollStatuses();
-  }, [open, visible, hasActive, pollTick]);
+    void pollStatuses(false);
+  }, [open, visible, hasActive, pollTick, pollStatuses]);
 
   const handleCopyMarkdown = async () => {
     const md = broadcastRowsToMarkdown(rows);
@@ -152,7 +224,7 @@ export function BroadcastResultsMatrix({
     anchor.href = url;
     anchor.download = `bondbot-broadcast-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
     anchor.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
     toast.success("Exported broadcast results CSV.");
   };
 
@@ -184,7 +256,7 @@ export function BroadcastResultsMatrix({
                 variant="outline"
                 size="sm"
                 disabled={refreshing}
-                onClick={() => void pollStatuses()}
+                onClick={() => void pollStatuses(true)}
               >
                 <RefreshCw
                   size={13}
@@ -268,7 +340,7 @@ export function BroadcastResultsMatrix({
                           aria-label={`Open ${row.botName}`}
                           onClick={() => {
                             onOpenChange(false);
-                            onOpenBot(row.botId);
+                            onOpenBot(row.botId, row.spaceId);
                           }}
                         >
                           <ExternalLink size={12} aria-hidden="true" />

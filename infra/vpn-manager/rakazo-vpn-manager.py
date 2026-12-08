@@ -150,6 +150,7 @@ LAST_GOOD_MAX_AGE = 120
 PROBE_EVERY = 60
 # A bot that stays unreachable (blocked on purpose, say) is logged once per this many failures.
 PROBE_LOG_EVERY = 25
+HOST_IP_LOCK = threading.Lock()
 HOST_IP_CACHE: dict[str, object] = {"ip": None, "country": None, "at": 0.0}
 STARTED_AT = time.time()
 
@@ -391,10 +392,6 @@ def test_profile(pid: str) -> dict:
             latency_ms=latency if result == "connected" else None,
             fail_reason=None if result == "connected" else result,
         )
-    events.invalidate_snapshot()
-    events.broadcast_change("profile_tested")
-    status = collect_tunnel_statuses([prof])[0]
-
     if result == "connected" and exit_country and prof["countryCode"] == "UN" and prof.get("owner"):
         # The file did not say where it goes: remember where the test came out.
         with LOCK:
@@ -409,6 +406,8 @@ def test_profile(pid: str) -> dict:
                 live["countryCode"] = exit_country
                 live["countryName"] = COUNTRY_NAMES.get(exit_country, exit_country)
                 prof = dict(live)
+    events.invalidate_snapshot()
+    events.broadcast_change("profile_tested")
     return {
         "profile": {
             **profile_public(prof),
@@ -575,18 +574,23 @@ def apply_iptables_policies() -> dict[str, dict]:
 
 def refresh_host_ip() -> tuple[str | None, str | None]:
     now = time.time()
-    age = now - float(HOST_IP_CACHE["at"])
-    # A failed lookup waits a minute too, so status reads never each block on a slow curl.
-    if age > 300 or (not HOST_IP_CACHE["ip"] and age > 60):
-        HOST_IP_CACHE["at"] = now
+    with HOST_IP_LOCK:
+        age = now - float(HOST_IP_CACHE["at"])
+        # A failed lookup waits a minute too, so status reads never each block on a slow curl.
+        needs_refresh = age > 300 or (not HOST_IP_CACHE["ip"] and age > 60)
+        if needs_refresh:
+            HOST_IP_CACHE["at"] = now
+    if needs_refresh:
         rc, out, _ = sh(["curl", "-4", "-s", "--max-time", "5", "https://1.1.1.1/cdn-cgi/trace"], timeout=8)
         if rc == 0 and out:
             info = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
             ip = info.get("ip")
             loc = valid_country(info.get("loc"))
             if ip and re.fullmatch(r"[0-9.]{7,15}", ip):
-                HOST_IP_CACHE.update(ip=ip, country=loc, at=now)
-    return HOST_IP_CACHE["ip"], HOST_IP_CACHE["country"]  # type: ignore[return-value]
+                with HOST_IP_LOCK:
+                    HOST_IP_CACHE.update(ip=ip, country=loc, at=now)
+    with HOST_IP_LOCK:
+        return HOST_IP_CACHE["ip"], HOST_IP_CACHE["country"]  # type: ignore[return-value]
 
 
 def list_bot_containers_checked() -> tuple[bool, dict[str, str]]:
@@ -737,8 +741,11 @@ def probe_bridges(target_bridges: set[str] | None = None) -> None:
                 results[b] = dict(good)
         if target_bridges is None:
             # Bots that stopped leave the list; ones not due this pass keep their last result.
-            for b in set(PROBE_CACHE) - set(containers):
-                del PROBE_CACHE[b]
+            stale_bridges = (set(PROBE_CACHE) | set(LAST_GOOD) | set(PROBE_FAILS)) - set(containers)
+            for b in stale_bridges:
+                PROBE_CACHE.pop(b, None)
+                LAST_GOOD.pop(b, None)
+                PROBE_FAILS.pop(b, None)
         PROBE_CACHE.update(results)
 
 
@@ -918,6 +925,8 @@ def reconcile_bridges(desired: dict[str, dict]) -> dict:
                 continue
             if profile_id:
                 next_bridges[bridge] = {"profile": str(profile_id), "locked": locked}
+            elif locked:
+                next_bridges[bridge] = {"profile": None, "locked": True}
         # Locks are a union: only an explicit payload entry may change or unlock a bridge.
         for bridge, cfg in previous.items():
             if bridge not in explicit and cfg.get("locked"):

@@ -38,6 +38,17 @@ export async function expireVoiceNoteAudio(
   let removed = 0;
   let cursor: { id: string; createdAt: Date } | null = null;
 
+  const actorCache = new Map<string, Promise<Actor>>();
+  const cachedActorFor = (row: { userId: string; spaceId: string }) => {
+    const key = `${row.spaceId}:${row.userId}`;
+    let pending = actorCache.get(key);
+    if (!pending) {
+      pending = actorFor(row);
+      actorCache.set(key, pending);
+    }
+    return pending;
+  };
+
   for (let page = 0; page < EXPIRY_MAX_PAGES && removed < EXPIRY_BATCH_SIZE; page += 1) {
     const rows = await runAsSystem("voice note: find expired audio", () =>
       deps.prisma.artifact.findMany({
@@ -80,7 +91,7 @@ export async function expireVoiceNoteAudio(
       if (removed >= EXPIRY_BATCH_SIZE) break;
       if (unfinishedIds.has(row.id)) continue;
       try {
-        const actor = await actorFor(row);
+        const actor = await cachedActorFor(row);
         await runAsTenant(actor, () => deleteFamily(actor, row.id));
         clearedIds.push(row.id);
         removed += 1;

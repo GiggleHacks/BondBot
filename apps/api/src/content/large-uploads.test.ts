@@ -45,10 +45,14 @@ async function setup(options: Partial<LargeUploadDeps> = {}) {
       return row;
     },
   };
+  const bot = {
+    findFirst: async () => ({ conversationMode: "shared" }),
+  };
   const prisma = {
     artifact,
+    bot,
     $transaction: async (work: (tx: unknown) => unknown) =>
-      work({ artifact, $queryRaw: async () => [] }),
+      work({ artifact, bot, $queryRaw: async () => [] }),
   } as unknown as PrismaClient;
   const artifacts = new LocalArtifactStore(dataDir);
   const deps: LargeUploadDeps = {

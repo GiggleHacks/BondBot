@@ -56,6 +56,12 @@ function statusPillClass(status: FleetBotStatus): string {
   }
 }
 
+function isBotWorking(bot: FleetBotSummary): boolean {
+  if (bot.status === "working") return true;
+  const raw = bot.rawStatus?.toLowerCase();
+  return raw === "running" || raw === "queued" || raw === "working" || raw === "thinking";
+}
+
 function statusLabel(status: FleetBotStatus): string {
   switch (status) {
     case "working":
@@ -105,16 +111,17 @@ export function MissionControlModal({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return overview.bots.filter((bot) => {
-      if (filter === "working" && bot.status !== "working") return false;
+      if (filter === "working" && !isBotWorking(bot)) return false;
       if (filter === "needs_you" && bot.status !== "needs_you" && bot.needsYouCount === 0)
         return false;
       if (filter === "vpn_alert" && bot.status !== "vpn_alert" && !bot.vpnAlert) return false;
       if (filter === "idle" && bot.status !== "idle") return false;
       if (!q) return true;
+      const local = localBotsById.get(bot.botId);
       const haystack = [
         bot.name,
         bot.spaceName,
-        bot.model,
+        bot.model || local?.modelId,
         bot.activeToolStep,
         bot.vpnCountryName,
         bot.vpnCountryCode,
@@ -125,7 +132,7 @@ export function MissionControlModal({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [overview.bots, filter, query]);
+  }, [overview.bots, filter, query, localBotsById]);
 
   async function handleStopBot(bot: FleetBotSummary) {
     if (stoppingIds.has(bot.botId)) return;
@@ -299,7 +306,9 @@ export function MissionControlModal({
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-label text-muted-foreground">
-                        <span className="block max-w-36 truncate">{bot.model || "Default"}</span>
+                        <span className="block max-w-36 truncate">
+                          {bot.model || local?.modelId || "Default"}
+                        </span>
                       </td>
                       <td className="px-3 py-2.5">
                         {bot.vpnAlert ? (
@@ -351,7 +360,7 @@ export function MissionControlModal({
                             <ExternalLink size={12} aria-hidden="true" />
                             <span>Chat</span>
                           </Button>
-                          {bot.status === "working" ? (
+                          {isBotWorking(bot) ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -369,11 +378,16 @@ export function MissionControlModal({
                             type="button"
                             variant="ghost"
                             size="xs"
+                            disabled={!local}
                             onClick={() => {
                               onOpenChange(false);
                               onOpenInMultiview(bot.botId);
                             }}
-                            title="Open in Multiview"
+                            title={
+                              local
+                                ? "Open in Multiview"
+                                : "Switch to this Space to open in Multiview"
+                            }
                           >
                             <LayoutGrid size={12} aria-hidden="true" />
                             <span>Tile</span>

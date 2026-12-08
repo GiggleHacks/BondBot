@@ -23,6 +23,7 @@ const bot: SpaceBot = {
   runErrorId: null,
   modelProvider: null,
   modelId: null,
+  conversationMode: "shared",
 };
 const group: SpaceGroup = {
   ...common,

@@ -56,8 +56,9 @@ export function finishCheckSteps(messages: readonly Message[]): FinishCheckStep[
 
 /** Messages that arrived during the run, such as the person's steering, without Rakazo's own notes. */
 export function finishCheckLaterMessages(messages: readonly Message[]): string[] {
-  return messages.flatMap((message) => {
-    if (message.role !== "user") return [];
+  // Index 0 is the initial prompt that started the run (already shown in <request>).
+  return messages.flatMap((message, index) => {
+    if (index === 0 || message.role !== "user") return [];
     const text =
       typeof message.content === "string"
         ? message.content
@@ -92,7 +93,9 @@ export async function checkFinish(
     getLogger().info("model.finish_check", {
       runId,
       rubric: FINISH_CHECK_RUBRIC_VERSION,
-      verdict: verdict?.verdict ?? (checkSignal.aborted ? "timeout" : "unreadable"),
+      verdict:
+        verdict?.verdict ??
+        (signal.aborted ? "aborted" : checkSignal.aborted ? "timeout" : "unreadable"),
       continuations: input.continuations,
     });
     return verdict;

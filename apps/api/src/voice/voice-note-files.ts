@@ -1,8 +1,11 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { hasNoNulByte, isStepScreenshotMimeType } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { HIDDEN_ARTIFACT_MIME_TYPES } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
+import { privateMemberFor } from "../content/artifacts.js";
 import { readBoundedBody } from "../http/http-body.js";
 import { VoiceNoteRequestError } from "./voice-note-errors.js";
 
@@ -45,8 +48,8 @@ export async function readCompanionText(dir: string): Promise<string | undefined
 
 const MAX_COMPANION_TEXT_CHARS = 100_000;
 const CompanionBody = z.object({
-  companionArtifactIds: z.array(z.string().min(1).max(80)).max(8).optional(),
-  text: z.string().max(MAX_COMPANION_TEXT_CHARS).optional(),
+  companionArtifactIds: z.array(z.string().min(1).max(80).refine(hasNoNulByte)).max(8).optional(),
+  text: z.string().max(MAX_COMPANION_TEXT_CHARS).refine(hasNoNulByte).optional(),
 });
 
 /** Validates and persists companion attachments and draft text beside the note's parts. */
@@ -85,12 +88,24 @@ export async function saveVoiceNoteCompanions(
     }
     const found = await deps.prisma.artifact.findMany({
       where: { id: { in: ids }, spaceId: actor.spaceId, userId: actor.userId },
-      select: { id: true, botId: true, groupId: true },
+      select: { id: true, botId: true, groupId: true, memberUserId: true, mimeType: true },
     });
+    const expectedMemberUserId =
+      !row.groupId && row.botId ? await privateMemberFor(deps.prisma, actor, row.botId) : null;
     const ok = ids.every((id) => {
       const artifact = found.find((item) => item.id === id);
       if (!artifact) return false;
-      return row.groupId ? artifact.groupId === row.groupId : artifact.botId === row.botId;
+      if (
+        isStepScreenshotMimeType(artifact.mimeType) ||
+        HIDDEN_ARTIFACT_MIME_TYPES.includes(artifact.mimeType)
+      )
+        return false;
+      if (row.groupId) return artifact.groupId === row.groupId;
+      return (
+        artifact.groupId === null &&
+        artifact.botId === row.botId &&
+        (artifact.memberUserId ?? null) === expectedMemberUserId
+      );
     });
     if (!ok) {
       throw new VoiceNoteRequestError(400, "Those files cannot be sent with this voice note.");

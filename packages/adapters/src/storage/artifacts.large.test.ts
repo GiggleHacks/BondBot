@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ArtifactTooLargeError, LocalArtifactStore } from "./artifacts.js";
 
 const dirs: string[] = [];
-const context = { spaceId: "space-1" } as never;
+const context = { spaceId: "space-1", signal: new AbortController().signal } as never;
 
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -58,7 +58,7 @@ describe("LocalArtifactStore streaming", () => {
     const bytes = randomBytes(300_000);
 
     const { id } = await store.putStream(
-      { name: "clip.mp4", mimeType: "video/mp4", content: pieces(bytes, 70_000) },
+      { name: "clip.mp4", mimeType: "video/mp4", bytes: pieces(bytes, 70_000) },
       context,
     );
 
@@ -70,7 +70,7 @@ describe("LocalArtifactStore streaming", () => {
   it("refuses to read a file over the memory cap whole", async () => {
     const store = new LocalArtifactStore(await root(), undefined, 1000);
     const { id } = await store.putStream(
-      { name: "clip.mp4", mimeType: "video/mp4", content: pieces(randomBytes(5000), 1000) },
+      { name: "clip.mp4", mimeType: "video/mp4", bytes: pieces(randomBytes(5000), 1000) },
       context,
     );
 
@@ -86,7 +86,7 @@ describe("LocalArtifactStore streaming", () => {
     }
 
     await expect(
-      store.putStream({ name: "a.mp4", mimeType: "video/mp4", content: broken() }, context),
+      store.putStream({ name: "a.mp4", mimeType: "video/mp4", bytes: broken() }, context),
     ).rejects.toThrow("gone");
     expect(await readdir(path.join(dir, "artifacts", "space-1"))).toEqual([]);
   });

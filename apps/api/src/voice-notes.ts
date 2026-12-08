@@ -653,7 +653,17 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
       lastAudioExpiry = Date.now();
       const removed = await expireVoiceNoteAudio(
         deps,
-        actorFor,
+        async (row) => {
+          const user = await runAsSystem("voice note: expired audio owner", () =>
+            deps.prisma.user.findUnique({ where: { id: row.userId }, select: { email: true } }),
+          );
+          return {
+            userId: row.userId,
+            spaceId: row.spaceId,
+            email: user?.email ?? "",
+            isDeploymentOwner: false,
+          };
+        },
         (actor, familyId) => deleteArtifactFamily(deps, actor, { familyId }),
         (error) =>
           log.warn("expired voice note audio was not removed", {

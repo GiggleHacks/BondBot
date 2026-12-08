@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot as createReactRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spaceQueries } from "../../../lib/query/query";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
 
@@ -28,6 +29,9 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => rpcMocks.catalog),
     },
     me: vi.fn(async () => rpcMocks.me),
+    spacePolicy: {
+      get: vi.fn(() => new Promise(() => undefined)),
+    },
   };
   return {
     rpc,
@@ -35,12 +39,6 @@ vi.mock("../../../lib/query/rpc", () => {
     createSpaceRpc: () => rpc,
     selectedSpaceId: () => null,
   };
-});
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 
 import { CreateBotDialog } from "./create-bot-dialog";
@@ -238,6 +236,18 @@ describe("CreateBotDialog", () => {
   it("offers an upload with instructions when there is no VPN file yet", async () => {
     await render(async () => undefined, "organic", vpnWith([]));
     expect(document.body.textContent).toContain("Connect through a VPN");
+  });
+
+  it("keeps a member from creating a bot in a Space where only its owner can", async () => {
+    queryClient.setQueryData(spaceQueries(null, "space-b").spacePolicy.get.queryKey(), {
+      model: null,
+      membersCreateBots: false,
+      allowedTools: null,
+      canEdit: false,
+    });
+    await render(async () => undefined, "organic", undefined, twoSpaces, "space-b");
+    await typeName("Scout");
+    expect(button("Create").disabled).toBe(true);
   });
 
   it("creates only once the name is not blank", async () => {
@@ -530,10 +540,12 @@ it("retains the preview identity and colour through rerenders and a retry", asyn
   expect(second.color?.toUpperCase()).toBe(colour?.toUpperCase());
 });
 
+let queryClient: QueryClient;
+
 /** Saves need a query client; each root gets its own. */
 function createRoot(container: Element) {
   const root = createReactRoot(container);
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return {

@@ -70,6 +70,9 @@ describe("parseFinishCheckVerdict", () => {
     expect(
       parseFinishCheckVerdict('Sure.\n```json\n{"verdict":"continue","missing":" Do 3-5. "}\n```'),
     ).toEqual({ verdict: "continue", missing: "Do 3-5." });
+    expect(
+      parseFinishCheckVerdict('Checked {a, b} in output, verdict: {"verdict":"done"}'),
+    ).toEqual({ verdict: "done" });
   });
 
   it("gives nothing for an unreadable answer or a continue with nothing to do", () => {

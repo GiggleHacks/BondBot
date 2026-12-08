@@ -270,6 +270,7 @@ export function describeToolActivity(
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
+  if (toolName === "suggest_team_learning") return "Suggesting a team learning";
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
@@ -643,7 +644,7 @@ function toAgentTool(
   if (!sequential && !viaUseTool) {
     host.batchCoordinator?.registerTool(exposedName, executeDirect);
   }
-  return {
+  const agentTool: AgentTool = {
     name: exposedName,
     label: tool.name,
     description: tool.description,
@@ -766,6 +767,26 @@ function toAgentTool(
         ? host.batchCoordinator.runOrAwait(toolCallId, params, executeDirect)
         : executeDirect(toolCallId, params),
   };
+  // Pi runs a batch's calls at once; messages to the person still arrive in the order sent,
+  // and a question or takeover pauses the turn only once the messages before it are out.
+  const { execute } = agentTool;
+  if (tool.name === "ask_user" || tool.name === "request_takeover")
+    return {
+      ...agentTool,
+      execute: (...args) => (host.messageOrder ?? Promise.resolve()).then(() => execute(...args)),
+    };
+  if (tool.name !== "message_user") return agentTool;
+  return {
+    ...agentTool,
+    execute: (...args) => {
+      const result = (host.messageOrder ?? Promise.resolve()).then(() => execute(...args));
+      host.messageOrder = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+  };
 }
 
 function isAgentToolExecutionResult(result: unknown): result is AgentToolExecutionResult {
@@ -847,6 +868,8 @@ export interface ToolHost {
   foundConnectorTools?: Map<string, string>;
   /** Coordinates partial-parallel tool execution in mixed batches containing sequential tools. */
   batchCoordinator?: PartialParallelToolBatchCoordinator;
+  /** The latest message_user call, which the next one waits for. */
+  messageOrder?: Promise<void>;
 }
 
 export function toolCallBudgetExceededMessage(limit: number) {

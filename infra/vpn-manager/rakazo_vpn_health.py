@@ -5,6 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import ipaddress
 import re
+import time
 
 from rakazo_vpn_profiles import parse_trace
 
@@ -131,6 +132,7 @@ def probe_tunnels(
     sh_fn,
     now: float,
     lock,
+    active_profiles: dict | None = None,
 ) -> None:
     """Probe due WireGuard interfaces through trace_through and record whether they pass traffic."""
     active_ids = {p["id"] for p in profiles}
@@ -148,6 +150,7 @@ def probe_tunnels(
     if not due:
         return
 
+    started = time.monotonic()
     outcomes: dict[str, tuple[bool, str | None, str | None, int | None, str | None]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         futs = {pool.submit(trace_through, sh_fn, p["iface"], 4): p["id"] for p in due}
@@ -163,13 +166,16 @@ def probe_tunnels(
             except Exception:
                 outcomes[pid] = (False, None, None, None, "probe_error")
 
+    recorded_at = now + (time.monotonic() - started)
     with lock:
         for pid, (ok, exit_ip, exit_country, latency, reason) in outcomes.items():
+            if active_profiles is not None and pid not in active_profiles:
+                continue
             record_tunnel_probe(
                 cache,
                 pid,
                 ok,
-                now,
+                recorded_at,
                 exit_ip=exit_ip,
                 exit_country=exit_country,
                 latency_ms=latency,

@@ -18,7 +18,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { isEditableTarget } from "../shell-shortcuts";
 import type { FleetInboxItem, FleetInboxKind, FleetInboxRisk } from "./fleet-api";
@@ -88,18 +88,24 @@ export function ApprovalsInboxDrawer({
 }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [resolving, setResolving] = useState(false);
+  const resolvingRef = useRef(false);
 
   const clampedIndex = items.length === 0 ? 0 : Math.min(selectedIndex, items.length - 1);
   const selectedItem = items[clampedIndex] ?? null;
 
   const lowRiskItems = useMemo(
-    () => items.filter((item) => item.risk === "low" && item.kind !== "captcha_takeover"),
+    () =>
+      items.filter(
+        (item) =>
+          item.risk === "low" && item.kind !== "captcha_takeover" && item.kind !== "tool_question",
+      ),
     [items],
   );
 
   const resolveBatch = useCallback(
     async (targets: readonly FleetInboxItem[], decision: "approve" | "deny") => {
-      if (targets.length === 0 || resolving) return;
+      if (targets.length === 0 || resolvingRef.current) return;
+      resolvingRef.current = true;
       setResolving(true);
       try {
         const result = await resolveFleetInboxItems(
@@ -130,10 +136,24 @@ export function ApprovalsInboxDrawer({
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Could not resolve inbox item");
       } finally {
+        resolvingRef.current = false;
         setResolving(false);
       }
     },
-    [onItemsResolved, onRefresh, resolving],
+    [onItemsResolved, onRefresh],
+  );
+
+  const approveItem = useCallback(
+    (item: FleetInboxItem) => {
+      // Tool questions require answering specific fields in the bot's chat thread.
+      if (item.kind === "tool_question" && item.botId) {
+        onOpenChange(false);
+        onTakeoverBot(item.botId, item.spaceId);
+        return;
+      }
+      void resolveBatch([item], "approve");
+    },
+    [onOpenChange, onTakeoverBot, resolveBatch],
   );
 
   useEventListener(open ? window : null, "keydown", (event) => {
@@ -143,14 +163,14 @@ export function ApprovalsInboxDrawer({
     if (key === "j" || event.key === "ArrowDown") {
       if (items.length === 0) return;
       event.preventDefault();
-      setSelectedIndex((prev) => Math.min(items.length - 1, prev + 1));
+      setSelectedIndex((prev) => Math.min(items.length - 1, Math.min(prev, items.length - 1) + 1));
     } else if (key === "k" || event.key === "ArrowUp") {
       if (items.length === 0) return;
       event.preventDefault();
-      setSelectedIndex((prev) => Math.max(0, prev - 1));
+      setSelectedIndex((prev) => Math.max(0, Math.min(prev, items.length - 1) - 1));
     } else if (key === "a" && selectedItem) {
       event.preventDefault();
-      void resolveBatch([selectedItem], "approve");
+      approveItem(selectedItem);
     } else if (key === "d" && selectedItem) {
       event.preventDefault();
       void resolveBatch([selectedItem], "deny");
@@ -330,11 +350,11 @@ export function ApprovalsInboxDrawer({
                         disabled={resolving}
                         onClick={(event) => {
                           event.stopPropagation();
-                          void resolveBatch([item], "approve");
+                          approveItem(item);
                         }}
                       >
                         <Check size={12} aria-hidden="true" />
-                        <span>Approve</span>
+                        <span>{item.kind === "tool_question" ? "Answer" : "Approve"}</span>
                       </Button>
                     </div>
                   </div>
