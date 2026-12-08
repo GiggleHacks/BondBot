@@ -39,7 +39,6 @@ import {
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
 import { StampTime } from "../../../components/messages/StampTime";
-import { messagePublishedAt } from "../../../lib/chat/sparse-stamp-fields";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useSave } from "../../../lib/query/query";
@@ -130,7 +129,7 @@ function MessageActions({
   else if (speakerName) groupLabel = t`Message actions, ${speakerName}`;
   else if (when) groupLabel = t`Message actions, ${when}`;
   // The exact time lives in the details: beside the actions on hover or focus, in More on touch.
-  const exactAt = messagePublishedAt(message) ?? message.createdAt;
+  const exactAt = message.createdAt;
   const sentLabel = t`Sent at`;
   const messageText = copyableMessageText(message);
   const copied = copiedNow && copiedText === messageText;

@@ -2,7 +2,12 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
 import type { ToolActivityTiming } from "@rakazo/core";
-import { formatCompactDuration, toolActivityStamp, toolCallStamp } from "@rakazo/core";
+import {
+  formatCompactDuration,
+  stepsBlockTiming,
+  toolActivityStamp,
+  toolCallStamp,
+} from "@rakazo/core";
 import {
   Collapsible,
   CollapsibleContent,
@@ -11,7 +16,6 @@ import {
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, useEffect, useState } from "react";
-import { stepCalls, stepsBlockTiming } from "../../lib/chat/sparse-stamp-fields";
 import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import { toolKind } from "../../lib/chat/tool-kind";
 import { StampTime } from "./StampTime";
@@ -39,7 +43,7 @@ function useLiveNow(live: boolean): number {
 /** Clocks for this step's own slow calls; a repeat row never gets one for its combined time. */
 function SlowCallStamps({ step, now }: { step: ToolStep; now: number }) {
   const { t } = useLingui();
-  const calls = stepCalls(step);
+  const calls = step.callTimes ?? [];
   const stamps = calls.flatMap((call, index) => {
     const at = toolCallStamp(call, now);
     if (!at) return [];

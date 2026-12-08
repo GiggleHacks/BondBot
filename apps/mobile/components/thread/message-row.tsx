@@ -20,6 +20,7 @@ import {
   selectableMessageText,
   skippableMessageImages,
   speechFromBlocks,
+  visibleReplyStamp,
 } from "@rakazo/core";
 import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { typeScale } from "@rakazo/ui-tokens";
@@ -43,11 +44,7 @@ import { hasQuotableText, messageHasInlineControls } from "../../lib/messages/me
 import { messageRowLayout } from "../../lib/messages/message-row-layout";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { selectableTextFromMarkdown } from "../../lib/messages/selectable-text";
-import {
-  fullStampLabel,
-  messageExactTime,
-  visibleReplyStamp,
-} from "../../lib/messages/sparse-stamps";
+import { fullStampLabel, messageExactTime } from "../../lib/messages/sparse-stamps";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
@@ -484,7 +481,7 @@ export const MessageRow = memo(function MessageRow({
         : message,
     [message],
   );
-  const replyAt = visibleReplyStamp(message, previousAt, separator);
+  const replyAt = visibleReplyStamp(message, { previousAt, separated: separator });
   const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);

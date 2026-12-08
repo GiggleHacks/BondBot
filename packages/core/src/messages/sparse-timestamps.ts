@@ -1,3 +1,5 @@
+import type { MessageBlock } from "@rakazo/contracts";
+
 /** A single call at least this long gets its own clock in expanded tool activity. */
 export const SPARSE_STAMP_CALL_THRESHOLD_MS = 180_000;
 /** A tools-free reply this long after the previous visible item gets a visible time. */
@@ -90,4 +92,48 @@ export function toolActivityTimes(
     if (finishedAt === null || end > Date.parse(finishedAt)) finishedAt = call.finishedAt!;
   }
   return { startedAt, finishedAt };
+}
+
+type StepsBlock = Extract<MessageBlock, { kind: "steps" }>;
+
+/** A steps block's header lifecycle: running while live, else its worst outcome, timed by its calls. */
+export function stepsBlockTiming(block: StepsBlock, live: boolean): ToolActivityTiming {
+  return {
+    status: live ? "running" : stepsOutcome(block.steps),
+    ...toolActivityTimes(block.steps),
+  };
+}
+
+function stepsOutcome(
+  steps: StepsBlock["steps"],
+): Exclude<ToolActivityTiming["status"], "running"> {
+  if (steps.some((step) => step.outcomes?.stopped)) return "stopped";
+  if (steps.some((step) => step.outcomes?.failed)) return "failed";
+  return "succeeded";
+}
+
+/** When the message's tool activity last finished, the reply's anchor; null when unrecorded. */
+function lastToolFinishedAt(blocks: readonly MessageBlock[]): string | null {
+  let last: string | null = null;
+  for (const block of blocks) {
+    if (block.kind === "steps") last = toolActivityTimes(block.steps).finishedAt ?? last;
+  }
+  return last;
+}
+
+/**
+ * A finished bot reply's visible time. `createdAt` is the publish time (the finalize transaction),
+ * so a time separator directly above already shows it. A streaming `progress:` message has none yet.
+ */
+export function visibleReplyStamp(
+  message: { id: string; role: string; createdAt?: string; blocks: readonly MessageBlock[] },
+  context: { previousAt?: string; separated?: boolean },
+): string | null {
+  if (context.separated || message.role !== "bot" || message.id.startsWith("progress:"))
+    return null;
+  if (!message.blocks.some((block) => block.kind === "text")) return null;
+  return replyStamp(
+    { publishedAt: message.createdAt },
+    { toolFinishedAt: lastToolFinishedAt(message.blocks), previousItemAt: context.previousAt },
+  );
 }

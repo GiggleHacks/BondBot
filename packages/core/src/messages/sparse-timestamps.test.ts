@@ -1,11 +1,14 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   formatStampTime,
   replyStamp,
   SPARSE_STAMP_CALL_THRESHOLD_MS,
+  stepsBlockTiming,
   toolActivityStamp,
   toolActivityTimes,
   toolCallStamp,
+  visibleReplyStamp,
 } from "./sparse-timestamps.js";
 
 const START = Date.parse("2026-12-07T18:00:00.000Z");
@@ -170,5 +173,80 @@ describe("toolActivityTimes", () => {
       toolActivityTimes([{ callTimes: [{ startedAt: iso(0), finishedAt: iso(1) }] }, {}]),
     ).toEqual({ startedAt: iso(0), finishedAt: null });
     expect(toolActivityTimes([{}])).toEqual({ startedAt: null, finishedAt: null });
+  });
+});
+
+describe("stepsBlockTiming", () => {
+  const block = (outcomes?: { failed?: number; stopped?: number }) =>
+    ({
+      kind: "steps",
+      steps: [
+        {
+          label: "Shell",
+          count: 1,
+          outcomes,
+          callTimes: [{ startedAt: iso(0), finishedAt: iso(9_000) }],
+        },
+      ],
+    }) as Extract<MessageBlock, { kind: "steps" }>;
+  it("is running while live and otherwise takes the worst outcome, timed by its calls", () => {
+    expect(stepsBlockTiming(block(), true)).toEqual({
+      status: "running",
+      startedAt: iso(0),
+      finishedAt: iso(9_000),
+    });
+    expect(stepsBlockTiming(block(), false).status).toBe("succeeded");
+    expect(stepsBlockTiming(block({ failed: 1 }), false).status).toBe("failed");
+    expect(stepsBlockTiming(block({ failed: 1, stopped: 1 }), false).status).toBe("stopped");
+  });
+});
+
+describe("visibleReplyStamp", () => {
+  const MIN = 60_000;
+  const reply = (createdAt: string, toolEnd?: string, id = "m1") => ({
+    id,
+    role: "bot",
+    createdAt,
+    blocks: [
+      ...(toolEnd
+        ? [
+            {
+              kind: "steps",
+              steps: [
+                {
+                  label: "Shell",
+                  count: 1,
+                  callTimes: [{ startedAt: iso(0), finishedAt: toolEnd }],
+                },
+              ],
+            },
+          ]
+        : []),
+      { kind: "text", text: "Done." },
+    ] as MessageBlock[],
+  });
+  it("shows a reply published in a later minute than its tools finished", () => {
+    expect(visibleReplyStamp(reply(iso(46 * MIN), iso(45 * MIN)), {})).toBe(iso(46 * MIN));
+    expect(visibleReplyStamp(reply(iso(45 * MIN + 30_000), iso(45 * MIN)), {})).toBeNull();
+  });
+  it("shows a tools-free reply only after a three-minute gap", () => {
+    expect(visibleReplyStamp(reply(iso(10 * MIN)), { previousAt: iso(7 * MIN) })).toBe(
+      iso(10 * MIN),
+    );
+    expect(visibleReplyStamp(reply(iso(10 * MIN - 1)), { previousAt: iso(7 * MIN) })).toBeNull();
+  });
+  it("skips separated, streaming, user and legacy-tool replies", () => {
+    const late = reply(iso(46 * MIN), iso(45 * MIN));
+    expect(visibleReplyStamp(late, { separated: true })).toBeNull();
+    expect(visibleReplyStamp({ ...late, id: "progress:r1" }, {})).toBeNull();
+    expect(visibleReplyStamp({ ...late, role: "user" }, {})).toBeNull();
+    const legacy = {
+      ...late,
+      blocks: [
+        { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
+        { kind: "text", text: "x" },
+      ] as MessageBlock[],
+    };
+    expect(visibleReplyStamp(legacy, {})).toBeNull();
   });
 });

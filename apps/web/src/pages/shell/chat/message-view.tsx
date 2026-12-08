@@ -18,7 +18,8 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
-  replyStamp,
+  stepsBlockTiming,
+  visibleReplyStamp,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import {
@@ -54,11 +55,6 @@ import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { authClient } from "../../../lib/auth/auth";
-import {
-  lastToolFinishedAt,
-  messagePublishedAt,
-  stepsBlockTiming,
-} from "../../../lib/chat/sparse-stamp-fields";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -270,7 +266,7 @@ export const MessageView = memo(function MessageView({
     </div>
   ) : null;
   const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
-  const replyAt = visibleReplyStamp(message, isLive, previousAt, separated);
+  const replyAt = visibleReplyStamp(message, { previousAt, separated });
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -1033,24 +1029,4 @@ export function ReasoningBlock({ reasoning, live = false }: { reasoning: string;
       />
     </div>
   );
-}
-
-/** A reply's own clock: only when it lands apart from its tool anchor or after a pause. */
-export function visibleReplyStamp(
-  message: ThreadMessage,
-  live: boolean,
-  previousAt: string | undefined,
-  separated: boolean | undefined,
-): string | null {
-  if (live || message.role !== "bot" || !message.blocks.some((block) => block.kind === "text")) {
-    return null;
-  }
-  const at = replyStamp(
-    { publishedAt: messagePublishedAt(message) },
-    { toolFinishedAt: lastToolFinishedAt(message.blocks), previousItemAt: previousAt },
-  );
-  if (!at) return null;
-  // The separator above already shows this minute.
-  const minute = (iso: string) => Math.floor(new Date(iso).getTime() / 60_000);
-  return separated && message.createdAt && minute(at) === minute(message.createdAt) ? null : at;
 }
