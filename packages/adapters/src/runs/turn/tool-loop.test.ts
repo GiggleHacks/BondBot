@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { observationToolResult } from "../../computers/screens/computer-tools.js";
+import type { RunContext } from "../assembly/run-context.js";
+import { nudgeRepeatingCalls } from "./run-turn-tools.js";
 import type { LoopGuardStreak } from "./tool-loop.js";
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
   isLoopGuardStopText,
+  LOOP_GUARD_NUDGE_EVERY,
+  loopGuardNudge,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
@@ -572,5 +576,69 @@ describe("overLimitStopText", () => {
     expect(text).toContain("with too many actions 4 times in a row");
     expect(text).not.toContain("same input");
     expect(isLoopGuardStopText(text)).toBe(true);
+  });
+});
+
+describe("loop-guard nudges", () => {
+  /** Runs `call(n)` through the guard the way the run loop does; returns the notes and the stop. */
+  function nudgesUntilStop(call: (n: number) => { args: unknown; result: string }) {
+    const state = { toolCallStreak: { key: undefined, count: 0 } } as RunContext["state"];
+    let previous: string | undefined;
+    for (let n = 1; n <= 60; n += 1) {
+      const { args, result } = call(n);
+      const guard = advanceToolCallLoopGuard(state.toolCallStreak, "shell", args, previous, n);
+      state.toolCallStreak = guard.streak;
+      if (guard.stuck) return { stoppedAt: n, notes: state.runNotes ?? [] };
+      nudgeRepeatingCalls({ state }, "shell");
+      previous = result;
+    }
+    return { stoppedAt: undefined, notes: state.runNotes ?? [] };
+  }
+
+  it("nudges a succeeding sequence to batch before the guard stops it", () => {
+    const { stoppedAt, notes } = nudgesUntilStop((n) => ({
+      args: { command: `sed -n ${n}p big.log` },
+      result: answer(`line ${n}`),
+    }));
+    expect(stoppedAt).toBe(25);
+    expect(notes).toHaveLength(Math.floor(24 / LOOP_GUARD_NUDGE_EVERY));
+    expect(notes[0]).toContain("Automated message from Rakazo");
+    expect(notes[0]).toContain(
+      `shell ${LOOP_GUARD_NUDGE_EVERY} times in a row with nearly the same input`,
+    );
+  });
+
+  it("nudges polling that keeps getting the same answer", () => {
+    const { notes } = nudgesUntilStop(() => ({
+      args: { command: "cat status" },
+      result: answer("pending"),
+    }));
+    expect(notes[0]).toContain("with the same input");
+  });
+
+  it("still stops a repeated failure at once, with no nudge", () => {
+    const { stoppedAt, notes } = nudgesUntilStop(() => ({
+      args: { command: "./missing.sh" },
+      result: failure(),
+    }));
+    expect(stoppedAt).toBe(6);
+    expect(notes).toEqual([]);
+  });
+
+  it("earns no nudge while short or failing, and a new one after the run breaks", () => {
+    expect(loopGuardNudge({ key: "a", count: LOOP_GUARD_NUDGE_EVERY - 1 }).level).toBe(0);
+    expect(loopGuardNudge({ key: "a", count: LOOP_GUARD_NUDGE_EVERY }).level).toBe(1);
+    expect(loopGuardNudge({ key: "a", count: LOOP_GUARD_NUDGE_EVERY, failures: 1 }).level).toBe(0);
+    const state = {
+      toolCallStreak: { key: "a", count: LOOP_GUARD_NUDGE_EVERY },
+    } as RunContext["state"];
+    nudgeRepeatingCalls({ state }, "shell");
+    nudgeRepeatingCalls({ state }, "shell");
+    expect(state.runNotes).toHaveLength(1);
+    state.toolCallStreak = { key: "b", count: 1 };
+    nudgeRepeatingCalls({ state }, "shell");
+    state.toolCallStreak = { key: "b", count: LOOP_GUARD_NUDGE_EVERY };
+    nudgeRepeatingCalls({ state }, "shell");
+    expect(state.runNotes).toHaveLength(2);
   });
 });

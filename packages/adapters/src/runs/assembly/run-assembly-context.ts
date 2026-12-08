@@ -163,6 +163,8 @@ export async function createRunContext(
     },
     toolCallStreak: { key: undefined, count: 0 },
     overLimitActionCalls: 0,
+    loopGuardNudges: 0,
+    runNotes: [],
     toolResults: new Map(),
     tainted: initiallyTainted,
     taintedBeyondOwnComputer: initiallyTainted,

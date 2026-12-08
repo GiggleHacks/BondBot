@@ -395,6 +395,7 @@ function modelTurnRequest(
       );
       return audited;
     },
+    claimRunNotes: () => state.runNotes?.splice(0) ?? [],
     claimSteering: (seenIds) =>
       claimRunSteering(
         deps,
