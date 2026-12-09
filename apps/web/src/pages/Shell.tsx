@@ -225,8 +225,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const attachSidebarScrollRef = useCallback(
     (node: HTMLDivElement | null) => {
       sidebarScrollElRef.current = node;
-      if (typeof sidebarScrollRef === "function") sidebarScrollRef(node);
-      else if (sidebarScrollRef) sidebarScrollRef.current = node;
+      if (typeof sidebarScrollRef === "function") return sidebarScrollRef(node);
+      if (sidebarScrollRef) sidebarScrollRef.current = node;
     },
     [sidebarScrollRef],
   );

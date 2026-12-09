@@ -93,6 +93,7 @@ function measureRosterRows(container: HTMLDivElement, containerRect: DOMRect): C
     const id = el.dataset.rosterBotId;
     if (!id) continue;
     const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
     rows.push({
       id,
       rect: {
@@ -141,6 +142,7 @@ export function useBulkBotSelection({
 
   const clearSelection = useCallback(() => {
     marqueeSessionRef.current = null;
+    suppressNextClickRef.current = false;
     setMarqueeActive(false);
     setMarqueeRect(null);
     setExternalMarqueeRect(null);
@@ -193,6 +195,7 @@ export function useBulkBotSelection({
       event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
       activeBotId?: string,
     ): boolean => {
+      if (!active) return false;
       if (suppressNextClickRef.current) {
         suppressNextClickRef.current = false;
         return true;
@@ -253,19 +256,23 @@ export function useBulkBotSelection({
       anchorIdRef.current = botId;
       return false;
     },
-    [],
+    [active],
   );
 
-  const handleBotContextMenu = useCallback((botId: string) => {
-    if (!selectedIdsRef.current.has(botId)) {
-      if (selectedIdsRef.current.size > 0) {
-        const empty = new Set<string>();
-        selectedIdsRef.current = empty;
-        setSelectedIds(empty);
+  const handleBotContextMenu = useCallback(
+    (botId: string) => {
+      if (!active) return;
+      if (!selectedIdsRef.current.has(botId)) {
+        if (selectedIdsRef.current.size > 0) {
+          const empty = new Set<string>();
+          selectedIdsRef.current = empty;
+          setSelectedIds(empty);
+        }
+        anchorIdRef.current = botId;
       }
-      anchorIdRef.current = botId;
-    }
-  }, []);
+    },
+    [active],
+  );
 
   const consumeSuppressedClick = useCallback(() => {
     if (!suppressNextClickRef.current) return false;
@@ -464,6 +471,7 @@ export function useBulkBotSelection({
   useEventListener(marqueeActive ? win : null, "pointermove", onMarqueePointerMove);
   useEventListener(marqueeActive ? win : null, "pointerup", finishMarquee);
   useEventListener(marqueeActive ? win : null, "pointercancel", finishMarquee);
+  useEventListener(marqueeActive ? win : null, "blur", finishMarquee);
 
   // Keyboard shortcuts: Escape clears selection (unless a dialog/menu is open), Ctrl/Cmd+A inside
   // the sidebar selects all visible bots.
