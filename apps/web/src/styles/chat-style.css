@@ -21,7 +21,12 @@
   --cc-link: var(--ccs-link);
 }
 
-:is([data-theme="light"], [data-theme="light"] *)[data-chat-colors]:not([data-chat-colors="off"]) {
+:is(
+  [data-theme="light"],
+  [data-theme="light"] *,
+  [data-chat-surface="light"],
+  [data-chat-surface="light"] *
+)[data-chat-colors]:not([data-chat-colors="off"]) {
   --cc-think: oklch(from var(--ccs-think) min(l, 0.5) c h);
   --cc-shell: oklch(from var(--ccs-shell) min(l, 0.5) c h);
   --cc-web: oklch(from var(--ccs-web) min(l, 0.5) c h);

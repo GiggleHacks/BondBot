@@ -1,9 +1,9 @@
 import type { CSSProperties, PointerEvent, ReactNode, RefObject } from "react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
 import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
-import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
+import { chatSurfaceTokens, isLightSurface } from "../../../lib/preferences/chat-bubble-colors";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { ChatFindBar } from "./chat-find-bar";
@@ -42,12 +42,17 @@ export function ChatColumn({
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
-  const surfaceStyle = chatSurfaceTokens(chatBackground ?? null) as CSSProperties | undefined;
+  const surfaceStyle = useMemo(
+    () => chatSurfaceTokens(chatBackground ?? null) as CSSProperties | undefined,
+    [chatBackground],
+  );
+  const lightSurface = Boolean(chatBackground && isLightSurface(chatBackground));
   return (
     // Keep the composer's z-index inside the chat so phone overlays like the side panel cover it.
     <main
       ref={setDropZone}
       data-space-switch="main"
+      data-chat-surface={lightSurface ? "light" : undefined}
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
       onPointerDown={onEmptyAreaPointerDown}

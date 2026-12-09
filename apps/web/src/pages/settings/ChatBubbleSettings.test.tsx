@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   areColorsTooClose,
   chatBubbleThemePreference,
+  chatSurfaceTokens,
   DEFAULT_CHAT_BUBBLE_THEME,
 } from "../../lib/preferences/chat-bubble-colors";
 import { ChatBubbleSettings } from "./ChatBubbleSettings";
@@ -86,5 +87,16 @@ describe("ChatBubbleSettings", () => {
     expect(theme.userBackground).toBe(DEFAULT_CHAT_BUBBLE_THEME.botBackground);
     expect(theme.botBackground).not.toBe(theme.userBackground);
     expect(areColorsTooClose(theme.userBackground, theme.botBackground)).toBe(false);
+  });
+
+  it("sets light primary, secondary, link, and glass surface tokens for light backgrounds", () => {
+    const tokens = chatSurfaceTokens("#e6ebee")!;
+    expect(tokens.colorScheme).toBe("light");
+    expect(tokens["--foreground"]).toBe("#1c1c1c");
+    expect(tokens["--secondary-foreground"]).toBe("#1c1c1c");
+    expect(tokens["--primary"]).toBe("#1c1c1c");
+    expect(tokens["--primary-foreground"]).toBe("#fcfcfc");
+    expect(tokens["--glass-tint"]).toBe("#e6ebee");
+    expect(tokens["--link"]).toBe("#0b6dd3");
   });
 });

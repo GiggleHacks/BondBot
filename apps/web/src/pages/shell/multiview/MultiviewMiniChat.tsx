@@ -12,7 +12,7 @@ import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-re
 import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { readComposerDraft, writeComposerDraft } from "../../../lib/composer/composer-draft";
-import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
+import { chatSurfaceTokens, isLightSurface } from "../../../lib/preferences/chat-bubble-colors";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
@@ -292,9 +292,15 @@ export const MultiviewMiniChat = memo(function MultiviewMiniChat({
     if (moveChat(height + delta, line ? levelChatHeights(line, height) : [])) onResetChat();
   }
 
+  const surfaceStyle = useMemo(
+    () => chatSurfaceTokens(chatBackground) as CSSProperties | undefined,
+    [chatBackground],
+  );
+  const lightSurface = Boolean(chatBackground && isLightSurface(chatBackground));
   return (
     <div
-      style={chatSurfaceTokens(chatBackground) as CSSProperties | undefined}
+      data-chat-surface={lightSurface ? "light" : undefined}
+      style={surfaceStyle}
       className={cn(
         "flex min-h-0 flex-col bg-background/95",
         fill ? "flex-1" : "border-t border-border/70",
