@@ -20,9 +20,11 @@ export function useDesktopSavedLogin(params: {
   mode: "in" | "up" | "forgot";
   next: string | null;
   firstAccountSetup: boolean;
+  addingAccount: boolean;
   passwordAuth: boolean | undefined;
   rememberMe: boolean;
   setRememberMe: (value: boolean) => void;
+  rememberMeEditedRef: React.MutableRefObject<boolean>;
   setEmail: (value: string) => void;
   emailEditedRef: React.MutableRefObject<boolean>;
   entering: React.MutableRefObject<boolean>;
@@ -34,9 +36,11 @@ export function useDesktopSavedLogin(params: {
     mode,
     next,
     firstAccountSetup,
+    addingAccount,
     passwordAuth,
     rememberMe,
     setRememberMe,
+    rememberMeEditedRef,
     setEmail,
     emailEditedRef,
     entering,
@@ -109,18 +113,20 @@ export function useDesktopSavedLogin(params: {
     void bestEffort("load saved desktop login", desktopAuth.getSavedLogin()).then((saved) => {
       if (!active || !saved) return;
       setSavedLogin(saved);
-      rememberSignedIn();
+      if (saved.hasPassword || saved.autoSignIn) rememberSignedIn();
       if (!emailEditedRef.current && saved.email) {
         setEmail(saved.email);
         writeLastLoginEmail(saved.email);
       }
-      setRememberMe(saved.rememberMe);
-      writeRememberMePreference(saved.rememberMe);
+      if (!rememberMeEditedRef.current) {
+        setRememberMe(saved.rememberMe);
+        writeRememberMePreference(saved.rememberMe);
+      }
     });
     return () => {
       active = false;
     };
-  }, [emailEditedRef, mode, setEmail, setRememberMe]);
+  }, [emailEditedRef, mode, rememberMeEditedRef, setEmail, setRememberMe]);
 
   useEffect(() => {
     const desktopAuth = desktopBridge()?.auth;
@@ -128,6 +134,7 @@ export function useDesktopSavedLogin(params: {
       !desktopAuth ||
       mode !== "in" ||
       firstAccountSetup ||
+      addingAccount ||
       !passwordAuth ||
       !savedLogin?.hasPassword ||
       !savedLogin.autoSignIn ||
@@ -138,7 +145,7 @@ export function useDesktopSavedLogin(params: {
     }
     autoSignInStartedRef.current = true;
     void signInWithSavedCredentials();
-  }, [firstAccountSetup, mode, passwordAuth, savedLogin]);
+  }, [addingAccount, firstAccountSetup, mode, passwordAuth, savedLogin]);
 
   return { savedLogin, persistRememberedLogin, signInWithSavedCredentials };
 }

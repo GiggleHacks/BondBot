@@ -82,6 +82,7 @@ export function AuthPage({
   const [name, setName] = useState("");
   const [rememberMe, setRememberMe] = useState(() => readRememberMePreference());
   const emailEditedRef = useRef(false);
+  const rememberMeEditedRef = useRef(false);
   // A 6-digit PIN in place of the password. It is sent and stored as the password.
   const [usePin, setUsePin] = useState(false);
   const setupPage = mode !== "forgot" && !at;
@@ -217,6 +218,7 @@ export function AuthPage({
   }
 
   function updateRememberMe(checked: boolean) {
+    rememberMeEditedRef.current = true;
     setRememberMe(checked);
     writeRememberMePreference(checked);
   }
@@ -225,9 +227,11 @@ export function AuthPage({
     mode,
     next,
     firstAccountSetup,
+    addingAccount,
     passwordAuth: reset?.passwordAuth,
     rememberMe,
     setRememberMe,
+    rememberMeEditedRef,
     setEmail,
     emailEditedRef,
     entering,
@@ -368,11 +372,11 @@ export function AuthPage({
         setError(authErrorText(result.error, t`Could not continue`));
         return;
       }
-      await persistRememberedLogin(trimmedEmail, password);
       if (mode === "up" && signupRequiresEmailVerification(result.data)) {
         setSearchParams({ verify: "email", ...(next ? { next } : {}) });
         return;
       }
+      await persistRememberedLogin(trimmedEmail, password);
       enterApp();
     } catch {
       if (setupAccountCreated) {
