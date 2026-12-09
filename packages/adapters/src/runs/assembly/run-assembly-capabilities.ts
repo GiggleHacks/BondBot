@@ -13,7 +13,7 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  isPrivateBot,
+  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -25,10 +25,11 @@ import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-t
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
-import { scheduleComputerSleep } from "../../computers/computer-idle.js";
+import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
   provisionComputer,
   screenLeaseIdForRun,
+  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -245,9 +246,7 @@ export async function prepareRunComputer(
   },
 ) {
   const { deps, run, runId, computerUse } = hold;
-  const { bot, privateMemberUserId } = parts.records;
-  // A private bot's shared computer is off for every chat, its groups' included.
-  const computerOff = Boolean(privateMemberUserId) || isPrivateBot(bot);
+  const { bot, computerOff } = parts.records;
   const { context, runAbortController } = parts.connected;
   const { currentTurnMessage, history, historyMessages, turnBlocks } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
@@ -286,7 +285,11 @@ export async function prepareRunComputer(
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
-      scheduleComputerSleep(deps.jobs, storedComputer.id);
+      scheduleComputerSleep(
+        deps.jobs,
+        storedComputer.id,
+        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
+      );
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
       if (artifacts) {
@@ -304,8 +307,35 @@ export async function prepareRunComputer(
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
-      if (!runComputer.ready) return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, runComputer.ready, context);
+      // A save would close the browsers on the user who has the screen.
+      if (hold.takeover.heldForTakeover) return;
+      let computer = runComputer.ready;
+      if (!computer && hold.takeover.resumeCheckpoint) {
+        // A resumed turn that used no tools still saves the takeover, but never starts a computer.
+        const current = await deps.prisma.computer.findUnique({
+          where: { id: storedComputer.id },
+          select: {
+            state: true,
+            providerRef: true,
+            kind: true,
+            homeKey: true,
+            controlHolder: true,
+            controlLeaseId: true,
+            controlLeaseExpiresAt: true,
+          },
+        });
+        // The user may have taken the screen again since answering.
+        if (
+          current?.state === "running" &&
+          current.providerRef &&
+          !hasActiveComputerControl(current)
+        )
+          computer = toComputerRef(current);
+      }
+      if (!computer) return;
+      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
+        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+      });
     },
     { id: storedComputer.id, kind: computerKind },
     context.signal,
@@ -551,6 +581,8 @@ export async function resolveRunCapabilities(
   if (hold.takeover.heldForTakeover && held) {
     hold.takeover = refreshTakeoverContinuePlan(hold.takeover, held);
   }
+  // Pausing for the takeover saved nothing, so this turn saves the work from before and during it.
+  if (hold.takeover.resumeCheckpoint) parts.computer.workspaceCheckpoint.markDirty();
   const { heldForTakeover } = hold.takeover;
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
   const sourceClientNonce = isAppConnectionFollowUp(run)
@@ -681,7 +713,7 @@ export async function selectRunTools(
     media: RunMediaSources;
   },
 ) {
-  const { contextStrategy, paidServices } = services;
+  const { contextStrategy, paidServices, credentialProxy } = services;
   const { deps, run, runId } = hold;
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
@@ -693,6 +725,8 @@ export async function selectRunTools(
     task,
     conversationThread,
     ticketBoardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
     unknownChannelSourceId,
     ownerComputerRoutine,
     privateMemberUserId,
@@ -766,12 +800,15 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
+      calendarEnabled,
+      collectionsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
+      memoryArchiveAvailable: parts.turnContext.memoryArchiveAvailable,
       computerAvailable,
       graphicalToolsAllowed,
       computerScreenshotAllowed:
@@ -790,6 +827,7 @@ export async function selectRunTools(
       mediaImagesEnabled: Boolean(deps.artifacts && parts.media.image),
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
+      credentialProxy: credentialProxy?.displayName,
       cloudAgentEnabled: Boolean(cloudAgent),
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,

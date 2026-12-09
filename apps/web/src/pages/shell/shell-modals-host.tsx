@@ -52,6 +52,7 @@ export function ShellModalsHost({
   active,
   activeGroupId,
   activeBotId,
+  activeThreadId,
   alive,
   navigate,
   setPanel,
@@ -107,6 +108,7 @@ export function ShellModalsHost({
   active: Bot | undefined;
   activeGroupId: string | undefined;
   activeBotId: string | undefined;
+  activeThreadId: string | undefined;
   alive: React.RefObject<boolean>;
   navigate: (path: string, options?: { replace?: boolean }) => void;
   setPanel: (panel: Panel) => void;
@@ -213,6 +215,9 @@ export function ShellModalsHost({
           overlay={overlay}
           setOverlay={setOverlay}
           activeBotId={activeBotId}
+          activeBot={active}
+          activeGroupId={inGroup ? activeGroupId : undefined}
+          activeThreadId={activeThreadId}
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
           messagingEnabled={messagingSurfaceEnabled}
           onOpenBot={(bot) => {

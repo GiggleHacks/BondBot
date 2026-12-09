@@ -7,9 +7,7 @@ import {
   stopCancelledGroupRuns,
   storeBotWebhookKey,
   switchBotComputer,
-  wakeRun,
 } from "@rakazo/adapters";
-import type { Actor, Bot } from "@rakazo/contracts";
 import {
   botInboundPath,
   botInboundUrl,
@@ -26,9 +24,8 @@ import {
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
-  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
@@ -38,11 +35,12 @@ import {
   createImportedBots,
   previewAgentImport,
 } from "../bots/agent-import.js";
+import { createImportedGroups } from "../bots/agent-import-groups.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
+import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
-import { loadBotForRemoval } from "../bots/bot-removal.js";
+import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
-import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import { clearOrphanDedicatedVpn } from "../computer-vpn.js";
 import {
   botEmailAddress,
@@ -50,68 +48,15 @@ import {
   claimBotEmailAddress,
 } from "../email/bot-email-address.js";
 import { recordModelSwitch } from "../model-switch-note.js";
-import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
-import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
+import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 import { vaultRoutes } from "./vault-routes.js";
 
-/**
- * Creating a bot asks only for a name and a look, so one hidden-prompt turn greets the user and
- * asks what the bot is for. The executor limits the "created" trigger to that question and the
- * bot's own profile, and answering resumes the run as the user's turn.
- */
-export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bot): Promise<void> {
-  const threadId = bot.threadId;
-  if (!threadId) return;
-  // In the scripted test/eval runtime an automatic run would compete with the harness's next
-  // queued response.
-  if (deps.env.agentRuntime === "scripted") return;
-  if ((await modelSetup(deps, actor)).needsModel) return;
-  const [user, space] = await Promise.all([
-    deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
-    deps.prisma.space.findUnique({
-      where: { id: actor.spaceId },
-      select: { name: true, isDefault: true },
-    }),
-  ]);
-  const prompt = botIntroPrompt({
-    userName: displayName(user?.name, ""),
-    spaceName: space && !space.isDefault ? space.name.trim() || null : null,
-    disabledBuiltinTools: bot.disabledBuiltinTools ?? [],
-  });
-  const run = await deps.prisma.$transaction(async (tx) => {
-    // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    if (await tx.run.findFirst({ where: { botId: bot.id }, select: { id: true } })) return null;
-    const task = await tx.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        userId: actor.userId,
-        prompt,
-        status: "queued",
-      },
-    });
-    return tx.run.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        taskId: task.id,
-        userId: actor.userId,
-        status: "queued",
-        trigger: "created",
-      },
-      select: { id: true },
-    });
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (run) await wakeRun(deps.jobs, run.id);
-}
+export { enqueueBotIntroRun } from "../bots/bot-intro.js";
 
 export function botsRoutes(ctx: RouterContext) {
   const { deps, repos, botModelValidation, removeBot, agentImportServices, groupRepos, authed } =
@@ -171,6 +116,14 @@ export function botsRoutes(ctx: RouterContext) {
       ),
       importMany: authed.bots.importMany.handler(async ({ context, input }) =>
         createImportedBots(agentImportServices, context.actor, input, context.signal),
+      ),
+      importGroups: authed.bots.importGroups.handler(async ({ context, input }) =>
+        createImportedGroups(
+          agentImportServices as AgentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        ),
       ),
       importSetupState: authed.bots.importSetupState.handler(async ({ context, input }) =>
         agentImportSetupState(agentImportServices as AgentImportServices, context.actor, input),
@@ -286,6 +239,7 @@ export function botsRoutes(ctx: RouterContext) {
               }
             : undefined;
         const updated = await commitBotUpdate({
+          onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
           actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),

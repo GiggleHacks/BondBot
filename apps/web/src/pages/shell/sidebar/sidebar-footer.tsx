@@ -1,5 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { NavLink, SwitchableAccount } from "@rakazo/contracts";
+import type {
+  NavLink,
+  SwitchableAccount,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
+import { CHANGELOG_URL } from "@rakazo/contracts";
 import {
   AppMarkStack,
   Button,
@@ -11,21 +17,26 @@ import {
 import {
   BookOpen,
   Building2,
+  Calendar,
   Check,
   ChevronRight,
   Download,
   FolderOpen,
   Gauge,
+  History,
   Link2,
   LogOut,
+  Mail,
   MonitorDown,
   PanelLeftClose,
   Plug,
   Plus,
+  Power,
   ScrollText,
   Server,
   Settings,
   SquareKanban,
+  Table2,
   UserPlus,
   UserRound,
 } from "lucide-react";
@@ -56,7 +67,8 @@ type Props = {
   /** Shows the Connect apps button when given. */
   onIntegrations?: () => void;
   onSkills: () => void;
-  onBoard?: () => void;
+  workspaceApps?: readonly WorkspaceAppDescriptor[];
+  onWorkspaceApp?: (app: WorkspaceAppDescriptor) => void;
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
   onArtifacts: () => void;
@@ -80,6 +92,8 @@ type Props = {
   /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
   servers?: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  /** The desktop app's Quit and Stop Bots, where its menu bar is hidden. */
+  onQuitAndStopBots?: () => void;
 };
 
 function DesktopDownloadLinks() {
@@ -121,7 +135,8 @@ export function SidebarFooter({
   logos = [],
   onIntegrations,
   onSkills,
-  onBoard,
+  workspaceApps = [],
+  onWorkspaceApp,
   links = [],
   onLink,
   onArtifacts,
@@ -142,6 +157,7 @@ export function SidebarFooter({
   onAddAccount,
   servers = [],
   onSwitchServer,
+  onQuitAndStopBots,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
@@ -299,18 +315,40 @@ export function SidebarFooter({
                   <Trans>Pages shared with you</Trans>
                 </Button>
               ) : null}
-              {/* From md up the rail opens the Board, so only the phone drawer lists it here. */}
-              {onBoard ? (
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="w-full justify-start gap-2.5 font-normal md:hidden"
-                  onClick={onBoard}
-                >
-                  <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                  <Trans>Board</Trans>
-                </Button>
-              ) : null}
+              {/* From md up the rail opens workspace apps, so only the phone drawer lists them here. */}
+              {onWorkspaceApp
+                ? workspaceApps.map((app) => {
+                    const id = app.id as WorkspaceAppId;
+                    return (
+                      <Button
+                        key={app.id}
+                        variant="ghost"
+                        size="lg"
+                        className="w-full justify-start gap-2.5 font-normal md:hidden"
+                        onClick={() => onWorkspaceApp(app)}
+                      >
+                        {id === "mail" ? (
+                          <Mail className="text-muted-foreground" strokeWidth={1.75} />
+                        ) : id === "calendar" ? (
+                          <Calendar className="text-muted-foreground" strokeWidth={1.75} />
+                        ) : id === "board" ? (
+                          <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
+                        ) : (
+                          <Table2 className="text-muted-foreground" strokeWidth={1.75} />
+                        )}
+                        {id === "mail" ? (
+                          <Trans>Mail</Trans>
+                        ) : id === "calendar" ? (
+                          <Trans>Calendar</Trans>
+                        ) : id === "board" ? (
+                          <Trans>Board</Trans>
+                        ) : (
+                          <Trans>Collections</Trans>
+                        )}
+                      </Button>
+                    );
+                  })
+                : null}
               {links.map((link) => (
                 <Button
                   key={link.id}
@@ -345,6 +383,15 @@ export function SidebarFooter({
                 <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
                 <Trans>Docs</Trans>
               </a>
+              <a
+                className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
+                href={CHANGELOG_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <History className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Changelog</Trans>
+              </a>
               <div className="my-1 border-t border-border" />
               <DesktopServerAccountItems
                 onRemoveServer={serverSwitcher.removeServer}
@@ -373,6 +420,20 @@ export function SidebarFooter({
                 <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
                   {logOutError}
                 </p>
+              ) : null}
+              {onQuitAndStopBots ? (
+                <>
+                  <div className="my-1 border-t border-border" />
+                  <Button
+                    variant="ghost"
+                    size="lg"
+                    className="w-full justify-start gap-2.5 font-normal"
+                    onClick={onQuitAndStopBots}
+                  >
+                    <Power className="text-muted-foreground" strokeWidth={1.75} />
+                    <Trans>Quit and stop bots</Trans>
+                  </Button>
+                </>
               ) : null}
             </PopoverContent>
           ) : null}

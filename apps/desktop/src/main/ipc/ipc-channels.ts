@@ -97,6 +97,8 @@ export const ipcChannels = {
     error: "Desktop auth is unavailable.",
   }),
   "desktop.badge.set": appPage<Desktop["badge"]["set"]>(false),
+  "desktop.bots.quitAndStop": appPage<Desktop["bots"]["quitAndStop"]>(undefined),
+  "desktop.bots.quitAndStopAvailable": appPage<Desktop["bots"]["quitAndStopAvailable"]>(false),
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),
@@ -147,6 +149,8 @@ export const ipcChannels = {
   "desktop.pageApps.open": appPage<Desktop["pageApps"]["open"]>(false),
   "desktop.pageApps.uninstall": appPage<Desktop["pageApps"]["uninstall"]>(false),
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
+  "desktop.phoneAccess.state": appPage<Desktop["phoneAccess"]["state"]>(null),
+  "desktop.phoneAccess.update": appPage<Desktop["phoneAccess"]["update"]>(null),
   "desktop.server.change": appPage<NonNullable<Desktop["server"]>["change"]>(undefined),
   "desktop.server.setFace":
     appPage<NonNullable<NonNullable<Desktop["server"]>["setFace"]>>(undefined),
