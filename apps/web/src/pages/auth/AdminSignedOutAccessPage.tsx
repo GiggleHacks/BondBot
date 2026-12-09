@@ -1,10 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { SignedOutAccess } from "@rakazo/contracts";
-import { buttonVariants, Input, SectionHeading } from "@rakazo/ui-web";
+import { Button, buttonVariants, Input, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 import { useId, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
+import { ErrorNotice } from "../../components/ErrorNotice";
 import { PageLoading } from "../../components/PageLoading";
 import {
   SettingsGroup,
@@ -13,6 +14,7 @@ import {
 } from "../../components/settings/SettingsRows";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { errorDetails } from "../../lib/query/user-error";
 
 /** Admin page: whether the web app shows sign-up, and where signed-out visitors go. */
 export function AdminSignedOutAccessPage() {
@@ -58,7 +60,21 @@ function SignedOutAccessSettings() {
   });
 
   const access = current.data;
-  if (!access) return null;
+  if (!access) {
+    if (!current.isLoadingError) return <PageLoading />;
+    return (
+      <ErrorNotice error={errorDetails(current.error, t`Could not load sign-in settings`)}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={current.isFetching}
+          onClick={() => void current.refetch()}
+        >
+          <Trans>Retry</Trans>
+        </Button>
+      </ErrorNotice>
+    );
+  }
   const hasUrl = Boolean(access.signedOutRedirectUrl);
   return (
     <SettingsGroup>

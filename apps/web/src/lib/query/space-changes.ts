@@ -13,6 +13,7 @@ type Procedure = {
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   deploymentModel: [],
+  signedOutAccess: [["signedOutAccess", "get"]],
   capabilities: [],
   integrations: [
     ["connections", "catalog"],
