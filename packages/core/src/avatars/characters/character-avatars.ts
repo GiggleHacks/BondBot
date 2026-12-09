@@ -1159,11 +1159,10 @@ export function characterAvatarArt(
       };
     }
     if ("stroke" in node && node.stroke === rimUrl) {
-      return {
-        ...node,
-        stroke: palette.rim,
-        ...(node.strokeOpacity === undefined ? { strokeOpacity: 0.3 } : {}),
-      };
+      if (node.kind === "path" && node.strokeOpacity === undefined) {
+        return { ...node, stroke: palette.rim, strokeOpacity: 0.3 };
+      }
+      return { ...node, stroke: palette.rim };
     }
     return node;
   };
