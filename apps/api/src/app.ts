@@ -38,6 +38,7 @@ import {
   createMediaGenerationProvider,
   createMeetingServices,
   createPaymentWalletProvider,
+  createPluginMarketplace,
   createPushDelivery,
   createRunReconciler,
   createRunRuntime,
@@ -49,11 +50,11 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
   piSessionsRoot,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -65,6 +66,7 @@ import {
   stripeBillingConfigFromEnv,
   UserDeviceHub,
   UserDevices,
+  unwrapObjectAgentHomeStore,
   userDeviceForwardSecret,
   userDeviceInternalAddress,
   verifyModelServesAgents,
@@ -141,6 +143,7 @@ export interface AppHandles extends AppLifecycle {
   notifications: NotificationProvider;
   executor: ReturnType<typeof createRunExecutor>;
   runtime: AgentRuntime;
+  warmPluginMarketplace: () => Promise<void>;
 }
 
 // Startup and everything it schedules (pollers, team chat, the in-memory job
@@ -277,6 +280,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
     deploymentLabs: env.deploymentLabs,
   });
+  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
+  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const sandbox: SandboxProvider =
     sandboxOverride ??
     (await createRunSandbox(env.sandboxProvider, {
@@ -287,13 +292,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       prisma,
       secrets,
       unreferencedMachines: machineCleanupRecords(jobs),
+      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
     recordSignInEnded(analytics, ended),
   );
-  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
   const { messaging, installations: messagingInstallations } = messagingOverride
@@ -436,6 +440,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
     admitsSignup: env.desktopStackToken ? localSignupAdmitter(env.desktopStackToken) : undefined,
+    phonePairingEnabled: env.desktopPhonePairing === true,
     email,
     logger: authLibraryLogger("auth.request.failed"),
     onEmailError,
@@ -590,13 +595,16 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
-    email && billing && home instanceof ObjectAgentHomeStore
+    email &&
+    billing &&
+    (unwrapObjectAgentHomeStore(home) || home instanceof RemoteDiskAgentHomeStore)
       ? startHourlySweep(
           homeRetentionSweep({
             prisma,
             email,
             appUrl: new URL("/app", env.webOrigin).href,
             syncBilling: (customerId) => billing.sync(customerId),
+            remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
             onError: onRetentionError,
           }),
           onRetentionError,
@@ -628,6 +636,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
+  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
   const routerDeps: RouterDeps = {
     phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
@@ -658,6 +667,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     experiments,
     pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
+    pluginMarketplace,
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -751,6 +761,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifications,
     executor,
     runtime,
+    warmPluginMarketplace: () => pluginMarketplace.warm(),
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
     ...phoneCalls.serve(app, userDeviceHub),

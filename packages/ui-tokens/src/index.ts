@@ -59,7 +59,9 @@ export function backdropForPalette(palette: string | undefined): ThemeBackdrop |
 }
 
 export function namedTheme(preference: AppearancePreference): NamedTheme | null {
-  return preference in NAMED_THEMES ? NAMED_THEMES[preference as keyof typeof NAMED_THEMES] : null;
+  return Object.hasOwn(NAMED_THEMES, preference)
+    ? NAMED_THEMES[preference as keyof typeof NAMED_THEMES]
+    : null;
 }
 
 export const UI_APPEARANCE_STORAGE_KEY = "rakazo.uiAppearance";
@@ -728,7 +730,7 @@ export function resolveAppearance(
   _system: ResolvedAppearance = "dark",
 ): ResolvedAppearance {
   if (preference === "dark") return "dark";
-  return NAMED_THEMES[preference].base;
+  return namedTheme(preference)?.base ?? "dark";
 }
 
 /** The tint a preference picks; only the named themes have one. */

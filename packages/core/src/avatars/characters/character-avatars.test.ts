@@ -35,4 +35,18 @@ describe("character avatars", () => {
       "idle",
     );
   });
+
+  it("never emits dangling url(#char-rim-still) references and escapes SVG attributes", () => {
+    for (const set of CHARACTER_BOT_AVATAR_SETS) {
+      const svg = characterAvatarSvg(set, "#A97EFE");
+      expect(svg, set).not.toContain("url(#");
+    }
+    const escaped = characterAvatarSvg(
+      "unknown-set" as never,
+      "#A97EFE",
+      '96" onload="alert(1)' as never,
+    );
+    expect(escaped).toContain('width="96&quot; onload=&quot;alert(1)"');
+    expect(escaped).not.toContain('onload="alert(1)"');
+  });
 });

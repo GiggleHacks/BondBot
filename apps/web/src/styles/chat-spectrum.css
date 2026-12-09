@@ -225,7 +225,12 @@
   --cc-routine: var(--ccs-routine);
 }
 
-:is([data-theme="light"], [data-theme="light"] *)[data-chat-colors^="spectrum"] {
+:is(
+  [data-theme="light"],
+  [data-theme="light"] *,
+  [data-chat-surface="light"],
+  [data-chat-surface="light"] *
+)[data-chat-colors^="spectrum"] {
   --cc-needs: oklch(from var(--ccs-needs) min(l, 0.5) c h);
   --cc-helper: oklch(from var(--ccs-helper) min(l, 0.5) c h);
   --cc-routine: oklch(from var(--ccs-routine) min(l, 0.5) c h);

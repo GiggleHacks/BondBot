@@ -25,13 +25,23 @@ afterEach(() => {
 function renderSelection(
   orderedBotIds = ["b1", "b2", "b3", "b4"],
   allBotIds = new Set(orderedBotIds),
+  active = true,
 ) {
   let api!: BulkBotSelection;
-  function Harness({ order, all }: { order: readonly string[]; all: ReadonlySet<string> }) {
+  function Harness({
+    order,
+    all,
+    isActive,
+  }: {
+    order: readonly string[];
+    all: ReadonlySet<string>;
+    isActive: boolean;
+  }) {
     const scrollRef = useRef<HTMLDivElement | null>(null);
     api = useBulkBotSelection({
       orderedBotIds: order,
       allBotIds: all,
+      active: isActive,
       scrollContainerRef: scrollRef,
     });
     return (
@@ -60,13 +70,13 @@ function renderSelection(
     );
   }
   act(() => {
-    root.render(<Harness order={orderedBotIds} all={allBotIds} />);
+    root.render(<Harness order={orderedBotIds} all={allBotIds} isActive={active} />);
   });
   return {
     get: () => api,
-    rerender: (nextOrder: string[], nextAll = new Set(nextOrder)) =>
+    rerender: (nextOrder: string[], nextAll = new Set(nextOrder), nextActive = active) =>
       act(() => {
-        root.render(<Harness order={nextOrder} all={nextAll} />);
+        root.render(<Harness order={nextOrder} all={nextAll} isActive={nextActive} />);
       }),
   };
 }
@@ -370,5 +380,55 @@ describe("useBulkBotSelection", () => {
       window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
     });
     expect([...h.get().selectedIds]).toEqual([]);
+  });
+
+  it("finishes marquee on window blur and ignores modifier clicks when inactive", () => {
+    const h = renderSelection(["b1", "b2", "b3", "b4"], new Set(["b1", "b2", "b3", "b4"]), false);
+    let consumed = true;
+    act(() => {
+      consumed = h
+        .get()
+        .handleBotClick("b2", { ctrlKey: true, metaKey: false, shiftKey: false }, "b1");
+    });
+    expect(consumed).toBe(false);
+    expect([...h.get().selectedIds]).toEqual([]);
+
+    const activeHook = renderSelection();
+    const scrollEl = document.createElement("div");
+    vi.spyOn(scrollEl, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 260,
+      bottom: 400,
+      width: 260,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    Object.defineProperty(scrollEl, "scrollWidth", { value: 260, configurable: true });
+    Object.defineProperty(scrollEl, "scrollHeight", { value: 400, configurable: true });
+    act(() => {
+      activeHook.get().handleContainerPointerDown(
+        {
+          button: 0,
+          clientX: 10,
+          clientY: 10,
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          target: scrollEl,
+        } as unknown as React.PointerEvent<HTMLDivElement>,
+        scrollEl,
+      );
+    });
+    act(() => {
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 50, clientY: 50 }));
+    });
+    expect(activeHook.get().marqueeRect).not.toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(activeHook.get().marqueeRect).toBeNull();
   });
 });

@@ -129,6 +129,7 @@ type Gazer =
     })
   | (GazerBase & {
       kind: "callback";
+      lastTarget?: AvatarGazeTarget | null;
       onTarget: (target: AvatarGazeTarget | null, instant: boolean) => void;
     });
 
@@ -159,6 +160,16 @@ function face(gazer: Gazer, dx: number, dy: number, size: number, instant = fals
   if (gazer.kind === "callback") {
     const target = avatarGazeTarget(dx, dy, size);
     if (!target && !gazer.turned) return;
+    if (
+      target &&
+      gazer.lastTarget &&
+      target.nx === gazer.lastTarget.nx &&
+      target.ny === gazer.lastTarget.ny &&
+      target.awake === gazer.lastTarget.awake
+    ) {
+      return;
+    }
+    gazer.lastTarget = target;
     gazer.onTarget(target, instant);
     gazer.turned = target !== null;
     return;
@@ -181,6 +192,7 @@ function face(gazer: Gazer, dx: number, dy: number, size: number, instant = fals
 function resetGazer(gazer: Gazer, instant = false) {
   if (!gazer.turned) return;
   if (gazer.kind === "callback") {
+    gazer.lastTarget = null;
     gazer.onTarget(null, instant);
     gazer.turned = false;
     return;

@@ -34,6 +34,7 @@ import {
   mobileMultiviewPageCount,
   removeMultiviewTile,
   resizeMultiviewTiles,
+  resolveMultiviewTileIds,
   swapMultiviewTile,
   visibleMobileTileIds,
   withChatHeight,
@@ -177,9 +178,10 @@ export function MultiviewWorkspace({
       updateConfig((prev) => ({
         ...prev,
         wallGridMode: null,
-        tileBotIds: prev.tileBotIds.includes(botId)
-          ? prev.tileBotIds
-          : [botId, ...prev.tileBotIds].slice(0, MULTIVIEW_MAX_TILES),
+        tileBotIds: [botId, ...prev.tileBotIds.filter((id) => id !== botId)].slice(
+          0,
+          MULTIVIEW_MAX_TILES,
+        ),
       }));
       onMaximize(botId);
     },
@@ -318,7 +320,7 @@ export function MultiviewWorkspace({
                       updateConfig((prev) => ({
                         ...prev,
                         wallGridMode: null,
-                        tileBotIds: resizeMultiviewTiles(tileIds, count, bots, activeBotId),
+                        tileBotIds: resizeMultiviewTiles(prev.tileBotIds, count, bots, activeBotId),
                       }))
                     }
                     className="rounded-full"
@@ -435,7 +437,7 @@ export function MultiviewWorkspace({
           {!isMobile ? (
             <SquadPresetsMenu
               spaceId={spaceId}
-              tileBotIds={tileIds}
+              tileBotIds={wallGridMode ? config.tileBotIds : tileIds}
               gridMode={
                 wallGridMode ?? (Math.min(4, Math.max(2, tileIds.length)) as MultiviewCount)
               }
@@ -482,15 +484,18 @@ export function MultiviewWorkspace({
               size="icon-sm"
               aria-label={t`Add computer tile`}
               onClick={() =>
-                updateConfig((prev) => ({
-                  ...prev,
-                  tileBotIds: resizeMultiviewTiles(
-                    tileIds,
-                    Math.min(MULTIVIEW_MAX_TILES, tileIds.length + 1) as MultiviewCount,
-                    bots,
-                    activeBotId,
-                  ),
-                }))
+                updateConfig((prev) => {
+                  const currentIds = resolveMultiviewTileIds(prev.tileBotIds, bots, activeBotId);
+                  return {
+                    ...prev,
+                    tileBotIds: resizeMultiviewTiles(
+                      currentIds,
+                      Math.min(MULTIVIEW_MAX_TILES, currentIds.length + 1) as MultiviewCount,
+                      bots,
+                      activeBotId,
+                    ),
+                  };
+                })
               }
             >
               <Plus size={16} strokeWidth={1.9} aria-hidden="true" />

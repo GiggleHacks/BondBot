@@ -22,7 +22,13 @@ const stopStallWatch = watchEventLoopStalls("api.event_loop_stalled");
 
 try {
   const env = loadEnv();
-  const { app, stop, handleUpgrade, handleInboundUpgrade } = await createApp({ ...env, logger });
+  const { app, stop, handleUpgrade, handleInboundUpgrade, warmPluginMarketplace } = await createApp(
+    {
+      ...env,
+      logger,
+    },
+  );
+  void bestEffort("warm plugin marketplace", warmPluginMarketplace());
   const stopDesktopDownloadSync =
     env.nodeEnv !== "test" && !process.env.VITEST
       ? startDesktopDownloadSync({ dataDir: env.dataDir })

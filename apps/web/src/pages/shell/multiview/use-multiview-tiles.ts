@@ -1,5 +1,5 @@
 import type { Bot } from "@rakazo/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MultiviewSpaceConfig } from "./multiview-state";
 import {
   MULTIVIEW_MIN_TILES,
@@ -49,13 +49,16 @@ export function useMultiviewTiles({
     setConfig(next);
   }, [open, spaceId, tileIds, bots]);
 
-  function updateConfig(updater: (prev: MultiviewSpaceConfig) => MultiviewSpaceConfig) {
-    setConfig((prev) => {
-      const next = updater(prev);
-      writeMultiviewConfig(spaceId, next);
-      return next;
-    });
-  }
+  const updateConfig = useCallback(
+    (updater: (prev: MultiviewSpaceConfig) => MultiviewSpaceConfig) => {
+      setConfig((prev) => {
+        const next = updater(prev);
+        writeMultiviewConfig(spaceId, next);
+        return next;
+      });
+    },
+    [spaceId],
+  );
 
   const highlightedBotIds = useMemo(
     () => multiviewHighlightedBotIds(open, tileIds, activeBotId),

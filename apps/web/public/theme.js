@@ -68,7 +68,7 @@
       localStorage.removeItem("bondbot.terminalFont");
     }
     const font = localStorage.getItem("bondbot.font");
-    if (font) root.dataset.font = font;
+    if (["inter", "geist", "serif", "rounded", "mono"].includes(font)) root.dataset.font = font;
     if (localStorage.getItem("bondbot.textSize") === "large") root.dataset.textSize = "large";
   } catch {}
   // macOS draws regular text at 420 (see --font-weight-normal); iPads report a Mac platform too.

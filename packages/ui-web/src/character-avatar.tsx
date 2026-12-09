@@ -49,8 +49,8 @@ export const CharacterAvatar = memo(function CharacterAvatar({
 
   useLayoutEffect(() => {
     const svg = ref.current;
-    // Keep multiple instances of the same bot in lockstep when animated.
-    if (svg && moving) syncAvatarAnimations(svg, phaseMs);
+    // Keep multiple instances of the same bot in lockstep when animated and visible.
+    if (svg && moving && visible) syncAvatarAnimations(svg, phaseMs);
   }, [ref, moving, visible, activity, phaseMs]);
 
   useAvatarGaze(

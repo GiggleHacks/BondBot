@@ -327,7 +327,9 @@ export function createPersistentLoginStore(deps: {
             ? { encryptedPassword: existing.encryptedPassword }
             : {}),
           rememberMe: sameAccount ? existing.rememberMe : true,
-          autoSignIn: sameAccount ? Boolean(existing.encryptedPassword) : false,
+          autoSignIn: sameAccount
+            ? Boolean(existing.autoSignIn && existing.encryptedPassword && existing.rememberMe)
+            : false,
           updatedAt: new Date().toISOString(),
         };
         vault.lastOrigin = origin;
@@ -409,6 +411,7 @@ export function createPersistentLoginStore(deps: {
         const response = await options.fetchFn(`${origin}/api/auth/sign-in/email`, {
           method: "POST",
           credentials: "include",
+          redirect: "manual",
           headers: {
             ...(options.headers ?? {}),
             "content-type": "application/json",

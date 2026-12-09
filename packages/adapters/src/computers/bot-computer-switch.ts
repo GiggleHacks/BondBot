@@ -34,7 +34,17 @@ export async function switchBotComputer(
   actor: Actor,
   botId: string,
   mode: ComputerMode,
-): Promise<{ bot: Bot; switched: boolean }> {
+): Promise<{
+  bot: Bot;
+  switched: boolean;
+  previousComputer?: {
+    id: string;
+    scope: string;
+    homeKey: string;
+    vpnProfile: string | null;
+    vpnLocked: boolean;
+  } | null;
+}> {
   const bot = await deps.repos.getBot(actor, botId);
   await assertCanChangeBot(deps.prisma, actor, bot);
   if (!bot.computer) throw new IsolationError();
@@ -42,13 +52,18 @@ export async function switchBotComputer(
   if (currentMode === mode) {
     return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: false };
   }
-  const claimed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computerId} FOR UPDATE`;
+  const { claimed, lockedComputer } = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computer!.id} FOR UPDATE`;
     await assertCanChangeLockedBot(tx, actor, bot.id);
-    return tx.bot.updateMany({
+    const computerSnapshot = await tx.computer.findUnique({
+      where: { id: bot.computer!.id },
+      select: { id: true, scope: true, homeKey: true, vpnProfile: true, vpnLocked: true },
+    });
+    const claimResult = await tx.bot.updateMany({
       where: { id: bot.id, computerSwitching: false, computer: { maintenanceId: null } },
       data: { computerSwitching: true },
     });
+    return { claimed: claimResult, lockedComputer: computerSnapshot };
   });
   if (claimed.count !== 1)
     throw new ClientError("CONFLICT", "The computer is busy; try again in a moment.");
@@ -59,7 +74,11 @@ export async function switchBotComputer(
     });
     if (active) throw new ClientError("BAD_REQUEST", "Stop the bot first");
     // Local change: a locked Kill Switch cannot follow the bot onto the Team computer.
-    if (currentMode === "dedicated" && mode === "team" && bot.computer.vpnLocked) {
+    if (
+      currentMode === "dedicated" &&
+      mode === "team" &&
+      (lockedComputer?.vpnLocked || bot.computer.vpnLocked)
+    ) {
       throw new ClientError("BAD_REQUEST", "Unlock Kill Switch first");
     }
     if (bot.computer.controlBotId === bot.id && hasActiveComputerControl(bot.computer)) {
@@ -82,7 +101,11 @@ export async function switchBotComputer(
       await recordComputerRunEnd(deps.prisma, bot.computer, "stopped");
       await endTeachingWithLease(deps, actor.spaceId, bot.computer.controlLeaseId);
     }
-    return { bot: await deps.repos.setBotComputer(actor, bot.id, mode), switched: true };
+    return {
+      bot: await deps.repos.setBotComputer(actor, bot.id, mode),
+      switched: true,
+      previousComputer: lockedComputer,
+    };
   } catch (error) {
     // Removing the bot mid-switch also deletes its dedicated computer.
     if (isRecordNotFound(error)) throw new ClientError("NOT_FOUND", "Not Found");

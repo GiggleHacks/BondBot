@@ -250,6 +250,16 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
+          <SettingsGroup>
+            <SettingsRow
+              accessibilityRole="button"
+              title={t`Pair with computer`}
+              disabled={pending}
+              dimmed={pending}
+              chevron="right"
+              onPress={() => router.push("/pair")}
+            />
+          </SettingsGroup>
           {activeProfile ? (
             <SettingsGroup label="Active server">
               <SettingsRow

@@ -23,6 +23,7 @@ type WarmWindowIdleEntry = {
 };
 
 const warmWindowIdleTimers = new Map<string, WarmWindowIdleEntry>();
+let faceWriteQueue: Promise<void> = Promise.resolve();
 
 function warmWindowIdleMs(): number {
   const override = Number(process.env.RAKAZO_WARM_WINDOW_IDLE_MS);
@@ -263,7 +264,10 @@ export function registerServerSwitcherIpc(userDataDir: string, rebuildMenu?: () 
     if (known && JSON.stringify(known) === JSON.stringify(face)) return;
     desktop.serverFaces.delete(key);
     desktop.serverFaces.set(key, face);
-    await bestEffort("save the server's face", writeServerFaces(userDataDir, desktop.serverFaces));
+    const snapshot = new Map(desktop.serverFaces);
+    const write = faceWriteQueue.then(() => writeServerFaces(userDataDir, snapshot));
+    faceWriteQueue = write.catch(() => undefined);
+    await bestEffort("save the server's face", write);
   });
   handleIpc("desktop.server.switchTo", async (_event, rawUrl) => {
     if (typeof rawUrl !== "string") return { ok: false, error: t("Enter a server address.") };
@@ -296,11 +300,20 @@ export async function switchServer(server: DesktopSetup, rebuildMenu: () => void
   if (result.ok) return;
   // Setup would show the server still in use; the failure belongs to the one picked.
   if (!setupWasOpen) destroySetupWindow();
-  void dialog.showMessageBox({
+  let hostLabel = server.serverUrl;
+  try {
+    hostLabel = new URL(server.serverUrl).host || server.serverUrl;
+  } catch {
+    // Keep raw serverUrl if unparseable.
+  }
+  const parent =
+    desktop.mainWindow && !desktop.mainWindow.isDestroyed() ? desktop.mainWindow : null;
+  const options: Electron.MessageBoxOptions = {
     type: "warning",
-    message: new URL(server.serverUrl).host,
+    message: hostLabel,
     detail: result.error ?? "",
-  });
+  };
+  void (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options));
 }
 
 /**
@@ -308,7 +321,14 @@ export async function switchServer(server: DesktopSetup, rebuildMenu: () => void
  * can never point the app at an address of its own.
  */
 export function switchToListedServer(serverUrl: unknown, rebuildMenu: () => void): Promise<void> {
-  const server = desktop.savedServers.find((saved) => saved.serverUrl === serverUrl);
+  const target =
+    typeof serverUrl === "string" ? (normalizeServerUrl(serverUrl) ?? serverUrl) : undefined;
+  const server =
+    target !== undefined
+      ? desktop.savedServers.find(
+          (saved) => (normalizeServerUrl(saved.serverUrl) ?? saved.serverUrl) === target,
+        )
+      : undefined;
   if (server === undefined) return Promise.reject(new Error("That server is not saved."));
   return switchServer(server, rebuildMenu);
 }
