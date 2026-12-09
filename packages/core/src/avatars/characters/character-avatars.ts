@@ -682,7 +682,6 @@ const DESIGNS: Readonly<Record<CharacterBotAvatarSet, DesignSpec>> = {
             fill: hoodFill,
           }),
           ell(50, 52, 22, 20, { fill: "#06070b" }),
-          ell(50, 52, 22, 20, { fill: "none" }),
           pth("M50 32A22 20 0 1 1 49.9 32Z", {
             fill: "none",
             stroke: p.base,
@@ -1146,10 +1145,30 @@ export function characterAvatarArt(
   } = {},
 ): CharacterAvatarArtwork {
   const palette = characterPalette(color, options.page);
-  const spec = DESIGNS[set];
+  const spec = (Object.hasOwn(DESIGNS, set) ? DESIGNS[set] : undefined) ?? DESIGNS.beamo;
   const flat = options.flat ?? false;
   const bodyFill = flat ? palette.base : `url(#char-body-${idPrefix})`;
   const built = spec.build(idPrefix, palette, bodyFill, flat);
+  const rimUrl = `url(#char-rim-${idPrefix})`;
+  const flattenNode = (node: CharacterSvgNode): CharacterSvgNode => {
+    if (node.kind === "g") {
+      return {
+        ...node,
+        ...(node.stroke === rimUrl ? { stroke: palette.rim } : {}),
+        children: node.children.map(flattenNode),
+      };
+    }
+    if ("stroke" in node && node.stroke === rimUrl) {
+      return {
+        ...node,
+        stroke: palette.rim,
+        ...(node.strokeOpacity === undefined ? { strokeOpacity: 0.3 } : {}),
+      };
+    }
+    return node;
+  };
+  const normalizeNodes = (nodes: readonly CharacterSvgNode[]) =>
+    flat ? nodes.map(flattenNode) : nodes;
   const gradients: CharacterGradient[] = flat
     ? []
     : [
@@ -1160,19 +1179,27 @@ export function characterAvatarArt(
     headOrigin: spec.headOrigin,
     eyeOrigin: spec.eyeOrigin,
     gradients,
-    back: built.back ?? [],
-    body: built.body,
+    back: normalizeNodes(built.back ?? []),
+    body: normalizeNodes(built.body),
     eyes: defaultEyes(palette, built.eyes),
-    eyeExtras: built.eyeExtras ?? [],
-    front: built.front ?? [],
+    eyeExtras: normalizeNodes(built.eyeExtras ?? []),
+    front: normalizeNodes(built.front ?? []),
     palette,
   };
+}
+
+function escapeXmlAttr(value: string | number): string {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
 function serializeAttrs(attrs: Record<string, string | number | undefined>): string {
   return Object.entries(attrs)
     .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => ` ${k}="${v}"`)
+    .map(([k, v]) => ` ${k}="${escapeXmlAttr(v!)}"`)
     .join("");
 }
 
@@ -1249,7 +1276,14 @@ export function characterAvatarSvg(set: CharacterBotAvatarSet, color: string, si
   const eyes = [lx, rx]
     .map(
       (cx) =>
-        `<rect x="${cx - r}" y="${cy - height / 2}" width="${width}" height="${height}" rx="${r}" fill="${ink}"/>`,
+        `<rect${serializeAttrs({
+          x: cx - r,
+          y: cy - height / 2,
+          width,
+          height,
+          rx: r,
+          fill: ink,
+        })}/>`,
     )
     .join("");
   const content = [
@@ -1259,5 +1293,9 @@ export function characterAvatarSvg(set: CharacterBotAvatarSet, color: string, si
     ...art.eyeExtras.map(serializeNode),
     ...art.front.map(serializeNode),
   ].join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${CHARACTER_AVATAR_VIEWBOX}">${content}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg"${serializeAttrs({
+    width: size,
+    height: size,
+    viewBox: CHARACTER_AVATAR_VIEWBOX,
+  })}>${content}</svg>`;
 }
