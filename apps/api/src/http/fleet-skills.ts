@@ -285,9 +285,11 @@ export async function runCompiledSkill(
       ctx,
     )) {
       if (event.type === "stdout") {
-        if (stdout.length < MAX_SCRIPT_OUTPUT_CHARS) stdout += event.data;
+        const remaining = MAX_SCRIPT_OUTPUT_CHARS - stdout.length;
+        if (remaining > 0) stdout += event.data.slice(0, remaining);
       } else if (event.type === "stderr") {
-        if (stderr.length < MAX_SCRIPT_OUTPUT_CHARS) stderr += event.data;
+        const remaining = MAX_SCRIPT_OUTPUT_CHARS - stderr.length;
+        if (remaining > 0) stderr += event.data.slice(0, remaining);
       } else if (event.type === "exit") {
         exitCode = event.code;
       }
@@ -338,19 +340,27 @@ export async function runCompiledSkill(
 
     blocks.unshift({ kind: "text", text: healingPrompt });
 
-    const sent = await deps.events.sendUserMessage({
-      spaceId: actor.spaceId,
-      threadId: bot.thread.id,
-      botId: bot.id,
-      userId: actor.userId,
-      authorUserId: actor.userId,
-      blocks,
-      prompt: healingPrompt,
-      trigger: "user",
-      linkMessageToRun: true,
-    });
-    healingRunId = sent.runId;
-    if (healingRunId) await wakeRun(deps.jobs, healingRunId);
+    try {
+      const sent = await deps.events.sendUserMessage({
+        spaceId: actor.spaceId,
+        threadId: bot.thread.id,
+        botId: bot.id,
+        userId: actor.userId,
+        authorUserId: actor.userId,
+        blocks,
+        prompt: healingPrompt,
+        trigger: "user",
+        linkMessageToRun: true,
+      });
+      healingRunId = sent.runId;
+      if (healingRunId) await wakeRun(deps.jobs, healingRunId);
+    } catch (error) {
+      getLogger().warn("fleet.skill.auto_heal_failed", {
+        botId: bot.id,
+        skillId: skill.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   await withManifestLock(bot.id, async () => {

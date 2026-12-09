@@ -478,7 +478,7 @@ export function computerRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       input: authed.computer.input.handler(async ({ context, input }) => {
-        const bot = await computerBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
         if (!computer || !holdsComputerControl(computer, bot.id, context.actor)) {
           await expireStaleComputerControl(deps, computer);
@@ -553,9 +553,14 @@ export function computerRoutes(ctx: RouterContext) {
             data: { updatedAt: new Date() },
           });
           scheduleComputerSleep(deps.jobs, computer.id);
-          const ref = await wakeableComputerRef(deps.prisma, computer);
-          await ensureComputerWorkspaceLayout(deps.sandbox, ref, computerMode, bot.id, ctx);
-          entries = await deps.sandbox.listFiles(ref, storedPath, ctx);
+          try {
+            const ref = await wakeableComputerRef(deps.prisma, computer);
+            await ensureComputerWorkspaceLayout(deps.sandbox, ref, computerMode, bot.id, ctx);
+            entries = await deps.sandbox.listFiles(ref, storedPath, ctx);
+          } catch (error) {
+            await clearGoneSandbox(deps, computer, error);
+            entries = await deps.home.list(computer.homeKey, storedPath, ctx);
+          }
         } else {
           entries = await deps.home.list(computer.homeKey, storedPath, ctx);
         }
@@ -572,32 +577,9 @@ export function computerRoutes(ctx: RouterContext) {
         const storedPath = callerWorkspacePath(() =>
           resolveBotWorkspacePath(computerMode, bot.id, input.path),
         );
-        let content: string;
-        if (bot.computer.state === "running" && bot.computer.providerRef) {
-          await deps.prisma.computer.updateMany({
-            where: { id: bot.computer.id, state: "running" },
-            data: { updatedAt: new Date() },
-          });
-          scheduleComputerSleep(deps.jobs, bot.computer.id);
-          const bytes = await deps.sandbox
-            .readFile(await wakeableComputerRef(deps.prisma, bot.computer), storedPath, ctx, {
-              maxBytes: MAX_COMPUTER_TEXT_FILE_BYTES,
-            })
-            .catch((error: unknown) => {
-              if (error instanceof SandboxFileTooLargeError) {
-                throw new ClientError("BAD_REQUEST", "file is too large to preview");
-              }
-              throw error;
-            });
+        const readHomeText = async () => {
           try {
-            content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          } catch (error) {
-            if (!(error instanceof TypeError)) throw error;
-            throw new ClientError("BAD_REQUEST", "file is not a text file");
-          }
-        } else {
-          try {
-            content = await deps.home.readFile(bot.computer.homeKey, storedPath, ctx, {
+            return await deps.home.readFile(bot.computer!.homeKey, storedPath, ctx, {
               maxBytes: MAX_COMPUTER_TEXT_FILE_BYTES,
             });
           } catch (error) {
@@ -613,6 +595,40 @@ export function computerRoutes(ctx: RouterContext) {
             }
             throw error;
           }
+        };
+        let content: string;
+        if (bot.computer.state === "running" && bot.computer.providerRef) {
+          await deps.prisma.computer.updateMany({
+            where: { id: bot.computer.id, state: "running" },
+            data: { updatedAt: new Date() },
+          });
+          scheduleComputerSleep(deps.jobs, bot.computer.id);
+          let bytes: Uint8Array | null = null;
+          try {
+            bytes = await deps.sandbox.readFile(
+              await wakeableComputerRef(deps.prisma, bot.computer),
+              storedPath,
+              ctx,
+              { maxBytes: MAX_COMPUTER_TEXT_FILE_BYTES },
+            );
+          } catch (error) {
+            if (error instanceof SandboxFileTooLargeError) {
+              throw new ClientError("BAD_REQUEST", "file is too large to preview");
+            }
+            await clearGoneSandbox(deps, bot.computer, error);
+          }
+          if (bytes === null) {
+            content = await readHomeText();
+          } else {
+            try {
+              content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+            } catch (error) {
+              if (!(error instanceof TypeError)) throw error;
+              throw new ClientError("BAD_REQUEST", "file is not a text file");
+            }
+          }
+        } else {
+          content = await readHomeText();
         }
         return { path: input.path, content };
       }),
@@ -635,21 +651,22 @@ export function computerRoutes(ctx: RouterContext) {
             computerContext(context.actor, bot.id, "download"),
             { maxBytes: transferMaxBytes(deps, computer.kind) },
           )
-          .catch((error: unknown) => {
+          .catch(async (error: unknown) => {
             if (error instanceof SandboxFileTooLargeError) {
               throw new ClientError(
                 "BAD_REQUEST",
                 `File exceeds the ${attachmentSizeLabel(error.maxBytes)} download limit.`,
               );
             }
-            throw error;
+            await clearGoneSandbox(deps, computer, error);
+            throw new ORPCError("CONFLICT", { message: "Start the computer first." });
           });
         return { path: input.path, contentBase64: Buffer.from(bytes).toString("base64") };
       }),
       uploadFile: authed.computer.uploadFile.handler(async ({ context, input }) => {
-        let bot = await computerBot(context.actor, input.botId);
+        let bot = await getComputerBot(deps, context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
-          bot = await computerBot(context.actor, input.botId);
+          bot = await getComputerBot(deps, context.actor, input.botId);
         }
         const computer = bot.computer;
         if (!computer) throw new IsolationError();
@@ -675,11 +692,16 @@ export function computerRoutes(ctx: RouterContext) {
         const storedPath = callerWorkspacePath(() =>
           resolveBotUploadPath(parseComputerMode(computer.scope), bot.id, input.path),
         );
-        await deps.sandbox.writeFile(
-          await wakeableComputerRef(deps.prisma, computer),
-          { path: storedPath, content },
-          computerContext(context.actor, bot.id, "upload"),
-        );
+        await deps.sandbox
+          .writeFile(
+            await wakeableComputerRef(deps.prisma, computer),
+            { path: storedPath, content },
+            computerContext(context.actor, bot.id, "upload"),
+          )
+          .catch(async (error: unknown) => {
+            await clearGoneSandbox(deps, computer, error);
+            throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+          });
         return { ok: true as const };
       }),
       commands: authed.computer.commands.handler(async ({ context, input }) => {
@@ -706,9 +728,9 @@ export function computerRoutes(ctx: RouterContext) {
         );
       }),
       terminalUrl: authed.computer.terminalUrl.handler(async ({ context, input }) => {
-        let bot = await computerBot(context.actor, input.botId);
+        let bot = await getComputerBot(deps, context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
-          bot = await computerBot(context.actor, input.botId);
+          bot = await getComputerBot(deps, context.actor, input.botId);
         }
         const computer = bot.computer;
         if (
@@ -760,9 +782,9 @@ export function computerRoutes(ctx: RouterContext) {
         };
       }),
       screenUrl: authed.computer.screenUrl.handler(async ({ context, input }) => {
-        let bot = await computerBot(context.actor, input.botId);
+        let bot = await getComputerBot(deps, context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
-          bot = await computerBot(context.actor, input.botId);
+          bot = await getComputerBot(deps, context.actor, input.botId);
         }
         if (
           !bot.computer?.providerRef ||

@@ -335,9 +335,7 @@ export function botsRoutes(ctx: RouterContext) {
         return repos.getBotView(context.actor, input.botId);
       }),
       setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
-        const previous =
-          input.mode === "team" ? await repos.getBot(context.actor, input.botId) : undefined;
-        const { bot, switched } = await switchBotComputer(
+        const { bot, switched, previousComputer } = await switchBotComputer(
           { ...deps, repos },
           context.actor,
           input.botId,
@@ -349,7 +347,7 @@ export function botsRoutes(ctx: RouterContext) {
             setting: "computer",
           });
           if (input.mode === "team") {
-            await clearOrphanDedicatedVpn(deps.prisma, deps.env, previous?.computer, bot.id);
+            await clearOrphanDedicatedVpn(deps.prisma, deps.env, previousComputer, bot.id);
           }
         }
         return bot;

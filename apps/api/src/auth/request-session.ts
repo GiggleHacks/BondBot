@@ -52,10 +52,13 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
   const sendRenewedCookies: MiddlewareHandler = async (c, next) => {
     const request = c.req.raw;
     await next();
-    for (const cookie of renewedSessionCookies.get(request) ??
-      renewedSessionCookies.get(c.req.raw) ??
-      []) {
-      c.header("set-cookie", cookie, { append: true });
+    const cookies =
+      renewedSessionCookies.get(request) ?? renewedSessionCookies.get(c.req.raw) ?? [];
+    if (cookies.length > 0) {
+      c.header("cache-control", "no-store");
+      for (const cookie of cookies) {
+        c.header("set-cookie", cookie, { append: true });
+      }
     }
   };
   const requestSession = async (

@@ -79,6 +79,7 @@ async function authorizedSpaces(
       where: {
         userId,
         ...(requestedSpaceId ? { spaceId: requestedSpaceId } : {}),
+        space: { pausedAt: null, deletingAt: null },
       },
       select: { spaceId: true, space: { select: { id: true, name: true } } },
     }),
@@ -907,7 +908,12 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message === "Compiled skill not found") return c.json({ error: message }, 404);
-      return c.json({ error: message }, 500);
+      getLogger().warn("fleet.skill.run_failed", {
+        botId: bot.id,
+        skillId,
+        error: message,
+      });
+      return c.json({ error: "Failed to run compiled skill" }, 500);
     }
   });
 }

@@ -194,7 +194,8 @@ export async function syncDesktopBinaryFromGithub(options: {
   if (
     local.hasBinary &&
     local.version !== null &&
-    compareBondbotSemver(remoteVersion, local.version) <= 0
+    compareBondbotSemver(remoteVersion, local.version) <= 0 &&
+    (!expectedSha || local.sha256 === expectedSha)
   ) {
     return { updated: false, version: local.version, reason: "up-to-date" };
   }
@@ -249,7 +250,14 @@ export async function syncDesktopBinaryFromGithub(options: {
     return { updated: true, version: remoteVersion };
   } catch (error) {
     await bestEffort(`cancel ${options.fileName} download stream`, reader.cancel());
-    writer.destroy();
+    await new Promise<void>((resolve) => {
+      if (writer.closed || writer.destroyed) {
+        resolve();
+        return;
+      }
+      writer.once("close", resolve);
+      writer.destroy();
+    });
     await bestEffort(`remove partial ${options.fileName} sync`, rm(binTmpPath, { force: true }));
     await bestEffort(`remove partial ${sidecarName} sync`, rm(jsonTmpPath, { force: true }));
     throw error;
