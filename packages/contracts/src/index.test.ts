@@ -317,6 +317,22 @@ describe("contracts", () => {
     expect(CreateBotInput.parse({ name: "Chief", computerMode: "dedicated" }).computerMode).toBe(
       "dedicated",
     );
+    expect(
+      CreateBotInput.parse({
+        name: "Chief",
+        modelProvider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        thinkingLevel: "high",
+      }),
+    ).toMatchObject({
+      name: "Chief",
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      thinkingLevel: "high",
+    });
+    expect(CreateBotInput.safeParse({ name: "Chief", modelId: "claude-sonnet-4-6" }).success).toBe(
+      false,
+    );
   });
 
   it("accepts an organic avatar family from 0 to 9 when creating a bot", () => {

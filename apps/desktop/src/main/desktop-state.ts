@@ -1,4 +1,4 @@
-import type { DesktopSetup } from "@rakazo/contracts";
+import type { DesktopServerFace, DesktopSetup } from "@rakazo/contracts";
 import type { BrowserWindow } from "electron";
 import type { UserDeviceAccess } from "./devices/user-device.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
@@ -14,6 +14,7 @@ export const desktop = {
   warmServerWindows: new Map<string, BrowserWindow>(),
   currentSetup: null,
   savedServers: [] as DesktopSetup[],
+  serverFaces: new Map<string, DesktopServerFace>(),
   currentTargetUrl: null,
   setupError: null,
   quitting: false,
@@ -41,6 +42,8 @@ export const desktop = {
   currentSetup: DesktopSetup | null;
   /** Servers used before the current one, most recent first, for the app menu to switch back to. */
   savedServers: DesktopSetup[];
+  /** Who each server's own window last said is signed in, keyed by normalized server URL. */
+  serverFaces: Map<string, DesktopServerFace>;
   currentTargetUrl: string | null;
   setupError: string | null;
   quitting: boolean;

@@ -7,6 +7,7 @@ import type {
   ComputerMode,
   ComputerVpnOverview,
   ComputerVpnRuntimeState,
+  VpnProfileCooldown,
   VpnProfileInfo,
   VpnSetupStatus,
   VpnSwitchPrompt,
@@ -55,6 +56,7 @@ export interface HostVpnProfile {
   exitCountry?: string | null;
   latencyMs?: number | null;
   failReason?: string | null;
+  cooldown?: VpnProfileCooldown | null;
 }
 
 export interface SupervisorVpnStatusResponse {
@@ -101,6 +103,7 @@ function toProfileInfo(profile: HostVpnProfile): VpnProfileInfo {
     up: profile.up,
     handshakeAgeSec: profile.handshakeAgeSec,
     shared: !profile.owner,
+    ...(profile.cooldown ? { cooldown: profile.cooldown } : {}),
   };
 }
 
@@ -249,6 +252,151 @@ export async function setSupervisorHomeVpn(
     });
   }
   return body;
+}
+
+export interface SupervisorVpnRotateResponse {
+  previousProfile: string | null;
+  profile: string;
+  profileName: string;
+  countryCode: string;
+  countryName: string;
+  bridge: SupervisorVpnBridgeState;
+}
+
+export async function rotateSupervisorHomeVpn(
+  env: SupervisorVpnEnv | undefined,
+  homeKey: string,
+  input: {
+    country?: string;
+    reason?: string;
+    domain?: string;
+    cooldownSec?: number;
+    owner?: string;
+  },
+): Promise<SupervisorVpnRotateResponse> {
+  const creds = supervisorCredentials(env);
+  if (!creds) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Per-computer VPN requires the Docker supervisor",
+    });
+  }
+  const res = await fetch(`${creds.url}/vpn/homes/${encodeURIComponent(homeKey)}/rotate`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${creds.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as SupervisorVpnRotateResponse & {
+    error?: string;
+  };
+  if (!res.ok) {
+    const code =
+      res.status === 409
+        ? "CONFLICT"
+        : res.status === 400
+          ? "BAD_REQUEST"
+          : "INTERNAL_SERVER_ERROR";
+    throw new ORPCError(code, {
+      message: body.error ?? `Supervisor VPN rotation failed (${res.status})`,
+    });
+  }
+  return body;
+}
+
+export async function clearSupervisorVpnCooldown(
+  env: SupervisorVpnEnv | undefined,
+  spaceId: string,
+  id: string,
+  domain?: string,
+): Promise<{ ok: true; cleared: boolean }> {
+  await assertVpnProfileVisible(env, spaceId, id);
+  const creds = supervisorCredentials(env);
+  if (!creds) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Per-computer VPN requires the Docker supervisor",
+    });
+  }
+  const res = await fetch(`${creds.url}/vpn/profiles/${encodeURIComponent(id)}/clear-cooldown`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${creds.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(domain ? { domain } : {}),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { cleared?: boolean; error?: string };
+  if (!res.ok) {
+    throw new ORPCError(res.status === 400 ? "BAD_REQUEST" : "INTERNAL_SERVER_ERROR", {
+      message: body.error ?? `VPN cooldown clear failed (${res.status})`,
+    });
+  }
+  return { ok: true, cleared: Boolean(body.cleared) };
+}
+
+export async function rotateBotComputerVpn(
+  prisma: PrismaClient,
+  env: SupervisorVpnEnv | undefined,
+  spaceId: string,
+  bot: { id: string; computer: { id: string; homeKey: string } },
+  input: { country?: string; reason?: string; domain?: string; cooldownSec?: number },
+) {
+  const rotated = await rotateSupervisorHomeVpn(env, bot.computer.homeKey, {
+    country: input.country,
+    reason: input.reason,
+    domain: input.domain,
+    cooldownSec: input.cooldownSec,
+    owner: spaceId,
+  });
+  const updatedComputer = await prisma.computer.update({
+    where: { id: bot.computer.id },
+    data: { vpnProfile: rotated.profile },
+    select: {
+      id: true,
+      scope: true,
+      homeKey: true,
+      state: true,
+      vpnProfile: true,
+      vpnLocked: true,
+      vpnFallbackProfiles: true,
+      vpnAutoFallback: true,
+    },
+  });
+  await resolvePendingPromptsForComputer(prisma, bot.computer.id, "switched", {
+    resolvedProfile: rotated.profile,
+  });
+  return {
+    previousProfile: rotated.previousProfile,
+    profile: rotated.profile,
+    profileName: rotated.profileName,
+    countryCode: rotated.countryCode,
+    countryName: rotated.countryName,
+    status: buildBotVpnStatus(bot.id, updatedComputer, rotated.bridge, null, null),
+  };
+}
+
+export async function listSpaceBotsForVpn(prisma: PrismaClient, spaceId: string) {
+  return prisma.bot.findMany({
+    where: { spaceId, archivedAt: null },
+    select: {
+      id: true,
+      computer: {
+        select: {
+          id: true,
+          scope: true,
+          homeKey: true,
+          state: true,
+          vpnProfile: true,
+          vpnLocked: true,
+          vpnFallbackProfiles: true,
+          vpnAutoFallback: true,
+        },
+      },
+    },
+  });
 }
 
 /** After a restart the supervisor can come up later than the API, so this keeps trying for minutes. */
@@ -640,4 +788,49 @@ export async function clearOrphanDedicatedVpn(
     data: { vpnProfile: null, vpnLocked: false },
   });
   await resolvePendingPromptsForComputer(prisma, computer.id, "recovered");
+}
+
+/**
+ * Clears VPN bridge rules for all computers belonging to a deleted Space and removes any
+ * Space-owned WireGuard profiles from the VPN manager via the supervisor.
+ */
+export async function cleanupSpaceVpns(
+  env: SupervisorVpnEnv | undefined,
+  spaceId: string,
+  homeKeys: readonly string[],
+): Promise<void> {
+  if (!supervisorCredentials(env)) return;
+  const uniqueHomeKeys = [...new Set(homeKeys.filter(Boolean))];
+  await Promise.allSettled(
+    uniqueHomeKeys.map((homeKey) =>
+      setSupervisorHomeVpn(env, homeKey, { profile: null, locked: false }).catch((error) => {
+        getLogger().warn("space deletion VPN bridge cleanup failed", {
+          spaceId,
+          homeKey,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }),
+    ),
+  );
+  try {
+    const status = await fetchSupervisorVpnStatus(env);
+    if (!status.supported) return;
+    const ownedProfiles = status.profiles.filter((profile) => profile.owner === spaceId);
+    for (const profile of ownedProfiles) {
+      await supervisorVpnCall(env, "DELETE", `/vpn/profiles/${encodeURIComponent(profile.id)}`, {
+        owner: spaceId,
+      }).catch((error) => {
+        getLogger().warn("space deletion VPN profile cleanup failed", {
+          spaceId,
+          profileId: profile.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
+  } catch (error) {
+    getLogger().warn("space deletion VPN status lookup failed", {
+      spaceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

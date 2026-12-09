@@ -2,14 +2,16 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { noteToolLookup } from "../../credential-providers/external-login-use.js";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
+import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
+import type { RunContext } from "../assembly/run-context.js";
+import { saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
   currentTurnDataPrompt,
@@ -30,6 +32,7 @@ import {
   offeredFleetTools,
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
+import { finishCheckSettings, runChecksFinish } from "./finish-check.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
@@ -59,13 +62,18 @@ export async function runModelTurn(
   };
   try {
     if (checkpointLoadError) throw checkpointLoadError;
-    // Recorded only once setup is done, so a setup failure is not charged to the prompt.
+    // Merged pre-stream run metadata write (promptVersion + unpinned resolved model).
     // A label for comparing releases: failing to record it never fails the run.
     await Promise.resolve()
       .then(() =>
         deps.prisma.run.updateMany({
           where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-          data: { promptVersion: promptVersion() },
+          data: {
+            promptVersion: promptVersion(),
+            ...(!hold.run.modelPinned
+              ? { modelProvider: turn.model.runModelProvider, modelId: turn.model.runModelId }
+              : {}),
+          },
         }),
       )
       .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
@@ -96,6 +104,16 @@ export async function runModelTurn(
       active: activeModel,
     });
   }
+}
+
+/** The finish-check settings of a run that checks its answers, as request fields. */
+function finishCheckFor(
+  trigger: string,
+  replyMode: Parameters<typeof runChecksFinish>[1],
+  options: Parameters<typeof runChecksFinish>[2] & { request: () => string },
+): Pick<AgentRunRequest, "finishCheck"> {
+  const settings = runChecksFinish(trigger, replyMode, options) ? finishCheckSettings() : undefined;
+  return settings ? { finishCheck: { ...settings, request: options.request() } } : {};
 }
 
 function modelTurnRequest(
@@ -137,6 +155,7 @@ function modelTurnRequest(
     replyMode,
     sourceMessage,
     userComputer,
+    voiceCall,
   } = turn.capabilities;
   const { strategicBuiltins, taskCatalogInstruction, tools, unavailableToolReasons } = turn.tools;
   const { computerInstruction, workspaceInstruction } = turn.computerInstructions;
@@ -241,7 +260,7 @@ function modelTurnRequest(
       pluginLine,
       agentSkillsLine,
       taughtSkillsLine,
-      replyGuidance: runReplyGuidance(run.trigger, replyMode),
+      replyGuidance: runReplyGuidance(run.trigger, replyMode, ctx.liveCommentary === true),
       // These runs get a narrow tool set, so guidance names only the tools they have.
       disabledBuiltinTools:
         isStrategicInitiativeRun(run) || run.trigger === BACKGROUND_HELPER_TRIGGER
@@ -347,8 +366,13 @@ function modelTurnRequest(
     emptyResponseText,
     executeTool: scripted
       ? undefined
-      : (name, args, executionId, route, observer) =>
-          applyTool(ctx, name, args, executionId, route, observer),
+      : async (name, args, executionId, route, observer) => {
+          try {
+            return await applyTool(ctx, name, args, executionId, route, observer);
+          } finally {
+            await keepTurnForComputerRetry(ctx, executionId);
+          }
+        },
     searchTools: scripted ? undefined : (request) => searchRunTools(ctx, request),
     resolveModel: scripted
       ? undefined
@@ -364,7 +388,6 @@ function modelTurnRequest(
       const outcome = toolCompletionOutcome(completion);
       if (outcome) state.reply.toolOutcomes.set(completion.executionId, outcome);
       keepToolStepResult(state.reply, completion, runSecrets);
-      noteToolLookup(ctx, completion);
       const audited = appendToolCompletionAudit(
         deps,
         {
@@ -382,6 +405,14 @@ function modelTurnRequest(
       );
       return audited;
     },
+    claimRunNotes: () => state.runNotes?.splice(0) ?? [],
+    ...finishCheckFor(run.trigger, replyMode, {
+      allowSilentEmpty: allowSilentEmptyRun,
+      groupReplyOptional,
+      voiceCall,
+      scripted,
+      request: () => redactSecrets(taskPrompt, runSecrets),
+    }),
     claimSteering: (seenIds) =>
       claimRunSteering(
         deps,
@@ -403,4 +434,21 @@ function modelTurnRequest(
         },
       ),
   };
+}
+
+/**
+ * The computer failed to start, so setup runs the run again. Save the turn as it stood at this
+ * call, so the next attempt resumes here instead of asking the model for the whole turn again,
+ * whose new wording would repeat what earlier calls already did under new effect keys.
+ */
+async function keepTurnForComputerRetry(ctx: RunContext, executionId: string) {
+  const pending = ctx.state.effects.pendingTurnCheckpoints;
+  const capture = pending.get(executionId);
+  if (!capture || !ctx.computer.lazy.failed) return;
+  // Only the first call to see the failure saves the turn.
+  pending.clear();
+  await bestEffort(
+    "run.computer_failure_checkpoint",
+    saveTurnCheckpoint(ctx, capture(), snapshotReply(ctx.state.reply)),
+  );
 }

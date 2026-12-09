@@ -153,8 +153,9 @@ vi.mock("@rakazo/ui-web", () => ({
   },
 }));
 
+import { BulkChangeModelDialog } from "./bulk/bulk-change-model-dialog";
+import { BulkSendPromptDialog } from "./bulk/bulk-send-prompt-dialog";
 import type { BulkBotTarget } from "./bulk-bot-actions";
-import { BulkChangeModelDialog, BulkSendPromptDialog } from "./bulk-bot-dialogs";
 
 function makeBots(count: number): BulkBotTarget[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -431,11 +432,11 @@ describe("BulkChangeModelDialog", () => {
       modelOption.click();
     });
 
-    const lowEffortBtn = container.querySelector(
-      '[data-testid="bulk-effort-option-low"]',
+    const mediumEffortBtn = container.querySelector(
+      '[data-testid="bulk-effort-option-medium"]',
     ) as HTMLButtonElement;
     act(() => {
-      lowEffortBtn.click();
+      mediumEffortBtn.click();
     });
 
     const applyBtn = container.querySelector(
@@ -452,7 +453,7 @@ describe("BulkChangeModelDialog", () => {
         modelCredentialId: null,
         modelProvider: "anthropic",
         modelId: "claude-opus-4-5",
-        thinkingLevel: "low",
+        thinkingLevel: "medium",
       },
       { context: { spaceId: "space-1" } },
     );

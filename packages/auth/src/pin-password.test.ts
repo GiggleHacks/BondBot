@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAuth } from "./index.js";
-import { PIN_GUESSES, reservePinGuess } from "./pin-password.js";
+import { authRateLimitOptions, createAuth } from "./index.js";
+import { PIN_BACKOFF_WINDOWS_MS, PIN_GUESSES, reservePinGuess } from "./pin-password.js";
 
 // Better Auth's real routes and hashing over its offline memory adapter. Guesses are reserved by
 // inserting a row with a fixed id, so the adapter must refuse a second one as Postgres does.
@@ -78,7 +78,21 @@ describe("PIN as the password", () => {
   });
 
   it("refuses a PIN anyone would guess first", async () => {
-    for (const easy of ["000000", "123456", "654321", "890123"]) {
+    for (const easy of [
+      "000000",
+      "123456",
+      "654321",
+      "890123",
+      "121212",
+      "112233",
+      "123123",
+      "696969",
+      "000001",
+      "135790",
+      "199001",
+      "202412",
+      "200105",
+    ]) {
       const response = await fixture().signUp(easy);
       expect(await response.json(), easy).toMatchObject({ code: "PIN_TOO_SIMPLE" });
     }
@@ -125,5 +139,48 @@ describe("PIN as the password", () => {
     expect(await reservePinGuess(adapter, email)).toBe(false);
     for (const row of rows.values()) row.expiresAt = new Date(0);
     expect(await reservePinGuess(adapter, email)).toBe(true);
+  });
+
+  it("escalates lockout windows exponentially (1h -> 4h -> 24h) across repeated lockouts", async () => {
+    const rows = new Map<string, { value: string; expiresAt: Date }>();
+    const adapter = {
+      findVerificationValue: async (id: string) => rows.get(id) ?? null,
+      consumeVerificationValue: async (id: string) => {
+        const prev = rows.get(id) ?? null;
+        rows.delete(id);
+        return prev;
+      },
+      reserveVerificationValue: async (row: {
+        identifier: string;
+        value: string;
+        expiresAt: Date;
+      }) => {
+        if (rows.has(row.identifier)) return false;
+        rows.set(row.identifier, row);
+        return true;
+      },
+    };
+    const expireGuessesOnly = () => {
+      for (const [id, row] of rows.entries()) {
+        if (!id.startsWith("pin-lock-level-")) row.expiresAt = new Date(0);
+      }
+    };
+    const guessDurations: number[] = [];
+    for (let round = 0; round < 3; round += 1) {
+      const before = Date.now();
+      for (let i = 0; i < PIN_GUESSES; i += 1) {
+        expect(await reservePinGuess(adapter, email)).toBe(true);
+      }
+      const sample = [...rows.entries()].find(([id]) => id.startsWith("pin-guess-"))?.[1];
+      guessDurations.push(Math.round(((sample?.expiresAt.getTime() ?? before) - before) / 60_000));
+      expect(await reservePinGuess(adapter, email)).toBe(false);
+      expireGuessesOnly();
+    }
+    expect(guessDurations).toEqual(PIN_BACKOFF_WINDOWS_MS.map((ms) => ms / 60_000));
+  });
+
+  it("rate-limits /delete-user alongside /change-password", () => {
+    const rules = authRateLimitOptions("production").customRules;
+    expect(rules["/delete-user"]).toEqual(rules["/change-password"]);
   });
 });

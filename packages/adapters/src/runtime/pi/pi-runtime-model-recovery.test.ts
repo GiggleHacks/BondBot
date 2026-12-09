@@ -3,7 +3,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import type * as Core from "@rakazo/core";
 import { MODEL_OUTPUT_CUT_ERROR, MODEL_OUTPUT_LIMIT_ERROR } from "@rakazo/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerState = vi.hoisted(() => ({
   models: new Map<string, Record<string, unknown>>(),
@@ -209,6 +209,10 @@ beforeEach(() => {
   providerState.delay.mockReset().mockResolvedValue(undefined);
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("a call that has only thought has not started", () => {
   it.each([
     "terminated",
@@ -311,8 +315,8 @@ describe("a call that spends its whole output budget on thinking", () => {
       .mockImplementation(() => reply(reasoner));
     await run(request(reasoner, { maxTokens: 2_000 }));
     expect(sentOptions().map(({ maxTokens, reasoning }) => [maxTokens, reasoning])).toEqual([
-      [2_000, "medium"],
       [2_000, "low"],
+      [2_000, "minimal"],
     ]);
   });
 
@@ -779,6 +783,22 @@ describe("a reply cut off at the output limit", () => {
       [32_768, "medium"],
     ]);
     expect(events.at(-1)).toEqual({ type: "done", text: "Step one, then step two." });
+  });
+
+  it("raises an unlisted OpenRouter preset past its 32k default up to the input reserve", async () => {
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
+    vi.stubEnv("PI_DEFAULT_MODEL", "@preset/long-reply");
+    const preset = model("openrouter", "@preset/long-reply", {
+      reasoning: true,
+      contextWindow: 262_144,
+      maxTokens: 32_768,
+    });
+    providerState.stream
+      .mockImplementationOnce(() => replyAtLimit(preset, "Part one, then"))
+      .mockImplementation(() => streamedReply(preset, " part two."));
+    const events = await run(request(preset));
+    expect(sentOptions().map((options) => options.maxTokens)).toEqual([32_768, 65_536]);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Part one, then part two." });
   });
 
   it("continues again while the run has recoveries, with more room each time", async () => {

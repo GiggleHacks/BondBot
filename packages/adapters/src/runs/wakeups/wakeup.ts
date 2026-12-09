@@ -614,6 +614,9 @@ export function createReservedGraphileJobWorkerHost(
   pool: Pool,
   options: { concurrency?: number; pollInterval?: number } = {},
 ): JobWorkerHost {
+  const parsedBackground = Number(process.env.GRAPHILE_BACKGROUND_CONCURRENCY || 4);
+  const backgroundConcurrency =
+    Number.isFinite(parsedBackground) && parsedBackground >= 1 ? Math.floor(parsedBackground) : 4;
   const hosts = (["interactive", "background", "maintenance"] as const).map(
     (workload) =>
       new GraphileJobWorkerHost(pool, {
@@ -623,7 +626,9 @@ export function createReservedGraphileJobWorkerHost(
               concurrency: MAINTENANCE_JOB_CONCURRENCY,
               localQueueSize: MAINTENANCE_LOCAL_QUEUE_SIZE,
             }
-          : { concurrency: workload === "interactive" ? options.concurrency : 1 }),
+          : {
+              concurrency: workload === "interactive" ? options.concurrency : backgroundConcurrency,
+            }),
         workload,
       }),
   );

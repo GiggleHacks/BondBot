@@ -113,6 +113,27 @@ export function vpnOpsecWarnings(
   return warnings;
 }
 
+/** Whether a privacy warning can be dismissed by the user (live IP leaks stay non-dismissible). */
+export function isOpsecWarningIgnorable(warning: OpsecWarning): boolean {
+  return warning.kind !== "leak";
+}
+
+/** Filters out warnings the user has already dismissed. */
+export function filterIgnoredOpsecWarnings(
+  warnings: OpsecWarning[],
+  ignoredIds: ReadonlySet<string>,
+): OpsecWarning[] {
+  if (ignoredIds.size === 0) return warnings;
+  return warnings.filter(
+    (warning) => !isOpsecWarningIgnorable(warning) || !ignoredIds.has(warning.id),
+  );
+}
+
+/** Returns the IDs of all warnings in a list that can be dismissed. */
+export function dismissibleOpsecWarningIds(warnings: readonly OpsecWarning[]): string[] {
+  return warnings.filter(isOpsecWarningIgnorable).map((warning) => warning.id);
+}
+
 /** The VPNs whose last seen exit address is the same, which makes them one identity. */
 export function duplicateProfileIps(overview: ComputerVpnOverview | null): Set<string> {
   const seen = new Map<string, number>();

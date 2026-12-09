@@ -4,6 +4,7 @@ import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { connectorStepNames } from "../../runtime/pi/tools/pi-runtime-tools.js";
+import { loopGuardNudgePrompt } from "../assembly/continuation.prompt.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
 import {
@@ -30,6 +31,7 @@ import {
 import {
   advanceOverLimitActionCalls,
   advanceToolCallLoopGuard,
+  loopGuardNudge,
   loopGuardStop,
   loopGuardStopText,
   MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS,
@@ -86,6 +88,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
   if (!heldNote) reply.narrationStatusShowing = false;
+  reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;
   await deps.events.append({
@@ -133,6 +136,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     await stopStuckToolLoop(ctx, event.name, loopGuard.stuck ? previousRefusal : undefined);
     return true;
   }
+  nudgeRepeatingCalls(ctx, event.name);
   if (!ctx.scripted) return false;
   const startedAt = Date.now();
   const audit = { spaceId: run.spaceId, threadId: thread.id, botId: bot.id, runId };
@@ -163,6 +167,20 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     );
     throw error;
   }
+}
+
+/**
+ * A long run of calls that keep succeeding is usually one-at-a-time stepping or polling: tell the
+ * model, at its next turn boundary, to batch, wait or change approach before the guard stops it.
+ */
+export function nudgeRepeatingCalls(ctx: Pick<RunContext, "state">, toolName: string) {
+  const { state } = ctx;
+  const nudge = loopGuardNudge(state.toolCallStreak);
+  if (nudge.level > (state.loopGuardNudges ?? 0)) {
+    state.runNotes ??= [];
+    state.runNotes.push(loopGuardNudgePrompt(toolName, nudge.kind, nudge.count));
+  }
+  state.loopGuardNudges = nudge.level;
 }
 
 /** The model keeps repeating the same call: finish the run with what it has and say why. */

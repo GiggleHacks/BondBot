@@ -259,8 +259,8 @@ export const webDarkOverrides = {
   primaryForeground: "#121212",
   secondary: "#F5F5F514",
   secondaryForeground: "#F5F5F5",
-  chatUser: "#3E3E3E",
-  chatUserForeground: "#F5F5F5",
+  chatUser: "#444954",
+  chatUserForeground: "#FFFFFF",
   muted: "#232323",
   mutedForeground: "#F5F5F5A8",
   faintForeground: "#F5F5F58A",
@@ -338,7 +338,6 @@ type ThemeRecipe = {
   ink: string;
   /** The hue of borders, hover and selection, always drawn translucent. */
   tint: string;
-  chatUser: string;
   primary: string;
   primaryHover: string;
   primaryForeground: string;
@@ -374,8 +373,6 @@ function tintedPalette(theme: ThemeRecipe): Partial<WebColorTokens> {
     primaryForeground: theme.primaryForeground,
     secondary: `${ink}${TINT_ALPHA.secondary}`,
     secondaryForeground: ink,
-    chatUser: theme.chatUser,
-    chatUserForeground: "#FFFFFF",
     muted: theme.card,
     mutedForeground: `${ink}${TINT_ALPHA.muted}`,
     faintForeground: `${ink}${TINT_ALPHA.faint}`,
@@ -406,7 +403,6 @@ export const themePaletteOverrides = {
     card: "#171717",
     ink: "#F2F2F2",
     tint: "#E8FBFF",
-    chatUser: "#2A2A2A",
     primary: "#00F0FF",
     primaryHover: "#5CF6FF",
     primaryForeground: "#001417",
@@ -420,7 +416,6 @@ export const themePaletteOverrides = {
     card: "#110F22",
     ink: "#EFEEFF",
     tint: "#B8B2FF",
-    chatUser: "#2A2650",
     primary: "#B8B2FF",
     primaryHover: "#CBC6FF",
     primaryForeground: "#0B0920",
@@ -434,7 +429,6 @@ export const themePaletteOverrides = {
     card: "#082033",
     ink: "#D9F3FF",
     tint: "#78DCFF",
-    chatUser: "#0D3A57",
     primary: "#3FE0D0",
     primaryHover: "#6FE9DC",
     primaryForeground: "#02221F",
@@ -448,7 +442,6 @@ export const themePaletteOverrides = {
     card: "#1C1438",
     ink: "#F3EEFF",
     tint: "#C08BFF",
-    chatUser: "#5B1A6E",
     primary: "#FF3EA5",
     primaryHover: "#FF66B8",
     primaryForeground: "#1A0414",
@@ -462,7 +455,6 @@ export const themePaletteOverrides = {
     card: "#25242E",
     ink: "#F4F3F8",
     tint: "#B5B0D0",
-    chatUser: "#322E4D",
     primary: "#6D4AFF",
     primaryHover: "#7D5EFF",
     primaryForeground: "#FFFFFF",
@@ -476,7 +468,6 @@ export const themePaletteOverrides = {
     card: "#222130",
     ink: "#F4F2F6",
     tint: "#9EA6C8",
-    chatUser: "#242635",
     primary: "#C9385A",
     primaryHover: "#D84466",
     primaryForeground: "#FFFFFF",
@@ -490,7 +481,6 @@ export const themePaletteOverrides = {
     card: "#18171F",
     ink: "#F5F6FA",
     tint: "#98A4C0",
-    chatUser: "#232836",
     primary: "#2463EB",
     primaryHover: "#3B7CF6",
     primaryForeground: "#FFFFFF",

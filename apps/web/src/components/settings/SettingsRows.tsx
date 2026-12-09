@@ -1,6 +1,6 @@
 import { cn, Label, SectionHeading, Switch } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useId } from "react";
 
 export const SETTINGS_CONTENT_WIDTH = "max-w-2xl";
@@ -45,15 +45,24 @@ export function SettingsGroup({
 /** A bordered block of content that is not a list of rows, such as a plan or a usage summary. */
 export function SettingsCard({
   className,
+  style,
   children,
   "data-testid": testId,
+  "data-chat-colors": chatColors,
 }: {
   className?: string;
+  style?: CSSProperties;
   children: ReactNode;
   "data-testid"?: string;
+  "data-chat-colors"?: string;
 }) {
   return (
-    <div data-testid={testId} className={cn("rounded-xl border border-border p-4", className)}>
+    <div
+      data-testid={testId}
+      data-chat-colors={chatColors}
+      style={style}
+      className={cn("rounded-xl border border-border p-4", className)}
+    >
       {children}
     </div>
   );

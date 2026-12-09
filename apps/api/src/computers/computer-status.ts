@@ -57,6 +57,7 @@ export interface ComputerWork {
 export function toComputerStatus(
   botId: string,
   computer: {
+    id?: string;
     kind: string;
     state: string;
     scope: string;
@@ -109,15 +110,21 @@ export function toComputerStatus(
     diskPercent !== null &&
     diskPercent >= DISK_WARNING_PERCENT &&
     diskPercent > (computer?.diskDismissedPercent ?? 0);
+  const controlHolder = (
+    computer?.controlHolder === "bot" && !work.busyBotName
+      ? "none"
+      : (computer?.controlHolder ?? "none")
+  ) as ComputerStatus["controlHolder"];
   return {
     botId,
+    ...(computer?.id ? { computerId: computer.id } : {}),
     ...(shared ? { shared } : {}),
     ...(controlledByOther ? { controlledByOther } : {}),
     ...(ownLeaseId ? { controlLeaseId: ownLeaseId } : {}),
     mode: computer?.scope === "dedicated" ? "dedicated" : "team",
     kind,
     state,
-    controlHolder: (computer?.controlHolder ?? "none") as ComputerStatus["controlHolder"],
+    controlHolder,
     controlBotId: computer?.controlBotId ?? null,
     // Skip and I'm done are answered only by the person the bot asked, so anyone else is told
     // nothing is pending for them and offers Hand back control instead.
@@ -128,6 +135,9 @@ export function toComputerStatus(
     homeRevision: computer?.homeRevision ?? null,
     busyBotName: work.busyBotName,
     canUpdate: capabilities.inPlaceUpdate,
+    ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
+      ? { repairBlocked: true }
+      : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),

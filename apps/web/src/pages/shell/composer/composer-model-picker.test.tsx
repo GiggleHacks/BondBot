@@ -3,7 +3,6 @@
 import { i18n } from "@lingui/core";
 import type { Bot } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -23,6 +22,7 @@ vi.mock("../../../lib/query/rpc", () => {
       ]),
     },
     me: vi.fn(async () => ({ defaultProvider: "acme", defaultModel: "fast" })),
+    spacePolicy: { get: vi.fn(async () => null) },
   };
   return {
     rpc,
@@ -30,11 +30,6 @@ vi.mock("../../../lib/query/rpc", () => {
     createSpaceRpc: () => rpc,
     selectedSpaceId: () => null,
   };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 
 const { rpc } = await import("../../../lib/query/rpc");
@@ -107,6 +102,26 @@ describe("ComposerModelPicker", () => {
     });
   });
 
+  it("shows no picker while the Space locks the model", async () => {
+    vi.mocked(rpc.spacePolicy.get).mockResolvedValueOnce({
+      canEdit: false,
+      model: { provider: "acme", modelId: "smart" },
+      membersCreateBots: true,
+      allowedTools: null,
+    } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker bot={bot} onSaved={vi.fn()} onConnect={vi.fn()} />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(rpc.spacePolicy.get).toHaveBeenCalled());
+    await act(async () => {});
+    expect(container.querySelector("button")).toBeNull();
+  });
+
   it("names the Space default's model and saves a pick to the bot", async () => {
     const onSaved = vi.fn();
     const updated = { ...bot, modelProvider: "acme", modelId: "smart" };
@@ -127,7 +142,7 @@ describe("ComposerModelPicker", () => {
     });
     expect(trigger.textContent).toContain("Fast");
     // The Space default's model thinks, so its default level shows too, as one it offers.
-    expect(trigger.textContent).toContain("High");
+    expect(trigger.textContent).toContain("Low");
 
     act(() => trigger.click());
     const smart = await vi.waitFor(() => {
@@ -148,6 +163,68 @@ describe("ComposerModelPicker", () => {
       thinkingLevel: null,
     });
   });
+
+  it.each([
+    ["a", "a", undefined],
+    ["a", "b", "b"],
+    ["b", "a", null],
+  ])(
+    "selects connection %s to %s without losing an unchanged pin",
+    async (initial, picked, expected) => {
+      const update = vi.mocked(rpc.bots.update);
+      update.mockClear();
+      const pinned = {
+        ...bot,
+        modelProvider: "acme",
+        modelId: "fast",
+        modelCredentialId: initial,
+        thinkingLevel: "low",
+      } as Bot;
+      update.mockResolvedValue({ ...pinned, modelCredentialId: expected ?? null } as never);
+      vi.mocked(rpc.me).mockResolvedValueOnce({
+        defaultProvider: "acme",
+        defaultModel: "fast",
+        defaultCredentialId: "a",
+      } as never);
+      vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
+        { id: "a", provider: "acme", label: "Connection A", hasKey: true, preferenceRank: 0 },
+        { id: "b", provider: "acme", label: "Connection B", hasKey: true, preferenceRank: 1 },
+      ] as never);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const onSaved = vi.fn();
+      act(() =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <ComposerModelPicker bot={pinned} onSaved={onSaved} onConnect={vi.fn()} open />
+          </QueryClientProvider>,
+        ),
+      );
+      const row = await vi.waitFor(() => {
+        const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+          (item) =>
+            item.getAttribute("aria-label") === `Fast (acme, Connection ${picked.toUpperCase()})`,
+        );
+        if (!option) throw new Error("Expected exact named connection row");
+        return option;
+      });
+      expect(row.getAttribute("data-checked")).toBe(String(initial === picked));
+      await act(async () => row.click());
+      if (expected === undefined) {
+        expect(update).not.toHaveBeenCalled();
+        expect(onSaved).not.toHaveBeenCalled();
+        return;
+      }
+      await vi.waitFor(() =>
+        expect(update).toHaveBeenCalledExactlyOnceWith({
+          botId: bot.id,
+          modelProvider: expected ? "acme" : null,
+          modelId: expected ? "fast" : null,
+          modelCredentialId: expected,
+          thinkingLevel: null,
+        }),
+      );
+    },
+  );
 
   it("opens when its owner asks, as the keyboard shortcut does, and reports closing", async () => {
     const onOpenChange = vi.fn();
@@ -176,7 +253,7 @@ describe("ComposerModelPicker", () => {
     await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  it("steps to the next thinking level from the keyboard, wrapping at the end", async () => {
+  it("steps to the next thinking level from the keyboard", async () => {
     const registered: { keys: ComposerModelKeys | null } = { keys: null };
     const register = (next: ComposerModelKeys | null) => {
       registered.keys = next;
@@ -195,8 +272,8 @@ describe("ComposerModelPicker", () => {
           </QueryClientProvider>,
         ),
       );
-    vi.mocked(rpc.bots.update).mockResolvedValue({ ...bot, thinkingLevel: "low" } as never);
-    render({ ...bot, thinkingLevel: "high" } as Bot);
+    vi.mocked(rpc.bots.update).mockResolvedValue({ ...bot, thinkingLevel: "high" } as never);
+    render({ ...bot, thinkingLevel: "low" } as Bot);
     await vi.waitFor(() =>
       expect(container.querySelector('button[aria-label^="Model"]')).not.toBeNull(),
     );
@@ -207,7 +284,7 @@ describe("ComposerModelPicker", () => {
     });
     expect(stepped).toBe(true);
     await vi.waitFor(() =>
-      expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "low" }),
+      expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "high" }),
     );
   });
 
@@ -236,7 +313,7 @@ describe("ComposerModelPicker", () => {
     expect(rpc.bots.update).not.toHaveBeenCalled();
   });
 
-  it("saves Default when a step lands on the default's level, so the bot keeps following it", async () => {
+  it("saves Default when a step wraps onto the default's level, so the bot keeps following it", async () => {
     const registered: { keys: ComposerModelKeys | null } = { keys: null };
     vi.mocked(rpc.bots.update).mockResolvedValue({ ...bot, thinkingLevel: null } as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -244,7 +321,7 @@ describe("ComposerModelPicker", () => {
       root.render(
         <QueryClientProvider client={client}>
           <ComposerModelPicker
-            bot={{ ...bot, modelProvider: "acme", modelId: "deep", thinkingLevel: "low" } as Bot}
+            bot={{ ...bot, modelProvider: "acme", modelId: "deep", thinkingLevel: "high" } as Bot}
             onSaved={vi.fn()}
             onConnect={vi.fn()}
             onKeysChange={(next) => {
@@ -292,7 +369,7 @@ describe("ComposerModelPicker", () => {
 
   it("saves a thinking level from beside the model list", async () => {
     const onSaved = vi.fn();
-    const updated = { ...bot, thinkingLevel: "low" };
+    const updated = { ...bot, thinkingLevel: "high" };
     vi.mocked(rpc.bots.update).mockResolvedValue(updated as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() =>
@@ -312,17 +389,17 @@ describe("ComposerModelPicker", () => {
       [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
         (row) => row.textContent === name,
       );
-    const low = await vi.waitFor(() => {
-      const option = level("Low");
+    const high = await vi.waitFor(() => {
+      const option = level("High");
       if (!option) throw new Error("thinking levels not shown");
       return option;
     });
     // The level in use is checked: the model's default, while none is saved.
-    expect(level("High")?.dataset.checked).toBe("true");
-    act(() => low.click());
+    expect(level("Low")?.dataset.checked).toBe("true");
+    act(() => high.click());
 
-    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "low"));
-    expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "low" });
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "high"));
+    expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "high" });
   });
 
   it("still shows with nothing connected, and offers to connect a model", async () => {

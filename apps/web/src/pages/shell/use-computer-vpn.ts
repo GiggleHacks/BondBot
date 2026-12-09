@@ -9,7 +9,11 @@ import { toast } from "@rakazo/ui-web";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import type { OpsecWarning } from "../../components/vpn/vpn-opsec";
-import { vpnOpsecWarnings } from "../../components/vpn/vpn-opsec";
+import {
+  dismissibleOpsecWarningIds,
+  filterIgnoredOpsecWarnings,
+  vpnOpsecWarnings,
+} from "../../components/vpn/vpn-opsec";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { vpnChanges } from "../../lib/query/space-changes";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -30,6 +34,10 @@ export interface ComputerVpnController {
   loadError?: string | null;
   /** Privacy problems in the live VPN state: shared addresses, leaks, mislabelled VPNs. */
   opsec?: OpsecWarning[];
+  /** Dismisses a single non-leak privacy warning across sessions. */
+  dismissOpsecWarning?: (warningId: string) => void;
+  /** Dismisses all non-leak privacy warnings (or the specified warning IDs) across sessions. */
+  dismissAllOpsecWarnings?: (warningIds?: readonly string[]) => void;
   /** Opens Settings › VPN, where WireGuard files are uploaded and tested. */
   openVpnSettings?: () => void;
 }
@@ -44,6 +52,8 @@ function vpnToastId(botId: string): string {
 
 /** Privacy warnings already shown this browser session, so a reload does not repeat them. */
 const OPSEC_SEEN_KEY = "bondbot.opsecSeen";
+/** Privacy warnings the user explicitly dismissed across sessions. */
+const OPSEC_IGNORED_KEY = "bondbot.opsecIgnored";
 
 function opsecSeen(): Set<string> {
   try {
@@ -53,8 +63,31 @@ function opsecSeen(): Set<string> {
   }
 }
 
+function readIgnoredOpsec(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(OPSEC_IGNORED_KEY) ?? "[]");
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((entry): entry is string => typeof entry === "string"))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writeIgnoredOpsec(ignored: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(OPSEC_IGNORED_KEY, JSON.stringify([...ignored].slice(-500)));
+  } catch {
+    // Private mode or full storage: keep dismissing in memory for this session.
+  }
+}
+
 /** Toasts each new shared-address or wrong-country warning once; outages have their own toast. */
-function toastNewOpsecWarnings(warnings: OpsecWarning[], openBot?: (botId: string) => void): void {
+function toastNewOpsecWarnings(
+  warnings: OpsecWarning[],
+  openBot?: (botId: string) => void,
+  onDismiss?: (warningId: string) => void,
+): void {
   const seen = opsecSeen();
   let changed = false;
   for (const warning of warnings) {
@@ -67,6 +100,7 @@ function toastNewOpsecWarnings(warnings: OpsecWarning[], openBot?: (botId: strin
       id: `opsec-${warning.id}`,
       duration: 15_000,
       action: openBot && botId ? { label: "Change VPN", onClick: () => openBot(botId) } : undefined,
+      cancel: onDismiss ? { label: "Dismiss", onClick: () => onDismiss(warning.id) } : undefined,
     });
   }
   if (!changed) return;
@@ -120,6 +154,9 @@ export function useComputerVpn({
   const [pendingBotId, setPendingBotId] = useState<string | null>(null);
   const [resolvingPromptId, setResolvingPromptId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [ignoredOpsec, setIgnoredOpsec] = useState<Set<string>>(readIgnoredOpsec);
+  const ignoredOpsecRef = useRef(ignoredOpsec);
+  ignoredOpsecRef.current = ignoredOpsec;
   // Counts requests, so an answer arriving after a newer request (or a space change) is dropped.
   const latestRequest = useRef(0);
   const previousStates = useRef(new Map<string, BotVpnStatus["state"]>());
@@ -209,19 +246,57 @@ export function useComputerVpn({
     hasLoaded.current = true;
   }, []);
 
+  const dismissAllOpsecWarnings = useCallback((warningIds?: readonly string[]) => {
+    const ids =
+      warningIds ??
+      dismissibleOpsecWarningIds(
+        vpnOpsecWarnings(
+          overviewRef.current,
+          (botId) => botNamesRef.current?.get(botId) ?? "A bot",
+        ),
+      );
+    if (ids.length === 0) return;
+    setIgnoredOpsec((current) => {
+      let next: Set<string> | null = null;
+      for (const id of ids) {
+        if (current.has(id)) continue;
+        next ??= new Set(current);
+        next.add(id);
+      }
+      if (!next) return current;
+      ignoredOpsecRef.current = next;
+      writeIgnoredOpsec(next);
+      return next;
+    });
+    for (const id of ids) {
+      toast.dismiss(`opsec-${id}`);
+    }
+  }, []);
+
+  const dismissOpsecWarning = useCallback(
+    (warningId: string) => {
+      dismissAllOpsecWarnings([warningId]);
+    },
+    [dismissAllOpsecWarnings],
+  );
+
   const commitOverview = useCallback(
     (next: ComputerVpnOverview) => {
       setLoadError(null);
       notifyOutages(next);
       toastNewOpsecWarnings(
-        vpnOpsecWarnings(next, (botId) => botNamesRef.current?.get(botId) ?? "A bot"),
+        filterIgnoredOpsecWarnings(
+          vpnOpsecWarnings(next, (botId) => botNamesRef.current?.get(botId) ?? "A bot"),
+          ignoredOpsecRef.current,
+        ),
         onOpenBotVpnRef.current,
+        dismissOpsecWarning,
       );
       setOverview((current) =>
         current && JSON.stringify(current) === JSON.stringify(next) ? current : next,
       );
     },
-    [notifyOutages],
+    [dismissOpsecWarning, notifyOutages],
   );
 
   const refreshVpn = useCallback(async () => {
@@ -336,8 +411,12 @@ export function useComputerVpn({
 
   const openVpnSettingsStable = useCallback(() => openSettings.current?.(), []);
   const opsec = useMemo(
-    () => vpnOpsecWarnings(overview, (botId) => botNames?.get(botId) ?? "A bot"),
-    [overview, botNames],
+    () =>
+      filterIgnoredOpsecWarnings(
+        vpnOpsecWarnings(overview, (botId) => botNames?.get(botId) ?? "A bot"),
+        ignoredOpsec,
+      ),
+    [overview, botNames, ignoredOpsec],
   );
   return useMemo(
     () => ({
@@ -350,6 +429,8 @@ export function useComputerVpn({
       applyOverview,
       loadError,
       opsec,
+      dismissOpsecWarning,
+      dismissAllOpsecWarnings,
       openVpnSettings: openVpnSettingsStable,
     }),
     [
@@ -362,6 +443,8 @@ export function useComputerVpn({
       applyOverview,
       loadError,
       opsec,
+      dismissOpsecWarning,
+      dismissAllOpsecWarnings,
       openVpnSettingsStable,
     ],
   );

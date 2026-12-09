@@ -5,7 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
-import { bondbotSkippedVersionPreference } from "../../lib/preferences/bondbot-update-pref";
+import {
+  bondbotSkippedVersionPreference,
+  isUpstreamNoticeDismissed,
+  rakazoUpstreamDismissedPreference,
+} from "../../lib/preferences/bondbot-update-pref";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode } from "../../lib/query/user-error";
 
@@ -14,6 +18,8 @@ export interface BondbotUpdateContextValue {
   job: BondbotUpdateJob | null;
   /** True while an update that has not been skipped is offered, or one is under way. */
   showUpdate: boolean;
+  /** True when the Rakazo upstream base has moved significantly ahead and has not been dismissed. */
+  showUpstreamNotice: boolean;
   /** True when a version update is offered (even if already started). */
   canOpenPopover: boolean;
   isUpdating: boolean;
@@ -26,6 +32,7 @@ export interface BondbotUpdateContextValue {
   checkNow: () => Promise<void>;
   startUpdate: () => void;
   skipCurrentUpdate: () => void;
+  dismissUpstreamNotice: () => void;
   reloadApp: () => void;
 }
 
@@ -47,6 +54,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const skippedVersion = bondbotSkippedVersionPreference.use();
+  const dismissedUpstream = rakazoUpstreamDismissedPreference.use();
   const statusQueryKey = queries.bondbotUpdate.status.queryKey({
     input: { uiVersion: BONDBOT_VERSION },
   });
@@ -76,6 +84,11 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const isUpdating = Boolean(job?.running || reconnecting);
   // A started job stays on screen until it is dismissed or the app reloads.
   const showUpdate = Boolean((updateAvailable && !isSkipped) || isUpdating || reloading);
+  const showUpstreamNotice = Boolean(
+    availability?.canManage &&
+      availability.upstream?.significant &&
+      !isUpstreamNoticeDismissed(availability.upstream, dismissedUpstream),
+  );
   const canOpenPopover = Boolean(availability?.canManage || isUpdating);
 
   const applySave = useSave<string | undefined, BondbotUpdateJob>({
@@ -227,6 +240,16 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     if (!job?.running) setJob(null);
   }
 
+  function dismissUpstreamNotice() {
+    const upstream = availability?.upstream;
+    if (!upstream) return;
+    rakazoUpstreamDismissedPreference.set({
+      baseCommit: upstream.baseCommit,
+      aheadBy: upstream.aheadBy,
+      latestVersion: upstream.latestVersion,
+    });
+  }
+
   function reloadApp() {
     window.location.reload();
   }
@@ -237,6 +260,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         availability,
         job,
         showUpdate,
+        showUpstreamNotice,
         canOpenPopover,
         isUpdating,
         reconnecting,
@@ -248,6 +272,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         checkNow: () => checkNowInternal(true),
         startUpdate,
         skipCurrentUpdate,
+        dismissUpstreamNotice,
         reloadApp,
       }}
     >

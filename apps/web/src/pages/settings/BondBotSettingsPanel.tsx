@@ -13,6 +13,7 @@ import {
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { BondBotFeatureKey } from "../../lib/preferences/bondbot-features";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
+import { useAccountChatPreferences } from "../../lib/preferences/chat-preferences";
 import type { ChatPalette } from "../../lib/preferences/chat-style-prefs";
 import {
   appFontPreference,
@@ -30,6 +31,7 @@ import {
   TextSizePicker,
 } from "./appearance-pickers";
 import { BondBotReadinessCard } from "./BondBotReadinessCard";
+import { ChatBubbleSettings } from "./ChatBubbleSettings";
 import { ChatSoundSettings } from "./ChatSoundSettings";
 import { ChatStylePreview } from "./ChatStylePreview";
 import { DesktopDownloadSettings } from "./DesktopDownloadSettings";
@@ -130,12 +132,6 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         use: () => typingEffectPreference.use(),
       },
       flagSwitch("foldLongMessages", "Fold long messages", "Messages you send over 8 lines fold."),
-      flagSwitch(
-        "botTintedBubbles",
-        "Bot-coloured bubbles",
-        "Your messages take a dark tint of the bot's colour.",
-        { optIn: true },
-      ),
       flagSwitch("modelSwitchFx", "Model switch wave", "A wave of pixels when you change model."),
       {
         id: "screenBackdrop",
@@ -168,6 +164,31 @@ function FeatureSwitchRow({ feature }: { feature: FeatureSwitch }) {
           data-testid={`bondbot-feature-${feature.id}`}
           checked={checked}
           onCheckedChange={(next) => feature.set(next)}
+        />
+      }
+    />
+  );
+}
+
+function LiveUpdatesRow() {
+  const id = useId();
+  const { chatPreferences, isLoading, chatSave } = useAccountChatPreferences();
+  if (chatPreferences?.liveUpdates === undefined) return null;
+  return (
+    <SettingsRow
+      label={
+        <Label htmlFor={id} className="text-body font-normal text-foreground">
+          Live work updates
+        </Label>
+      }
+      description="Stream short progress bubbles as bots work instead of hiding steps."
+      control={
+        <Switch
+          id={id}
+          data-testid="bondbot-feature-liveUpdates"
+          checked={chatPreferences.liveUpdates}
+          disabled={chatSave.pending || isLoading}
+          onCheckedChange={(liveUpdates) => chatSave.run({ liveUpdates })}
         />
       }
     />
@@ -231,7 +252,7 @@ export function BondBotSettingsPanel() {
           }
         />
         <SettingsRow
-          label="Chat colors"
+          label="Syntax & tool colors"
           control={
             <ChatPalettePicker
               value={chatPalette}
@@ -255,6 +276,12 @@ export function BondBotSettingsPanel() {
         />
       </SettingsGroup>
 
+      <SettingsGroup title="Chat colors" data-testid="bondbot-chat-colors-settings">
+        <div className="px-4 py-3.5">
+          <ChatBubbleSettings chatPalette={previewPalette ?? chatPalette} />
+        </div>
+      </SettingsGroup>
+
       {groups.map((group, index) => (
         <SettingsGroup
           key={group.title}
@@ -265,6 +292,7 @@ export function BondBotSettingsPanel() {
           {group.switches.map((feature) => (
             <FeatureSwitchRow key={feature.id} feature={feature} />
           ))}
+          {group.title === "Chat & motion" ? <LiveUpdatesRow /> : null}
         </SettingsGroup>
       ))}
 

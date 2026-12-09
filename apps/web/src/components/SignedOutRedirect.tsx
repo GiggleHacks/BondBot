@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { fetchAuthCapabilities } from "../lib/auth/auth-capabilities";
+import { rememberSignedIn } from "../lib/auth/returning-user";
 import { desktopBridge } from "../lib/platform/desktop";
 import { PageLoading } from "./PageLoading";
 
@@ -34,6 +35,9 @@ export function signedOutDestination(
  */
 export function SignedOutRedirect({ to, children }: { to: string; children?: ReactNode }) {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [hasDesktopLogin, setHasDesktopLogin] = useState(false);
+  const desktopAuth = desktopBridge()?.auth;
+  const [desktopChecked, setDesktopChecked] = useState(() => !desktopAuth?.getSavedLogin);
   useEffect(() => {
     let live = true;
     // On failure the normal destination stands.
@@ -41,12 +45,31 @@ export function SignedOutRedirect({ to, children }: { to: string; children?: Rea
       (loaded) => live && setCapabilities(loaded),
       () => live && setCapabilities({}),
     );
+    if (desktopAuth?.getSavedLogin) {
+      desktopAuth.getSavedLogin().then(
+        (saved) => {
+          if (!live) return;
+          if (saved?.email) {
+            rememberSignedIn();
+            setHasDesktopLogin(true);
+          }
+          setDesktopChecked(true);
+        },
+        () => live && setDesktopChecked(true),
+      );
+    }
     return () => {
       live = false;
     };
-  }, []);
+  }, [desktopAuth]);
+  const effectiveTo =
+    !children && hasDesktopLogin && SIGN_UP_PATH.test(to)
+      ? to.replace(SIGN_UP_PATH, "/sign-in")
+      : to;
   const destination =
-    capabilities && signedOutDestination(to, capabilities, Boolean(desktopBridge()));
+    capabilities && desktopChecked
+      ? signedOutDestination(effectiveTo, capabilities, Boolean(desktopBridge()))
+      : null;
   const external = destination?.external;
   useEffect(() => {
     if (external) window.location.replace(external);

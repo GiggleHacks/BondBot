@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { WriteStream } from "node:fs";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -11,7 +11,7 @@ import {
 } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
-const SYNC_INTERVAL_MS = 15 * 60 * 1000;
+const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 const MANIFEST_TIMEOUT_MS = 15_000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const VALID_SHA256 = /^[a-fA-F0-9]{64}$/;
@@ -77,6 +77,8 @@ async function readLocalBuildMetadata(
 }
 
 function closeWriteStream(writer: WriteStream): Promise<void> {
+  if (writer.errored) return Promise.reject(writer.errored);
+  if (writer.closed) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
     let settled = false;
     const settle = (error?: Error | null) => {
@@ -107,6 +109,26 @@ function githubHeaders(): Record<string, string> {
     : { Accept: "application/vnd.github+json" };
 }
 
+async function fetchLatestGithubRelease(
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<GithubReleasePayload | null> {
+  const releaseUrl = `https://api.github.com/repos/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/releases/latest`;
+  const releaseRes = await fetchImpl(releaseUrl, {
+    headers: githubHeaders(),
+    cache: "no-store",
+    signal: combinedSignal(signal, MANIFEST_TIMEOUT_MS),
+  });
+
+  if (releaseRes.status === 404) {
+    return null;
+  }
+  if (!releaseRes.ok) {
+    throw new Error(`GitHub releases check failed with HTTP ${releaseRes.status}.`);
+  }
+  return (await releaseRes.json()) as GithubReleasePayload;
+}
+
 /**
  * Checks GitHub Releases for a newer desktop installer asset (such as `BondBot.exe` or
  * `BondBot.AppImage`) and caches it atomically inside `<dataDir>/downloads`.
@@ -116,23 +138,17 @@ export async function syncDesktopBinaryFromGithub(options: {
   fileName: string;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  release?: GithubReleasePayload | null;
 }): Promise<DesktopSyncResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const releaseUrl = `https://api.github.com/repos/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/releases/latest`;
-  const releaseRes = await fetchImpl(releaseUrl, {
-    headers: githubHeaders(),
-    cache: "no-store",
-    signal: combinedSignal(options.signal, MANIFEST_TIMEOUT_MS),
-  });
+  const release =
+    options.release !== undefined
+      ? options.release
+      : await fetchLatestGithubRelease(fetchImpl, options.signal);
 
-  if (releaseRes.status === 404) {
+  if (release === null) {
     return { updated: false, version: null, reason: "no-release" };
   }
-  if (!releaseRes.ok) {
-    throw new Error(`GitHub releases check failed with HTTP ${releaseRes.status}.`);
-  }
-
-  const release = (await releaseRes.json()) as GithubReleasePayload;
   if (release.draft === true || !Array.isArray(release.assets)) {
     return { updated: false, version: null, reason: "no-assets" };
   }
@@ -153,22 +169,20 @@ export async function syncDesktopBinaryFromGithub(options: {
     (asset) => asset.name === sidecarName && typeof asset.browser_download_url === "string",
   );
   if (sidecarAsset && typeof sidecarAsset.browser_download_url === "string") {
-    const sidecarRes = await bestEffort(
-      `fetch ${sidecarName} release asset`,
-      fetchImpl(sidecarAsset.browser_download_url, {
-        cache: "no-store",
-        signal: combinedSignal(options.signal, MANIFEST_TIMEOUT_MS),
-      }),
-    );
-    if (sidecarRes?.ok) {
-      const parsed =
-        (await bestEffort(
-          `parse ${sidecarName} release asset`,
-          sidecarRes.json() as Promise<{ version?: unknown; sha256?: unknown }>,
-        )) ?? {};
-      remoteVersion = normalizeVersion(parsed.version) ?? remoteVersion;
-      expectedSha = normalizeSha256(parsed.sha256) ?? expectedSha;
+    const sidecarRes = await fetchImpl(sidecarAsset.browser_download_url, {
+      cache: "no-store",
+      signal: combinedSignal(options.signal, MANIFEST_TIMEOUT_MS),
+    });
+    if (!sidecarRes.ok) {
+      throw new Error(`${sidecarName} fetch failed with HTTP ${sidecarRes.status}.`);
     }
+    const parsed = (await sidecarRes.json()) as { version?: unknown; sha256?: unknown };
+    remoteVersion = normalizeVersion(parsed.version) ?? remoteVersion;
+    const sidecarSha = normalizeSha256(parsed.sha256);
+    if (!sidecarSha && !expectedSha) {
+      throw new Error(`${sidecarName} did not provide a valid sha256 checksum.`);
+    }
+    expectedSha = sidecarSha ?? expectedSha;
   }
 
   if (!remoteVersion) {
@@ -186,10 +200,11 @@ export async function syncDesktopBinaryFromGithub(options: {
   }
 
   await mkdir(downloadsDir, { recursive: true });
+  const suffix = randomUUID();
   const binPath = path.join(downloadsDir, options.fileName);
-  const binTmpPath = path.join(downloadsDir, `${options.fileName}.${Date.now()}.tmp`);
+  const binTmpPath = path.join(downloadsDir, `${options.fileName}.${suffix}.tmp`);
   const jsonPath = `${binPath}.json`;
-  const jsonTmpPath = `${jsonPath}.${Date.now()}.tmp`;
+  const jsonTmpPath = `${jsonPath}.${suffix}.tmp`;
 
   const downloadRes = await fetchImpl(binaryAsset.browser_download_url, {
     cache: "no-store",
@@ -233,10 +248,13 @@ export async function syncDesktopBinaryFromGithub(options: {
     await rename(jsonTmpPath, jsonPath);
     return { updated: true, version: remoteVersion };
   } catch (error) {
+    await bestEffort(`cancel ${options.fileName} download stream`, reader.cancel());
     writer.destroy();
     await bestEffort(`remove partial ${options.fileName} sync`, rm(binTmpPath, { force: true }));
     await bestEffort(`remove partial ${sidecarName} sync`, rm(jsonTmpPath, { force: true }));
     throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -274,24 +292,39 @@ export function startDesktopDownloadSync(options: {
       await abortableDelay(initialDelayMs, stopping.signal);
     }
     while (!stopping.signal.aborted) {
-      for (const fileName of SYNCED_DESKTOP_BINARIES) {
-        if (stopping.signal.aborted) break;
-        try {
-          const result = await syncDesktopBinaryFromGithub({
-            dataDir: options.dataDir,
-            fileName,
-            fetchImpl: options.fetchImpl,
-            signal: stopping.signal,
-          });
-          if (result.updated) {
-            getLogger().info("synced desktop installer from GitHub release", {
-              "bondbot.file": fileName,
-              "bondbot.version": result.version,
+      const fetchImpl = options.fetchImpl ?? fetch;
+      let release: GithubReleasePayload | null | undefined;
+      try {
+        release = await fetchLatestGithubRelease(fetchImpl, stopping.signal);
+      } catch (error) {
+        if (!stopping.signal.aborted) {
+          getLogger().warn("desktop installer release check failed", { error });
+        }
+      }
+      if (release !== undefined && release !== null) {
+        for (const fileName of SYNCED_DESKTOP_BINARIES) {
+          if (stopping.signal.aborted) break;
+          try {
+            const result = await syncDesktopBinaryFromGithub({
+              dataDir: options.dataDir,
+              fileName,
+              fetchImpl,
+              signal: stopping.signal,
+              release,
             });
-          }
-        } catch (error) {
-          if (!stopping.signal.aborted) {
-            getLogger().warn("desktop installer sync failed", { "bondbot.file": fileName, error });
+            if (result.updated) {
+              getLogger().info("synced desktop installer from GitHub release", {
+                "bondbot.file": fileName,
+                "bondbot.version": result.version,
+              });
+            }
+          } catch (error) {
+            if (!stopping.signal.aborted) {
+              getLogger().warn("desktop installer sync failed", {
+                "bondbot.file": fileName,
+                error,
+              });
+            }
           }
         }
       }

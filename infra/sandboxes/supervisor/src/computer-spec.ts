@@ -7,17 +7,23 @@ import {
   screenPorts,
 } from "@rakazo/core/node/desktop-runtime";
 import type Docker from "dockerode";
+import type { ComputerDisplayOptions } from "./computer-display.js";
+import { computerDisplayEnv, IPV6_DISABLE_SYSCTLS } from "./computer-display.js";
 import type { ComputerGpu } from "./computer-gpu.js";
 import { BROWSER_GPU_ENV, computerGpuHostConfig } from "./computer-gpu.js";
+
+export type { SandboxInput } from "./computer-input.js";
+export { xdotoolCommand } from "./computer-input.js";
+
 import type { ComputerLocale } from "./computer-locale.js";
 import { computerLocaleEnv } from "./computer-locale.js";
-import { computerSudoHostConfig } from "./computer-sudo.js";
+import {
+  computerSudoHostConfig,
+  computerSudoMatches,
+  resolveComputerSudo,
+} from "./computer-sudo.js";
 
-/**
- * The computer image. RAKAZO_COMPUTER_IMAGE_TAG is appended the way Compose does, so a
- * supervisor started outside Compose pulls the same published tag instead of an untagged
- * (`:latest`) name. An image that already carries a tag or digest is used as is.
- */
+/** The computer image. Appends RAKAZO_COMPUTER_IMAGE_TAG outside Compose unless already tagged. */
 export function resolveComputerImage(
   image = process.env.RAKAZO_COMPUTER_IMAGE,
   tag = process.env.RAKAZO_COMPUTER_IMAGE_TAG,
@@ -37,13 +43,17 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "Dockerfile",
   "apt-security.sh",
   "start.sh",
+  "rakazo-display-ctl",
   "user-env.sh",
   "control.py",
   "xcapture.c",
   "rakazo-browser",
   "rakazo-focus-or-launch",
   "rakazo-page-browser",
+  "rakazo-fetch-stealth",
+  "botvault",
   "page_secrets.py",
+  "cdp_daemon.py",
   "install-agent-browser.sh",
   "rakazo-browser.desktop",
   "mimeapps.list",
@@ -689,7 +699,7 @@ export function homeVolumeMatches(
   );
 }
 
-export interface ComputerCreateInput {
+export interface ComputerCreateInput extends ComputerDisplayOptions {
   name: string;
   image: string;
   botId: string;
@@ -703,25 +713,14 @@ export interface ComputerCreateInput {
   dns?: string[];
   mounts?: ComputerMount[];
   gpu?: ComputerGpu;
-  /** Docker's GPU device count, where -1 means all (see resolveComputerComputeGpus). */
   computeGpus?: number;
-  /** PAC URL for the bot browser (see resolveComputerBrowserProxyPacUrl). */
   browserProxyPacUrl?: string;
   locale?: ComputerLocale;
+  /** Disable IPv6 inside restricted/VPN containers to prevent IPv6 leaks. */
+  disableIpv6?: boolean;
 }
 
-interface PointerInput {
-  kind: "pointer";
-  x: number;
-  y: number;
-  button?: "left" | "right";
-  type: "move" | "down" | "up" | "click";
-}
-
-export type SandboxInput =
-  | { kind: "key"; key: string; modifiers?: string[] }
-  | PointerInput
-  | { kind: "clipboard"; text: string };
+export { computerSudoMatches, resolveComputerSudo };
 
 export function containerCreateOptions(input: ComputerCreateInput) {
   const ports = computerPortBindings(input.publishControlPort);
@@ -743,6 +742,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       ...(input.gpu ? [BROWSER_GPU_ENV] : []),
       ...computerLocaleEnv(input.locale),
       ...(input.browserProxyPacUrl ? [`${BROWSER_PROXY_PAC_ENV}=${input.browserProxyPacUrl}`] : []),
+      ...computerDisplayEnv(input),
     ],
     Labels: {
       "rakazo.managed": "true",
@@ -782,6 +782,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       AutoRemove: false,
       NetworkMode: input.networkMode ?? "bridge",
       ...(input.dns ? { Dns: input.dns } : {}),
+      ...(input.disableIpv6 ? { Sysctls: { ...IPV6_DISABLE_SYSCTLS } } : {}),
       ...computerGpuHostConfig(input.gpu),
       // No driver named: Docker picks whichever one on the host provides GPUs.
       ...(input.computeGpus !== undefined
@@ -946,48 +947,4 @@ export function resolveComputerControlEndpoint(input: {
     Object.values(input.networks ?? {}).find((network) => network?.IPAddress)?.IPAddress;
   if (!address) return undefined;
   return { url: `http://${address}:${COMPUTER_CONTROL_PORT}/v1/desktop`, token: input.token };
-}
-
-export function xdotoolCommand(input: SandboxInput): string[] {
-  if (input.kind === "key") {
-    const key = mapKey(input.key);
-    const mods = (input.modifiers ?? []).map(mapKey);
-    const combo = [...mods, key].join("+");
-    return ["xdotool", "key", "--clearmodifiers", combo];
-  }
-  if (input.kind === "pointer") {
-    const btn = input.button === "right" ? "3" : "1";
-    if (input.type === "move")
-      return ["xdotool", "mousemove", "--", String(input.x), String(input.y)];
-    if (input.type === "down") {
-      return ["xdotool", "mousemove", "--", String(input.x), String(input.y), "mousedown", btn];
-    }
-    if (input.type === "up") return ["xdotool", "mouseup", btn];
-    return ["xdotool", "mousemove", "--", String(input.x), String(input.y), "click", btn];
-  }
-  return ["xdotool", "type", "--clearmodifiers", "--", input.text];
-}
-
-function mapKey(key: string) {
-  const lower = key.toLowerCase();
-  if (lower === "enter" || lower === "return") return "Return";
-  if (lower === "esc" || lower === "escape") return "Escape";
-  if (lower === "space") return "space";
-  if (lower === "tab") return "Tab";
-  if (lower === "backspace") return "BackSpace";
-  if (lower === "ctrl" || lower === "control") return "ctrl";
-  if (lower === "alt") return "alt";
-  if (lower === "shift") return "shift";
-  if (lower === "meta" || lower === "cmd" || lower === "super") return "super";
-  if (lower === "pagedown" || lower === "page_down" || lower === "pgdn") return "Page_Down";
-  if (lower === "pageup" || lower === "page_up" || lower === "pgup") return "Page_Up";
-  if (lower === "arrowup" || lower === "up") return "Up";
-  if (lower === "arrowdown" || lower === "down") return "Down";
-  if (lower === "arrowleft" || lower === "left") return "Left";
-  if (lower === "arrowright" || lower === "right") return "Right";
-  if (lower === "delete" || lower === "del") return "Delete";
-  if (lower === "home") return "Home";
-  if (lower === "end") return "End";
-  if (lower === "insert" || lower === "ins") return "Insert";
-  return key;
 }

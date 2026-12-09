@@ -23,7 +23,7 @@ import {
 } from "@rakazo/ui-web";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ModelMarkIcon } from "../../../components/models/ModelMarkIcon";
 import { TextOnlyMark } from "../../../components/models/TextOnlyMark";
 
@@ -80,6 +80,7 @@ export function ChatModelPicker({
 }) {
   const { t } = useLingui();
   const imagesHintId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const [openState, setOpen] = useState(false);
   const open = openProp ?? openState;
   const { query, setQuery, showSearch, visible } = useListSearch(choices, {
@@ -103,6 +104,16 @@ export function ChatModelPicker({
     setOpen(next);
     onOpenChange?.(next);
   }
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      listRef.current
+        ?.querySelector<HTMLElement>('[cmdk-item][data-checked="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const sidePanel = compact && open ? aside?.(() => openChange(false)) : null;
   const compactTrigger = (
     <PopoverTrigger
@@ -117,7 +128,7 @@ export function ChatModelPicker({
       <ModelMarkIcon mark={mark} className="size-3.5 shrink-0 text-foreground" />
       {/* A narrow message box keeps the mark alone, so the text field has room. */}
       <span className="min-w-0 truncate text-foreground @max-md/composer:hidden">{model}</span>
-      {detail ? <span className="shrink-0 @max-md/composer:hidden">{detail}</span> : null}
+      {detail ? <span className="min-w-0 truncate @max-md/composer:hidden">{detail}</span> : null}
       {textOnly ? <TextOnlyMark /> : null}
       <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
     </PopoverTrigger>
@@ -141,7 +152,7 @@ export function ChatModelPicker({
           id={id}
           disabled={disabled}
           aria-describedby={textOnly ? imagesHintId : undefined}
-          className="flex min-h-12 w-full items-center justify-between gap-3 text-start text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-12 w-full min-w-0 items-center justify-between gap-3 text-start text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="shrink-0 whitespace-nowrap">
             <Trans>Model</Trans>
@@ -167,9 +178,22 @@ export function ChatModelPicker({
           } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 opacity-100 animate-none! backdrop-filter-none`}
         >
           <Command
+            defaultValue={value}
             shouldFilter={false}
             className={`h-auto min-h-0 max-h-(--available-height) rounded-none bg-popover *:data-[slot=command-input-wrapper]:shrink-0 ${sidePanel ? "sm:flex-1" : ""}`}
           >
+            {compact && (selected || selectedLabel) ? (
+              <div
+                data-testid="model-in-use"
+                className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-3 py-1.5 text-caption text-muted-foreground"
+              >
+                <span className="shrink-0">
+                  <Trans>Using now:</Trans>
+                </span>
+                <span className="min-w-0 truncate font-medium text-foreground">{model}</span>
+                {detail ? <span className="shrink-0">{detail}</span> : null}
+              </div>
+            ) : null}
             {showSearch ? (
               <ListSearchInput
                 command
@@ -180,6 +204,7 @@ export function ChatModelPicker({
               />
             ) : null}
             <CommandList
+              ref={listRef}
               className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
             >
               <CommandEmpty>
@@ -205,6 +230,7 @@ export function ChatModelPicker({
                       aria-label={choice.label}
                       value={choice.key}
                       data-checked={choice.key === value}
+                      className={choice.key === value ? "font-medium" : undefined}
                       aria-describedby={choice.images === false ? imagesHintId : undefined}
                       onSelect={() => {
                         onChange(choice.key);

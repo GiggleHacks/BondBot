@@ -16,10 +16,12 @@ export type ChatPreferencesPatch = z.infer<typeof ChatPreferencesPatchSchema>;
 export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
   // Older servers omit this field, so clients can hide the unsupported switch.
   notificationSounds: z.boolean().optional(),
+  liveUpdates: z.boolean().optional(),
 });
 
 export const AccountChatPreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
   notificationSounds: z.boolean().optional(),
+  liveUpdates: z.boolean().optional(),
 });
 export type AccountChatPreferencesPatch = z.infer<typeof AccountChatPreferencesPatchSchema>;
 
@@ -60,10 +62,14 @@ export const AppLocaleSchema = z.enum([
   "es",
   "ru",
   "fr",
+  "ar",
   "he",
+  "id",
+  "it",
   "nl",
   "ja",
   "pl",
   "th",
+  "uk",
   "vi",
 ]);

@@ -146,27 +146,26 @@ describe("installed Pi cache protocol controls", () => {
       expect(events).not.toHaveBeenCalled();
     },
   );
-  it("keeps generic connection defaults authoritative when the SDK environment requests long retention", async () => {
+  it("defaults Anthropic-protocol connections to 1h (long) retention and allows env override to short", async () => {
+    const anthropic = { ...model, api: "anthropic-messages" as const };
+    const defaultLong = JSON.stringify(
+      await outgoing(anthropicMessagesApi(), anthropic, undefined, true),
+    );
+    expect(defaultLong).toContain('"ttl":"1h"');
+
+    vi.stubEnv("RAKAZO_CACHE_RETENTION", "short");
     vi.stubEnv("PI_CACHE_RETENTION", "long");
     try {
-      const anthropic = { ...model, api: "anthropic-messages" as const };
-      // Installed SDK behavior proves the hidden default would request an unpriced one-hour bucket.
-      expect(
-        JSON.stringify(await outgoing(anthropicMessagesApi(), anthropic, undefined)),
-      ).toContain('"ttl":"1h"');
-      const safe = JSON.stringify(
+      const overriddenShort = JSON.stringify(
         await outgoing(anthropicMessagesApi(), anthropic, undefined, true),
       );
-      expect(safe).toContain('"cache_control":{"type":"ephemeral"}');
-      expect(safe).not.toContain('"ttl":"1h"');
+      expect(overriddenShort).toContain('"cache_control":{"type":"ephemeral"}');
+      expect(overriddenShort).not.toContain('"ttl":"1h"');
       const chat = {
         ...model,
         api: "openai-completions" as const,
         compat: { cacheControlFormat: "anthropic" as const },
       };
-      expect(JSON.stringify(await outgoing(openAICompletionsApi(), chat, undefined))).toContain(
-        '"ttl":"1h"',
-      );
       expect(
         JSON.stringify(await outgoing(openAICompletionsApi(), chat, undefined, true)),
       ).not.toContain('"ttl":"1h"');
@@ -196,8 +195,17 @@ describe("installed Pi cache protocol controls", () => {
       requestedPiCacheWriteRetention({ ...model, api: "anthropic-messages" }, "short"),
     ).toBeUndefined();
   });
-  it("accepts audited controls and leaves omitted capabilities on the adapter default", () => {
+  it("accepts audited controls and defaults supported models to long retention", () => {
     expect(resolvePiCacheRetention(model, undefined)).toBe("short");
+    expect(resolvePiCacheRetention({ ...model, api: "anthropic-messages" }, undefined)).toBe(
+      "long",
+    );
+    expect(
+      resolvePiCacheRetention(
+        { ...model, compat: { supportsLongCacheRetention: true } },
+        undefined,
+      ),
+    ).toBe("long");
     expect(resolvePiCacheRetention({ ...model, api: "openai-completions" }, "short")).toBe("short");
     expect(
       resolvePiCacheRetention(

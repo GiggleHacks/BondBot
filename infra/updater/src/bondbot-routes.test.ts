@@ -216,4 +216,53 @@ describe("updater BondBot routes", () => {
     });
     expect(run.mock.calls.filter(([, args]) => args[0] === "build")).toHaveLength(1);
   });
+
+  it("refuses to build or deploy a downgrade below the running checkout version", async () => {
+    const deployDir = makeDeployDir();
+    const token = "secret-updater-token-00000000000000";
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const run = vi.fn(async (command: string, args: string[]) => {
+      calls.push({ command, args });
+      if (command === "git" && args[0] === "rev-parse") {
+        return { ok: true, exitCode: 0, stdout: "abcdef1234\n", output: "" };
+      }
+      if (command === "git" && args[0] === "reset" && args[2] === "FETCH_HEAD") {
+        // Simulate fetching an older release branch commit (e.g. 0.15.0 < 0.27.0 / 0.4.0).
+        writeFileSync(
+          path.join(deployDir, ".bondbot-source/apps/web/src/lib/bondbot-version.ts"),
+          'export const BONDBOT_VERSION = "0.1.0";\n',
+        );
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "done" };
+    });
+
+    const app = createUpdaterApp(
+      resolveUpdaterConfig({ RAKAZO_DEPLOY_DIR: deployDir, RAKAZO_UPDATER_TOKEN: token }),
+      { run },
+    );
+
+    const res = await app.request("/bondbot/apply", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(202);
+
+    await vi.waitFor(async () => {
+      const statusRes = await app.request("/bondbot/status", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const job = (await statusRes.json()) as BondbotUpdateJob;
+      expect(job.running).toBe(false);
+      expect(job.phase).toBe("failed");
+      expect(job.error).toContain("Refusing to downgrade BondBot UI from v0.4.0 to v0.1.0");
+    });
+
+    expect(calls.some((call) => call.command === "docker")).toBe(false);
+    expect(
+      calls.some(
+        (call) =>
+          call.command === "git" && call.args[0] === "reset" && call.args[2] === "abcdef1234",
+      ),
+    ).toBe(true);
+  });
 });

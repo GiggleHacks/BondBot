@@ -49,6 +49,7 @@ import {
 } from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
+import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { authClient } from "../../../lib/auth/auth";
 import {
@@ -281,14 +282,6 @@ export const MessageView = memo(function MessageView({
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
   );
-  // The bot's own colour softly tints its bubbles; my bubbles keep one fixed colour.
-  const botTint = useMemo(
-    () =>
-      speakerColorDef.id === "white"
-        ? undefined
-        : { backgroundColor: `color-mix(in srgb, ${speakerColorDef.hex} 16%, var(--background))` },
-    [speakerColorDef.id, speakerColorDef.hex],
-  );
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
   const textAnchorIndex = firstTextIndex;
@@ -402,7 +395,6 @@ export const MessageView = memo(function MessageView({
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
-              style={botTint}
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
@@ -563,7 +555,6 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
-                  style={botTint}
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
@@ -799,7 +790,6 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
-                  style={botTint}
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
@@ -868,6 +858,8 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "phone_call")
+            return <PhoneCallCard key={block.callId} block={block} />;
           if (block.kind === "computer") {
             return (
               <ComputerCard

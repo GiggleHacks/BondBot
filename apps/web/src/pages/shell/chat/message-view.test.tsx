@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -16,22 +17,10 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // The product card row measures itself to place its arrows.
   vi.stubGlobal(
@@ -514,4 +503,31 @@ it("draws a reply's pictures in one row instead of one under another", async () 
     "Show c.png",
   ]);
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
+});
+
+it("keeps bot bubbles neutral while keeping the bot's color on its name", () => {
+  const orangeHex = "#FF781C";
+  const orangeBot: PeerBot = () => ({ color: orangeHex });
+  renderView("bot", [{ kind: "text", text: "Neutral bubble" }], {
+    message: {
+      id: "bot-msg",
+      threadId: "thread",
+      seq: 1,
+      role: "bot",
+      botId: "bot-orange",
+      createdAt: new Date().toISOString(),
+      blocks: [{ kind: "text", text: "Neutral bubble" }],
+    },
+    speakerName: "Scout",
+    peerBot: orangeBot,
+  });
+
+  const bubble = container.querySelector<HTMLElement>('[data-testid="message-bot-bubble"]');
+  expect(bubble?.className).toContain("bg-muted");
+  expect(bubble?.style.backgroundColor).toBe("");
+
+  const label = [...container.querySelectorAll<HTMLElement>("div")].find(
+    (el) => el.textContent === "Scout",
+  );
+  expect(label?.style.color).toBe("rgb(255, 120, 28)");
 });

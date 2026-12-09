@@ -3,7 +3,9 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { DesktopSetup } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import {
+  normalizeServerUrl,
   parseStoredServers,
   parseStoredSetup,
   resolveStartupTarget,
@@ -20,8 +22,16 @@ export function setupFilePath(userDataDir: string): string {
 }
 
 /** Returns null when setup has not run yet, or when the saved file is unusable. */
-export async function readSetup(userDataDir: string): Promise<DesktopSetup | null> {
-  const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
+export async function readSetup(
+  userDataDir: string,
+  persistentDir?: string | null,
+): Promise<DesktopSetup | null> {
+  const raw = await readWithPersistentFallback(
+    setupFilePath(userDataDir),
+    persistentDir ? setupFilePath(persistentDir) : null,
+    MAX_SETUP_BYTES,
+    userDataDir,
+  );
   if (raw === null) return null;
   return parseStoredSetup(raw);
 }
@@ -29,8 +39,14 @@ export async function readSetup(userDataDir: string): Promise<DesktopSetup | nul
 /** The current setup and the servers saved besides it; none when the file is missing or unusable. */
 export async function readSavedSetup(
   userDataDir: string,
+  persistentDir?: string | null,
 ): Promise<{ setup: DesktopSetup | null; servers: DesktopSetup[] }> {
-  const raw = await readPrivateFile(setupFilePath(userDataDir), MAX_SETUP_BYTES);
+  const raw = await readWithPersistentFallback(
+    setupFilePath(userDataDir),
+    persistentDir ? setupFilePath(persistentDir) : null,
+    MAX_SETUP_BYTES,
+    userDataDir,
+  );
   if (raw === null) return { setup: null, servers: [] };
   return { setup: parseStoredSetup(raw), servers: parseStoredServers(raw) };
 }
@@ -77,8 +93,52 @@ export async function readPrivateFile(file: string, maxBytes: number): Promise<s
   } catch {
     return null;
   } finally {
-    await handle?.close().catch(() => undefined);
+    await bestEffort("close private file handle", handle?.close());
   }
+}
+
+/**
+ * Reads `primary` when present; if missing (e.g. fresh install or wiped `userData`),
+ * falls back to `backup` and mirrors it back into `primary` on best-effort basis.
+ */
+async function readWithPersistentFallback(
+  primary: string,
+  backup: string | null,
+  maxBytes: number,
+  primaryDir: string,
+): Promise<string | null> {
+  const raw = await readPrivateFile(primary, maxBytes);
+  if (raw !== null || !backup || backup === primary) return raw;
+  // Never overwrite an existing (e.g. corrupt) primary file with the backup.
+  try {
+    await lstat(primary);
+    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+  }
+  const fallback = await readPrivateFile(backup, maxBytes);
+  if (fallback === null) return null;
+  try {
+    await mkdir(primaryDir, { recursive: true });
+    await writePrivateFile(primary, fallback);
+  } catch {
+    // Best-effort restore into userData; caller still receives the backup contents.
+  }
+  return fallback;
+}
+
+export async function removeSavedServer(
+  userDataDir: string,
+  current: DesktopSetup,
+  servers: readonly DesktopSetup[],
+  serverUrl: string,
+  persistentDir?: string | null,
+): Promise<DesktopSetup[] | null> {
+  const key = (url: string) => normalizeServerUrl(url) ?? url;
+  if (key(current.serverUrl) === serverUrl) return null;
+  const remaining = servers.filter((server) => key(server.serverUrl) !== serverUrl);
+  if (remaining.length === servers.length) return null;
+  return writeSetup(userDataDir, current, remaining, persistentDir);
 }
 
 /** Saves the setup with as many of `servers` as fit in what a read accepts; returns those. */
@@ -86,6 +146,7 @@ export async function writeSetup(
   userDataDir: string,
   setup: DesktopSetup,
   servers: readonly DesktopSetup[],
+  persistentDir?: string | null,
 ): Promise<DesktopSetup[]> {
   let kept = [...servers];
   let contents = serializeSetup(setup, kept);
@@ -95,6 +156,14 @@ export async function writeSetup(
   }
   await mkdir(userDataDir, { recursive: true });
   await writePrivateFile(setupFilePath(userDataDir), contents);
+  if (persistentDir && persistentDir !== userDataDir) {
+    try {
+      await mkdir(persistentDir, { recursive: true, mode: 0o700 });
+      await writePrivateFile(setupFilePath(persistentDir), contents);
+    } catch {
+      // Persistent mirror is best-effort and must never fail primary setup persistence.
+    }
+  }
   return kept;
 }
 
@@ -114,8 +183,8 @@ export async function writePrivateFile(destination: string, contents: string): P
     file = undefined;
     await rename(temporary, destination);
   } finally {
-    await file?.close().catch(() => undefined);
-    await rm(temporary, { force: true }).catch(() => undefined);
+    await bestEffort("close temp setup file", file?.close());
+    await bestEffort("remove temp setup file", rm(temporary, { force: true }));
   }
 }
 
@@ -123,17 +192,63 @@ export async function writePrivateFile(destination: string, contents: string): P
 const UI_LOCALE_FILE_NAME = "ui-locale.txt";
 
 /** Null before the app window ever reported one; callers validate the tag. */
-export async function readUiLocale(userDataDir: string): Promise<string | null> {
-  const raw = await readPrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), 64);
+export async function readUiLocale(
+  userDataDir: string,
+  persistentDir?: string | null,
+): Promise<string | null> {
+  const raw = await readWithPersistentFallback(
+    path.join(userDataDir, UI_LOCALE_FILE_NAME),
+    persistentDir ? path.join(persistentDir, UI_LOCALE_FILE_NAME) : null,
+    64,
+    userDataDir,
+  );
   return raw?.trim() || null;
 }
 
-export async function writeUiLocale(userDataDir: string, locale: string): Promise<void> {
+export async function writeUiLocale(
+  userDataDir: string,
+  locale: string,
+  persistentDir?: string | null,
+): Promise<void> {
+  const contents = `${locale}\n`;
   await mkdir(userDataDir, { recursive: true });
-  await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), `${locale}\n`);
+  await writePrivateFile(path.join(userDataDir, UI_LOCALE_FILE_NAME), contents);
+  if (persistentDir && persistentDir !== userDataDir) {
+    try {
+      await mkdir(persistentDir, { recursive: true, mode: 0o700 });
+      await writePrivateFile(path.join(persistentDir, UI_LOCALE_FILE_NAME), contents);
+    } catch {
+      // Persistent mirror is best-effort.
+    }
+  }
 }
 
 /** Removes saved setup so the next launch runs first-run again. */
-export async function clearSetup(userDataDir: string): Promise<void> {
+export async function clearSetup(
+  userDataDir: string,
+  persistentDir?: string | null,
+): Promise<void> {
   await rm(setupFilePath(userDataDir), { force: true });
+  if (persistentDir && persistentDir !== userDataDir) {
+    await bestEffort(
+      "remove persistent setup file",
+      rm(setupFilePath(persistentDir), { force: true }),
+    );
+  }
+}
+
+/** Best-effort restore of setup.json after a failed save that already wrote disk. */
+export async function rollbackSetupFile(
+  userDataDir: string,
+  previousSetup: DesktopSetup | null,
+  savedServers: readonly DesktopSetup[],
+  persistentDir?: string | null,
+): Promise<void> {
+  try {
+    if (previousSetup !== null)
+      await writeSetup(userDataDir, previousSetup, savedServers, persistentDir);
+    else await clearSetup(userDataDir, persistentDir);
+  } catch {
+    // Disk rollback is best-effort; callers already restored in-memory state when possible.
+  }
 }

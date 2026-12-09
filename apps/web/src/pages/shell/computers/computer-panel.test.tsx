@@ -2,15 +2,12 @@
 
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   Button: ({
@@ -299,5 +296,81 @@ it("lets a running preview take control on click while keeping full screen on it
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[data-testid="computer-preview-release"]')?.click(),
   );
+  expect(onRelease).toHaveBeenCalledOnce();
+});
+
+it("always lets the preview and dedicated button take or release control even when controlHolder is bot", async () => {
+  const onOpen = vi.fn();
+  const onTakeControl = vi.fn();
+  const onRelease = vi.fn();
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={{ ...computer("running"), controlHolder: "bot" }}
+        computerOpen={false}
+        embeddedScreenUrl="https://screen.example.test/"
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={onOpen}
+        onTakeControl={onTakeControl}
+        onRelease={onRelease}
+      />,
+    );
+  });
+
+  const hoverBtn = container.querySelector<HTMLButtonElement>(
+    '[data-testid="computer-preview-control"]',
+  );
+  expect(hoverBtn).not.toBeNull();
+  await act(async () => hoverBtn?.click());
+  expect(onTakeControl).toHaveBeenCalledTimes(1);
+
+  const dedicatedBtn = container.querySelector<HTMLButtonElement>(
+    '[data-testid="computer-preview-take-control-button"]',
+  );
+  expect(dedicatedBtn?.textContent).toContain("Take control");
+  await act(async () => dedicatedBtn?.click());
+  expect(onTakeControl).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={{ ...computer("running"), controlHolder: "user" }}
+        computerOpen={false}
+        hasControl
+        embeddedScreenUrl="https://screen.example.test/"
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={onOpen}
+        onTakeControl={onTakeControl}
+        onRelease={onRelease}
+      />,
+    );
+  });
+
+  expect(
+    container.querySelector('[data-testid="computer-preview-take-control-button"]'),
+  ).toBeNull();
+  const releaseBtn = container.querySelector<HTMLButtonElement>(
+    '[data-testid="computer-preview-release-button"]',
+  );
+  expect(releaseBtn?.textContent).toContain("Release control");
+  await act(async () => releaseBtn?.click());
   expect(onRelease).toHaveBeenCalledOnce();
 });

@@ -24,6 +24,7 @@ import {
 import {
   Check,
   Copy,
+  Hash,
   ImageOff,
   MessageSquareDot,
   MoreHorizontal,
@@ -126,7 +127,7 @@ function MessageActions({
   else if (speakerName) groupLabel = t`Message actions, ${speakerName}`;
   else if (when) groupLabel = t`Message actions, ${when}`;
   const messageText = copyableMessageText(message);
-  const copied = copiedNow && copiedText === messageText;
+  const copied = copiedNow && (copiedText === messageText || copiedText === message.id);
   // A message with nothing to copy (a lone image, say) gets no Copy button.
   const canCopy = Boolean(messageText);
 
@@ -135,6 +136,12 @@ function MessageActions({
     if (!text) return;
     void copy(text).then((ok) => {
       if (ok) setCopiedText(text);
+    });
+  }
+
+  function copyMessageId() {
+    void copy(message.id).then((ok) => {
+      if (ok) setCopiedText(message.id);
     });
   }
 
@@ -212,15 +219,6 @@ function MessageActions({
             <MoreHorizontal size={15} strokeWidth={1.7} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
-            <DropdownMenuItem
-              onClick={() => {
-                setMoreOpen(false);
-                onReply(message);
-              }}
-            >
-              <Reply size={14} strokeWidth={1.7} />
-              <Trans>Reply</Trans>
-            </DropdownMenuItem>
             {canMarkMessageUnread(message) && !markedUnread ? (
               <DropdownMenuItem
                 onClick={() => {
@@ -256,6 +254,12 @@ function MessageActions({
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>
             </DropdownMenuItem>
+            {canMarkMessageUnread(message) ? (
+              <DropdownMenuItem onClick={copyMessageId}>
+                <Hash size={14} strokeWidth={1.7} />
+                <Trans>Copy id</Trans>
+              </DropdownMenuItem>
+            ) : null}
             {speech && !speech.speaking ? (
               <DropdownMenuItem
                 disabled={speech.disabled}

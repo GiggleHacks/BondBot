@@ -99,11 +99,15 @@ export function recordExplicitNoResponse(reply: ReplyState, text: string) {
   reply.explicitNoResponse ||= isExactNoResponse(text) || /\bNO_RESPONSE\b/.test(text);
 }
 
-/** Durable interim messages only on genuinely long turns, capped per run. */
-export function canPublishDurableProgress(reply: ReplyState) {
+/** Durable interim messages only on genuinely long turns, or with live commentary; capped per run. */
+export function canPublishDurableProgress(reply: ReplyState, liveCommentary = false) {
   return (
     reply.steeringReplyPending ||
-    midTurnProgressBudgetAllows(progressSinceBudgetStart(reply), Date.now() - reply.turnStartedAtMs)
+    midTurnProgressBudgetAllows(
+      progressSinceBudgetStart(reply),
+      Date.now() - reply.turnStartedAtMs,
+      liveCommentary,
+    )
   );
 }
 
@@ -189,7 +193,10 @@ export function narrationBecomesMessages(ctx: RunContext) {
 }
 
 export function canPublishDurableNarration(ctx: RunContext) {
-  return narrationBecomesMessages(ctx) && canPublishDurableProgress(ctx.state.reply);
+  return (
+    narrationBecomesMessages(ctx) &&
+    canPublishDurableProgress(ctx.state.reply, ctx.liveCommentary === true)
+  );
 }
 
 export function flushPendingTools(reply: ReplyState) {
@@ -236,15 +243,20 @@ export function progressHeldForSilence(ctx: RunContext) {
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
 
-/** Text that may still become an allowed silent ending. */
+/** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
 export function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
-  return (
-    ((ctx.groupReplyOptional || ctx.allowSilentEmptyRun) && couldBecomeNoResponse(text)) ||
-    (ctx.groupReplyOptional && isPlaceholderText(text))
-  );
+  return couldBecomeNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
+}
+
+/** Finished turn text that is itself a silent sentinel or an allowed group placeholder. */
+export function isSilentEnding(
+  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
+  text: string,
+) {
+  return isExactNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
 }
 
 /** Keep transient activity private for runs whose final reply may be silent. */
@@ -283,6 +295,7 @@ export async function flushProgress(ctx: RunContext) {
     botId: bot.id,
     type: "thread.progress",
     runId,
+    ephemeral: true,
     // The first flush replaces the "working…" placeholder outright — a delta here
     // would otherwise get appended straight onto it with no separator.
     payload: reply.hasStreamedText
@@ -313,6 +326,10 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   reply.pendingProgress = "";
   // Text the redactor still holds back belongs to the text just taken out.
   reply.redactor.skip();
+  if (isSilentEnding(ctx, text)) {
+    recordExplicitNoResponse(reply, text);
+    return undefined;
+  }
   const promotes = runPromotesMidTurnNarration(run.trigger);
   if (
     text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
@@ -382,6 +399,7 @@ export async function showNarrationStatus(ctx: RunContext, note: string | undefi
     botId: bot.id,
     type: "thread.progress",
     runId,
+    ephemeral: true,
     payload: { reset: true, text: narrationStatusLine(note), activity: true },
   });
 }

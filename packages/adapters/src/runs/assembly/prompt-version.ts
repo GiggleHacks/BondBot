@@ -85,6 +85,7 @@ export function promptVersionParts() {
     replies: [
       ...RUN_TRIGGERS.map((trigger) => runReplyGuidance(trigger)),
       runReplyGuidance("user", "messages"),
+      runReplyGuidance("user", "chat", true),
     ],
     replyQuote: messageToAgentHistoryText({
       id: "m2",

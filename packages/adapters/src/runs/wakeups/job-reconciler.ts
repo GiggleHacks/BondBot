@@ -128,6 +128,7 @@ export function createJobReconciler(
     reconcileAuditLog?: () => Promise<void>;
     reconcileChatHistoryRetention?: () => Promise<void>;
     reconcileNativeCalendarRetention?: () => Promise<void>;
+    reconcileRoutineItemRetention?: () => Promise<void>;
     reconcileHomeStorage?: () => Promise<void>;
     reconcileIdleComputers?: () => Promise<void>;
     reconcileDeadJobs?: () => Promise<void>;
@@ -136,11 +137,18 @@ export function createJobReconciler(
     /** The process's database outage streak; defaults to the shared one. */
     outage?: DatabaseOutage;
   },
-  options: { intervalMs?: number; batchSize?: number; maxPagesPerPass?: number } = {},
+  options: {
+    intervalMs?: number;
+    batchSize?: number;
+    maxPagesPerPass?: number;
+    /** Skip scanning queued runs when `RunWorkerHost` already scans queued lanes. */
+    skipQueuedRunScan?: boolean;
+  } = {},
 ) {
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   const maxPagesPerPass = options.maxPagesPerPass ?? 10;
+  const skipQueuedRunScan = options.skipQueuedRunScan === true;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new Error("Invalid batch size");
   if (!Number.isSafeInteger(maxPagesPerPass) || maxPagesPerPass < 1) {
     throw new Error("Invalid page budget");
@@ -176,6 +184,7 @@ export function createJobReconciler(
     deps.reconcileAuditLog,
     deps.reconcileChatHistoryRetention,
     deps.reconcileNativeCalendarRetention,
+    deps.reconcileRoutineItemRetention,
     deps.reconcileHomeStorage,
     deps.reconcileIdleComputers,
     deps.reconcileDeadJobs,
@@ -233,15 +242,20 @@ export function createJobReconciler(
       const runs = await deps.prisma.run.findMany({
         where: {
           AND: [
-            {
-              OR: [
-                { status: "queued" },
-                {
+            skipQueuedRunScan
+              ? {
                   status: { in: ["leased", "running"] },
                   leaseExpiresAt: { lte: now },
+                }
+              : {
+                  OR: [
+                    { status: "queued" },
+                    {
+                      status: { in: ["leased", "running"] },
+                      leaseExpiresAt: { lte: now },
+                    },
+                  ],
                 },
-              ],
-            },
             ...(runCursorFilter ? [runCursorFilter] : []),
           ],
         },
@@ -346,6 +360,7 @@ export function createJobReconciler(
             botId: true,
             userId: true,
             sourceMessageId: true,
+            delegatedFromRunId: true,
             status: true,
             error: true,
           },

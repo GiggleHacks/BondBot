@@ -4,15 +4,59 @@ import {
   isBackgroundRunTrigger,
   isConversationalRun,
 } from "@rakazo/core";
-import { messageUserMaxLength } from "../lifecycle/user-progress.js";
+import {
+  liveCommentaryEnabled,
+  messageUserMaxLength,
+  USER_PROGRESS_MESSAGE_MAX_LENGTH,
+} from "../lifecycle/user-progress.js";
 import { NO_RESPONSE } from "./silent-reply.js";
 
 export function longWorkProgressGuidance(maxLength = messageUserMaxLength()): string {
   return `Send progress updates only when the work will take minutes — long computer tasks or multi-step jobs — never for quick replies and never to announce that you are starting. The one exception: once you are working in a browser or on a desktop on a task that will take a few minutes, tell the person right away with message_user that it will take a while. Even then send at most a few brief updates (a sentence or two each), not one per tool call, and do not narrate routine steps. Thinking stays private. message_user is capped at ${maxLength} characters and will be silently cut off if you exceed it \u2014 never put your final answer, a report, or any long-form deliverable in it. Always put the complete final answer in your normal reply, never split across message_user calls, and never assume a message_user update already delivered your content.`;
 }
 
-export function messagesModeReplyGuidance(maxLength = messageUserMaxLength()): string {
-  return `Text you write while working is private and never shown to the person. To tell them anything before your final answer, such as what you are starting on, something important you found, or a question, call message_user with one or two short sentences (at most ${maxLength} characters). Your final answer, the text you write after your last tool call, is shown. Put the complete answer there, never in message_user.`;
+/**
+ * Live commentary: text written before a tool call reaches the person as a chat message, so the
+ * bot opens with what it understood and then speaks only at milestones. No message_user call.
+ */
+export function liveCommentaryGuidance(maxLength = USER_PROGRESS_MESSAGE_MAX_LENGTH): string {
+  return `If no tool is needed, just answer. When the task needs tools, first write one short line before your first tool call: in your own words, not a stock confirmation, what you understood and what you will check first; name the work, not the tools, and for a long job say roughly how long it will take. The person sees each line you write before a tool call as a chat message right away. After the opening line, write one only for a finding that changes the picture, a failure, a change of plan, or something you need from the person, in one or two sentences (under ${maxLength} characters), never one per step, and never raw logs or commands. Thinking stays private. Do not repeat these lines in your final answer: after your last tool call, give the complete result, what you could not check, and anything left for the person to do.`;
+}
+
+/** Triggers where a person started the work and waits on it in the chat. */
+const LIVE_COMMENTARY_TRIGGERS = new Set(["user", "messaging", "resume", "skill"]);
+
+/**
+ * Whether a run shows live commentary. Only runs a person is watching in a chat: never routines,
+ * reactions, webhooks, tickets, bot-to-bot or background work, a group message that may need no
+ * reply, a run allowed to stay silent, messages mode, or a voice call.
+ */
+export function runShowsLiveCommentary(
+  trigger: string,
+  replyMode: ReplyMode,
+  options: { allowSilentEmpty?: boolean; groupReplyOptional?: boolean; voiceCall?: boolean },
+  enabled = liveCommentaryEnabled(),
+): boolean {
+  return (
+    enabled &&
+    replyMode === "chat" &&
+    LIVE_COMMENTARY_TRIGGERS.has(trigger) &&
+    isConversationalRun(trigger) &&
+    runPromotesMidTurnNarration(trigger) &&
+    !runAllowsSilentEmpty(trigger) &&
+    !options.allowSilentEmpty &&
+    !options.groupReplyOptional &&
+    !options.voiceCall
+  );
+}
+
+const LONG_AS_PAGE =
+  "Something long they asked for, such as a trip plan or a comparison, goes on a page with save_page, and you text what it holds; a short draft or list goes in a message whole.";
+const LONG_AS_MESSAGES =
+  "Something long they asked for, such as a draft or a plan, may be longer; send its parts, such as each day of a plan, as separate messages.";
+
+export function messagesModeReplyGuidance(): string {
+  return `Reply like a text message: one to three short sentences, with no headings or bold labels. Leave out what they didn't ask for and offer more instead of writing it. ${LONG_AS_PAGE} To send more than one message, call message_user for each but the last, which is your final text after your last tool call. Never repeat a message. They see only those messages; text you write while working is private. If your answer will take more than a moment, such as a search or a plan to write, first send a quick message with message_user saying you're on it.`;
 }
 
 export const ROUTINE_SILENT_REPLY_GUIDANCE = `If this routine's prompt, or the instructions it points to, says to stay silent when there is nothing to report, or makes reporting depend on a condition that does not hold, the entire final assistant reply must be exactly ${NO_RESPONSE} — no surrounding prose, no variants, no progress updates, no all-clear, and no meta note that you are staying silent. An instruction to leave the reply empty or write nothing means the same: reply ${NO_RESPONSE}. Do not call message_user unless you have something to report. Carry the owner’s latest answers into the requested work, including partial answers to earlier questions. Ask only for input or action still needed. If ask_user pauses a requested deliverable, include the completed portion in its detail. If that work exceeds the 4,000-character detail limit, do not call ask_user: send the full deliverable and the outstanding question together in your final reply.`;
@@ -69,17 +113,23 @@ export function runReplyMode(
     : "chat";
 }
 
-export function runReplyGuidance(trigger: string, replyMode: ReplyMode = "chat"): string {
+export function runReplyGuidance(
+  trigger: string,
+  replyMode: ReplyMode = "chat",
+  liveCommentary = false,
+): string {
   if (replyMode === "messages") return messagesModeReplyGuidance();
   if (trigger === "reaction") return REACTION_SILENT_REPLY_GUIDANCE;
   if (isBackgroundRunTrigger(trigger)) return TICKET_SILENT_REPLY_GUIDANCE;
-  return runAllowsSilentEmpty(trigger) ? ROUTINE_SILENT_REPLY_GUIDANCE : longWorkProgressGuidance();
+  if (runAllowsSilentEmpty(trigger)) return ROUTINE_SILENT_REPLY_GUIDANCE;
+  return liveCommentary ? liveCommentaryGuidance() : longWorkProgressGuidance();
 }
 
 export function replyGuidanceForOfferedTools(
   guidance: string,
   disabled?: ReadonlySet<string>,
 ): string | undefined {
+  if (disabled?.has("save_page")) guidance = guidance.replace(LONG_AS_PAGE, LONG_AS_MESSAGES);
   if (!disabled?.has("message_user")) return guidance;
   if (guidance === longWorkProgressGuidance()) {
     return "Always put the complete final answer in your normal reply.";

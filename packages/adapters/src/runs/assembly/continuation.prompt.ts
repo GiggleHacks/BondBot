@@ -27,3 +27,23 @@ export function cutReplyAtLimitPrompt(cut: string): string {
 export const SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT = automated(
   "Your last turn ended right after a tool result, without a reply. Continue the original task from the latest tool result. If you need information or a decision from the user, ask them instead of guessing, even if you were told to stay silent. Otherwise, if you were instructed to stay silent when there is nothing to report, follow that instruction for the entire final assistant reply; if not, use any remaining tools needed, then give the user the final answer.",
 );
+
+const LOOP_REPEATS = {
+  identical: "with the same input",
+  similar: "with nearly the same input",
+  same_result: "and got the same result",
+} as const;
+
+/**
+ * Sent once a run of calls that keep succeeding gets long, well before the loop guard stops the
+ * run: the model is usually stepping or polling one call at a time and can batch or wait instead.
+ */
+export function loopGuardNudgePrompt(
+  toolName: string,
+  repeat: keyof typeof LOOP_REPEATS,
+  count: number,
+): string {
+  return automated(
+    `You have called ${toolName} ${count} times in a row ${LOOP_REPEATS[repeat]}, and the run will be stopped if this goes on. Each call is a full model round trip. If you are stepping through a sequence, do the rest in one call, such as several actions in one browser_act or computer_act, or a loop in one shell command. If you are waiting for something, wait longer between checks, or end your turn and say what you are waiting for. If this approach is not working, try a different one.`,
+  );
+}

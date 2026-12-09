@@ -49,8 +49,12 @@ SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle
 COMPUTER_MAX_ACTIVE_MS=7200000 # uptime cap for providers that bill while running; minimum 60000; 0 disables
 COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill while running (Docker, Kubernetes, Incus); minimum 60000; 0 (default) disables; needs SANDBOX_IDLE_MS on
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
-MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
+MAX_TOOL_CALLS_PER_TURN=  # Pi turn tool-call budget; unset = 100, 0 = unlimited; any non-integer fails at startup; the loop guard stops repeated calls either way
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
+RAKAZO_FINISH_CHECK=true # after a tool-using turn in a chat a person started, one short call to the same model checks the request is finished and continues it if not; false = off
+RAKAZO_FINISH_CHECK_MAX_CONTINUATIONS=3 # automatic continuations per run, 1-10
+RAKAZO_FINISH_CHECK_TIMEOUT_MS=20000 # a slower or failed check counts as finished; 1000-120000
+RAKAZO_LIVE_COMMENTARY=true # a bot's opening line and milestone notes post as chat messages as it works (max 8 per run); conversational chats only; each account can also turn it off under Settings; false = only on turns over a minute, max 3
 RAKAZO_BOT_MEMORY_MAX_KB=4 # what a bot may save in its MEMORY.md; each turn carries up to 32 KB of memory, or 4x this when larger
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b
 NOVITA_API_KEY=           # when SANDBOX_PROVIDER=novita; build its template first
@@ -113,13 +117,15 @@ callbacks.
 
 ## Feature switches
 
-| Variable                  | Default          | Effect                                                                                                                                                  |
-| ------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TICKET_BOARD_ENABLED`    | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                    |
-| `USER_DEVICES_ENABLED`    | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                           |
-| `PI_SESSION_RECORDING`    | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install. |
-| `PRIVACY_POLICY_URL`      | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                           |
-| `AUTH_RATE_LIMIT_ENABLED` | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.          |
+| Variable                      | Default          | Effect                                                                                                                                                                               |
+| ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TICKET_BOARD_ENABLED`        | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                 |
+| `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
+| `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
+| `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
+| `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
+| `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
+| `API_KEY_REQUESTS_PER_MINUTE` | `60`             | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API. |
 
 ## Chat history retention
 
@@ -246,6 +252,10 @@ When another API instance or worker reaches the socket-owning API through a sepa
 listener, set `USER_DEVICE_FORWARD_ORIGIN` on that API to the listener's HTTP(S) origin.
 Set it in that instance's process environment, such as a Compose override for a dedicated API
 service. Each configured address must reach exactly one API instance, which holds the WebSocket.
+In production Compose, set this shared value only when the API service runs on a single instance.
+During a rolling replacement, the private listener must wait until it can reach a single instance.
+Forwarding sends a server credential and desktop command data. Use HTTPS across hosts unless the
+listener is reached entirely through an authenticated, encrypted tunnel such as Tailscale.
 
 The published-images stack publishes the web app on `127.0.0.1:5173` and the API on
 `127.0.0.1:3100`; set `RAKAZO_WEB_PORT` or `RAKAZO_API_PORT` to use other host ports.

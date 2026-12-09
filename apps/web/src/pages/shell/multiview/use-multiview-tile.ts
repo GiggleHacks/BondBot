@@ -12,15 +12,19 @@ import type {
 import {
   activeThreadRuns,
   applyThreadSendReceipt,
+  chatThreadKey,
+  composerDraftKey,
   createRefreshCoalescer,
   isRunTerminalEvent,
   isRunWorking,
   isThreadSnapshotEvent,
+  needsThreadSnapshotAfterEvent,
   newClientId,
   reconcileRefreshedThread,
   reduceThreadSnapshot,
   rememberTerminalRun,
   runThreadSubscription,
+  shownBotThreadId,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
@@ -28,7 +32,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { transcriptIsNearEnd } from "../../../lib/chat/transcript-scroll";
 import {
   beginComposerDraftSubmission,
-  composerDraftKey,
   settleComposerDraftSubmission,
 } from "../../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../../lib/query/query";
@@ -74,6 +77,7 @@ export function useMultiviewTile({
   meId,
   streamReplies,
   sandboxProvider,
+  screenActive = true,
   refreshBots,
   onUpgrade,
   onSendError,
@@ -87,6 +91,8 @@ export function useMultiviewTile({
   meId: string | undefined;
   streamReplies: boolean;
   sandboxProvider: Me["sandboxProvider"] | undefined;
+  /** When false (text-only layout, closed screen, hidden tab, or covered), skips screenUrl RPCs. */
+  screenActive?: boolean;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   onUpgrade: () => void;
   /** Shows an error in the tile; null clears it. */
@@ -95,6 +101,8 @@ export function useMultiviewTile({
   const { t } = useLingui();
   const botIdRef = useRef<string | undefined>(bot.id);
   botIdRef.current = bot.id;
+  const screenActiveRef = useRef(screenActive);
+  screenActiveRef.current = screenActive;
   const emptyGroupIdRef = useRef<string | undefined>(undefined);
 
   const thread = useThreadState(streamReplies);
@@ -103,10 +111,10 @@ export function useMultiviewTile({
 
   const computerState = useComputerState({
     rpc,
-    panel: "settings",
+    panel: screenActive ? "settings" : null,
     activeId: bot.id,
     activeBotId: botIdRef,
-    docked: true,
+    docked: screenActive,
   });
   const {
     computer,
@@ -156,7 +164,8 @@ export function useMultiviewTile({
       commitComputer(nextComputer);
       cacheComputerFor(id, { computer: nextComputer });
       if (stickToEnd) snapToEnd();
-      if (readScreen) bestEffort("multiview.readScreen", refreshComputerScreen(id));
+      if (readScreen && screenActiveRef.current)
+        bestEffort("multiview.readScreen", refreshComputerScreen(id));
       return snap;
     },
     [
@@ -179,7 +188,12 @@ export function useMultiviewTile({
     const cached = queryClient.getQueryData(
       queries.threads.get.queryKey({ input: { botId: bot.id } }),
     );
-    if (cached && snapshotRef.current?.botId !== bot.id) {
+    if (
+      cached &&
+      (!bot.threadId || cached.threadId === bot.threadId) &&
+      (snapshotRef.current?.botId !== bot.id ||
+        (bot.threadId && snapshotRef.current?.threadId !== bot.threadId))
+    ) {
       commitSnapshot(cached);
     }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
@@ -209,19 +223,21 @@ export function useMultiviewTile({
         ) {
           bestEffort("multiview.refreshSidebar", sidebarRefresh.invalidate());
         }
-        if (
-          isRunTerminalEvent(event) ||
-          event.type === "run.waiting_input" ||
-          event.type === "skill.teaching.stopped"
-        ) {
+        if (needsThreadSnapshotAfterEvent(event) || event.type === "skill.teaching.stopped") {
           bestEffort("multiview.refreshSnapshot", snapshotRefresh.invalidate());
         } else if (isComputerStatusEvent(event)) {
           const own =
             event.payload.answered === true
               ? isOwnAnswer(bot.id)
               : isOwnControlEvent(bot.id, event.type, event.payload.leaseId);
-          if (!own) bestEffort("multiview.controlScreen", refreshComputerScreen(bot.id));
-          if (event.type === "computer.takeover.granted" && computerRef.current?.shared) {
+          if (!own && screenActiveRef.current)
+            bestEffort("multiview.controlScreen", refreshComputerScreen(bot.id));
+          if (
+            (event.type === "computer.takeover.granted" && computerRef.current?.shared) ||
+            (event.type === "computer.status" &&
+              event.payload.status === "running" &&
+              computerRef.current?.botId !== bot.id)
+          ) {
             bestEffort("multiview.sharedControlSync", snapshotRefresh.invalidate());
           }
         }
@@ -237,7 +253,7 @@ export function useMultiviewTile({
       sidebarRefresh.dispose();
       snapshotRefresh.dispose();
     };
-  }, [bot.id]);
+  }, [bot.id, bot.threadId]);
 
   const view = useTranscriptView({
     snapshot,
@@ -257,9 +273,9 @@ export function useMultiviewTile({
   const computerControls = useComputerControls({
     rpc,
     state: computerState,
-    panel: "settings",
+    panel: screenActive ? "settings" : null,
     active: bot,
-    docked: true,
+    docked: screenActive,
     bots,
     botsRef,
     activeBotId: botIdRef,
@@ -302,8 +318,9 @@ export function useMultiviewTile({
   const send = useSave({
     save: async ({ text }: { text: string; onSent?: () => void }, client) => {
       const clientNonce = newClientId();
+      const expectedThreadId = shownBotThreadId(bot.id, snapshotRef.current, bot.threadId);
       // Settled here, not in onSaved, so a send finishing after the tile closed clears its draft.
-      const draftKey = composerDraftKey({ botId: bot.id });
+      const draftKey = chatThreadKey(composerDraftKey({ botId: bot.id }), expectedThreadId);
       const submission = beginComposerDraftSubmission(draftKey, text);
       let accepted = false;
       try {
@@ -312,6 +329,7 @@ export function useMultiviewTile({
           clientNonce,
           imageHandling: "confirm",
           text,
+          ...(expectedThreadId ? { expectedThreadId } : {}),
         });
         accepted = true;
         return sent;

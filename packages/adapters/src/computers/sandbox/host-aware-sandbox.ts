@@ -15,6 +15,7 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
+import { RELEASED_CONTROL } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { draftRecordingsOfLease, runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -122,11 +123,7 @@ async function createBaseRunSandbox(
               screenUrl: null,
               screenGeneration: { increment: 1 },
               controlFence: { increment: 1 },
-              controlHolder: "none",
-              controlLeaseId: null,
-              controlUserId: null,
-              controlLeaseExpiresAt: null,
-              controlBotId: null,
+              ...RELEASED_CONTROL,
             },
           });
           if (quarantined.count === 0)
@@ -152,6 +149,7 @@ async function createBaseRunSandbox(
 
 export class HostAwareSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly rotateVpn?: SandboxProvider["rotateVpn"];
 
   constructor(
     private readonly isolated: SandboxProvider,
@@ -170,6 +168,10 @@ export class HostAwareSandbox implements SandboxProvider {
               error: "Page browser is unavailable on this computer.",
             });
       };
+    }
+    if (isolated.rotateVpn) {
+      this.rotateVpn = (homeKey, request, context) =>
+        isolated.rotateVpn!(homeKey, request, context);
     }
   }
 

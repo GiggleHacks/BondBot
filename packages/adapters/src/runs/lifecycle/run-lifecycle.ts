@@ -449,12 +449,11 @@ export async function claimRun(
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
-            AND: [
-              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              ...(waitsForChat ? [claimWaitsForChat(run, now)] : []),
-            ],
+            ...(waitsForChat ? { AND: [claimWaitsForChat(run, now)] } : {}),
             OR: [
-              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+              { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+              // Human waits only resume on an explicit wake (answer or due retry), never a stale continue.
+              { status: { in: ["waiting_input", "waiting_takeover"] }, wakeAt: { lte: now } },
               {
                 status: { in: ["leased", "running"] },
                 leaseExpiresAt: { lte: now },
@@ -666,6 +665,22 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
+    // A run that booted the computer claimed controlHolder="bot"; release it once no live
+    // execution lease still holds the machine so the screen never stays stuck as bot-held.
+    const releasedComputerId = computerLease?.computerId ?? computerUse.screenRelease?.computer.id;
+    if (releasedComputerId && deps.prisma.computer?.updateMany) {
+      await bestEffort(
+        "release bot computer control",
+        deps.prisma.computer.updateMany({
+          where: {
+            id: releasedComputerId,
+            controlHolder: "bot",
+            executionLeases: { none: { expiresAt: { gt: new Date() } } },
+          },
+          data: { controlHolder: "none" },
+        }),
+      );
+    }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
     if (!deps.shutdownSignal?.aborted && !lease.handedBack) {

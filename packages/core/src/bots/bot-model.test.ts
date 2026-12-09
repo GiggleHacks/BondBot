@@ -22,7 +22,7 @@ describe("botModelState", () => {
     expect(state.shownKey).toBe("acme::fast");
     expect(state.choices.map((choice) => choice.key)).toEqual(["acme::fast", "acme::plain"]);
     expect(state.thinkingLevels).toEqual(["low", "high"]);
-    expect(state.defaultThinkingLevel).toBe("high");
+    expect(state.defaultThinkingLevel).toBe("low");
   });
 
   it("names the level the model's own settings chose as its default", () => {
@@ -108,8 +108,8 @@ describe("botModelState", () => {
     expect(state.savedModelKey("acme::fast")).toBe("");
     expect(state.savedModelKey("acme::plain")).toBe("acme::plain");
     const following = botModelState({ credentials, catalog, me, modelKey: "" });
-    expect(following.savedThinkingLevel("high")).toBeNull();
-    expect(following.savedThinkingLevel("low")).toBe("low");
+    expect(following.savedThinkingLevel("low")).toBeNull();
+    expect(following.savedThinkingLevel("high")).toBe("high");
   });
 
   it("turns a pick into the bot update, starting the new model on its default thinking", () => {
@@ -168,6 +168,84 @@ describe("botModelState", () => {
     expect(state.shownKey).toBe("acme@sub::fast");
     expect(state.savedModelKey("acme@sub::fast")).toBe("");
     expect(state.savedModelKey("acme@key::fast")).toBe("acme@key::fast");
+  });
+
+  it("keeps a checked named pin when it is also the Space default row", () => {
+    const options = {
+      credentials: [
+        { id: "a", provider: "acme", label: "A" },
+        { id: "b", provider: "acme", label: "B" },
+      ] as unknown as ModelCredential[],
+      catalog,
+      me: { ...me, defaultCredentialId: "a" },
+    };
+    const a = "acme@a::fast";
+    const b = "acme@b::fast";
+    const pinned = botModelState({ ...options, modelKey: a });
+    expect(pinned.shownKey).toBe(a);
+    expect(pinned.savedModelKey(a)).toBe("");
+    expect(pinned.pickedModelKey(a)).toBeUndefined();
+    expect(pinned.pickedModelKey(b)).toBe(b);
+    expect(botModelState({ ...options, modelKey: b }).pickedModelKey(a)).toBe("");
+    expect(botModelState({ ...options, modelKey: "" }).pickedModelKey(a)).toBeUndefined();
+  });
+
+  it.each([
+    ["acme@a::fast", undefined],
+    ["acme@removed::fast", ""],
+    ["acme::fast", ""],
+  ])(
+    "handles reselecting the Space default's sole catalog row with saved key %s",
+    (modelKey, expected) => {
+      const state = botModelState({
+        credentials: [{ id: "a", provider: "acme", label: "A" }] as ModelCredential[],
+        catalog,
+        me: { ...me, defaultCredentialId: "a" },
+        modelKey,
+      });
+      expect(state.shownKey).toBe("acme::fast");
+      expect(state.pickedModelKey(state.shownKey)).toBe(expected);
+    },
+  );
+
+  it("keeps a checked compatible pin when only that lower-ranked connection enables the model", () => {
+    const credentials = [
+      {
+        id: "primary",
+        provider: "openai-compatible",
+        label: "Primary",
+        preferenceRank: 0,
+        modelId: "primary-default",
+        enabledModelIds: ["primary-default"],
+      },
+      {
+        id: "secondary",
+        provider: "openai-compatible",
+        label: "Secondary",
+        preferenceRank: 1,
+        modelId: "secondary-default",
+        enabledModelIds: ["secondary-default", "shared-enabled"],
+      },
+    ] as unknown as ModelCredential[];
+    const compatibleMe = {
+      defaultProvider: "openai-compatible",
+      defaultModel: "shared-enabled",
+    };
+    const pinned = botModelState({
+      credentials,
+      catalog,
+      me: compatibleMe,
+      modelKey: "openai-compatible@secondary::shared-enabled",
+    });
+    expect(pinned.shownKey).toBe("openai-compatible::shared-enabled");
+    expect(pinned.pickedModelKey(pinned.shownKey)).toBeUndefined();
+    const removed = botModelState({
+      credentials,
+      catalog,
+      me: compatibleMe,
+      modelKey: "openai-compatible@removed::shared-enabled",
+    });
+    expect(removed.pickedModelKey(removed.shownKey)).toBe("");
   });
 
   it("shows a saved model on a connection that lists it when the usual one does not", () => {

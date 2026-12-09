@@ -9,8 +9,7 @@ import {
   partialReplyClientNonce,
   RunHistoryWriteError,
 } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   loadBotMessageContext,
@@ -21,21 +20,26 @@ import {
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
+  liveCommentaryGuidance,
+  longWorkProgressGuidance,
   messagesModeReplyGuidance,
+  ROUTINE_SILENT_REPLY_GUIDANCE,
+  replyGuidanceForOfferedTools,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
-import { userProgressClientNonce } from "../lifecycle/user-progress.js";
+import {
+  LIVE_COMMENTARY_MAX_PER_RUN,
+  userProgressClientNonce,
+} from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 const vision = vi.hoisted(() => ({ seesImages: false }));
 vi.mock("../../models/model-vision.js", async (importOriginal) => ({
@@ -62,6 +66,11 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
   peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
+
+// Most of these tests cover the budget without live commentary; its own block turns it on.
+beforeEach(() => {
+  vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "false");
+});
 
 async function runTurn(
   finalText: string,
@@ -94,6 +103,8 @@ async function runTurn(
     /** The computer has a screen and a page browser, and the model can see. */
     graphical?: boolean;
     replyMode?: "chat" | "messages";
+    /** The account's live updates switch; unset leaves it on. */
+    ownerLiveUpdates?: boolean;
     /** The run belongs to a group chat; `optional` is whether the send named nobody. */
     group?: { optional: boolean; namedWhileRunning?: boolean };
     /** The run already put a message in the chat, such as an ask card answered by its button. */
@@ -174,7 +185,11 @@ async function runTurn(
   const prisma = {
     space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
-    user: { findUnique: vi.fn(async () => null) },
+    user: {
+      findUnique: vi.fn(async () =>
+        options.ownerLiveUpdates === false ? { labs: [], liveUpdates: false } : null,
+      ),
+    },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
@@ -312,6 +327,7 @@ async function runTurn(
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -359,47 +375,43 @@ async function runTurn(
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
   };
   vision.seesImages = options.graphical ?? false;
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma,
-    runtime: {
-      describe: () => ({ capabilities: { scripted: false } }),
-      run: runtimeRun,
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
-      observe: async () => ({
-        frameId: "frame-1",
-        width: 1,
-        height: 1,
-        image: new Uint8Array([0]),
-      }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma,
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
+        observe: async () => ({
+          frameId: "frame-1",
+          width: 1,
+          height: 1,
+          image: new Uint8Array([0]),
+        }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
-    jobs,
-    messagingDelivery,
-    secrets,
-    ...(options.graphical
-      ? {
-          browser: {
-            describe: () => ({ capabilities: { page: true } }),
-            snapshot: async () => ({
-              url: "https://example.test/",
-              title: "Example",
-              tree: "",
-              elements: [],
-            }),
-          },
-        }
-      : {}),
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
+      jobs,
+      messagingDelivery,
+      secrets,
+      ...(options.graphical
+        ? {
+            browser: {
+              describe: () => ({ capabilities: { page: true } }),
+              snapshot: async () => ({
+                url: "https://example.test/",
+                title: "Example",
+                tree: "",
+                elements: [],
+              }),
+            },
+          }
+        : {}),
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   expect(runtimeRun).toHaveBeenCalled();
@@ -1200,6 +1212,15 @@ describe("messages mode", () => {
     expect(instructions(chat)).not.toContain(messagesModeReplyGuidance());
   });
 
+  it("sends long answers as messages when the bot cannot save pages", () => {
+    const guidance = replyGuidanceForOfferedTools(
+      messagesModeReplyGuidance(),
+      new Set(["save_page"]),
+    );
+    expect(guidance).not.toContain("save_page");
+    expect(guidance).toContain("as separate messages");
+  });
+
   it("keeps text before and between steps on the steps, even on a long turn", async () => {
     const { finalizeRun, messages } = await runTurn(
       "All done.",
@@ -1299,6 +1320,32 @@ describe("messages mode", () => {
     });
     expect(sentTexts(messages)).toEqual(["The total is 4."]);
     expect(finalText(finalizeRun)).toBe("");
+  });
+
+  it("drops a final text that repeats the last message the person got", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "text", text: "The total is 4.\n" };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["The total is 4."]);
+    expect(finalText(finalizeRun)).toBe("");
+
+    const asked = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "steered", fromRunUser: true };
+        yield { type: "text", text: "The total is 4." };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(finalText(asked.finalizeRun)).toBe("The total is 4.");
   });
 
   it("stays silent when the model chose silence", async () => {
@@ -2033,14 +2080,186 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     },
   );
 
-  it("leaves a sentinel-only user reply as it is today", async () => {
-    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+  it.each(["user", "follow_up", "helper_result"] as const)(
+    "never persists or streams a bare NO_RESPONSE sentinel on %s runs",
+    async (trigger) => {
+      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+        trigger,
+        runtimeEvents: [
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).not.toContain("NO_RESPONSE");
+      expect(
+        append.mock.calls.filter(
+          ([event]) =>
+            event.type === "thread.progress" && JSON.stringify(event).includes("NO_RESPONSE"),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("drops a trailing bare NO_RESPONSE with no extra bubble after a mid-turn message", async () => {
+    const { finalizeRun } = await runTurn("", false, "", [], "fyi", {
+      trigger: "helper_result",
+      priorProgressText: "All three summaries are ready.",
       runtimeEvents: [
         { type: "text", text: "NO_RESPONSE" },
         { type: "done", text: "NO_RESPONSE" },
       ],
     });
-    expect(savedText(finalizeRun)).toBe("NO_RESPONSE");
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "completed", blocks: [] }),
+    );
+  });
+
+  it("still posts a short completed answer like NO before a steered follow-up", async () => {
+    const { messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Let me explain why." },
+        { type: "done", text: "Let me explain why." },
+      ],
+    });
+    expect(messages).toEqual([expect.objectContaining({ blocks: [{ kind: "text", text: "NO" }] })]);
+    expect(savedText(finalizeRun)).toBe("Let me explain why.");
+  });
+
+  it("consumes bare NO_RESPONSE on steering so it does not leak into live progress or later interim messages", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "First real answer." },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Second real answer." },
+        { type: "done", text: "Second real answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({ blocks: [{ kind: "text", text: "First real answer." }] }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Second real answer.");
+  });
+
+  it.each([
+    [
+      "before an answer",
+      [
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "turn" as const },
+        { type: "text" as const, text: "Actual answer." },
+        { type: "done" as const, text: "Actual answer." },
+      ],
+    ],
+    [
+      "after an answer",
+      [
+        { type: "text" as const, text: "Actual answer." },
+        { type: "turn" as const },
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "done" as const, text: "NO_RESPONSE" },
+      ],
+    ],
+  ])(
+    "does not flash bare NO_RESPONSE in live progress %s across a turn boundary",
+    async (_label, runtimeEvents) => {
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+      const { savedEvents, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+        runtimeEvents,
+      }).finally(() => clock.mockRestore());
+
+      const progressTexts = savedEvents
+        .filter((event) => event.type === "thread.progress")
+        .map((event) => JSON.stringify(event.payload));
+      expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+      expect(savedText(finalizeRun)).toBe("Actual answer.");
+    },
+  );
+
+  it("does not save bare NO_RESPONSE as a mid-turn interim message before a tool call", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "done", text: "" },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([]);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("NO_RESPONSE");
+  });
+
+  it("drops a bare NO_RESPONSE turn between two real answers and before steering", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "First answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "text", text: "Second answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Follow-up answer." },
+        { type: "done", text: "Follow-up answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        blocks: [{ kind: "text", text: "First answer.\n\nSecond answer." }],
+      }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Follow-up answer.");
+  });
+
+  it("records explicitNoResponse when consuming NO_RESPONSE at a turn boundary so routines do not post stale held notes", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "routine",
+      runtimeEvents: [
+        { type: "text", text: "Checking data" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "done", text: "Checking dataNO_RESPONSE" },
+      ],
+    });
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("Checking data");
   });
 });
 
@@ -2623,5 +2842,123 @@ describe("monitor-only group handoffs", () => {
         blocks: [{ kind: "text", text: "The interview overlaps your dentist appointment." }],
       }),
     );
+  });
+});
+
+describe("live commentary", () => {
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "true");
+  });
+  const sentTexts = (messages: Awaited<ReturnType<typeof runTurn>>["messages"]) =>
+    messages.map((message) =>
+      message.blocks.map((block) => ("text" in block ? block.text : "")).join(""),
+    );
+  const instructions = (turn: Awaited<ReturnType<typeof runTurn>>) =>
+    turn.runtimeRun.mock.calls[0]![0].instructions;
+  const finalText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks.filter((block) => block.kind === "text")
+      .map((block) => block.text)
+      .join("");
+
+  it("posts the opening line and milestones at once on a fresh turn, without message_user", async () => {
+    const turn = await runTurn("All done.", false, [
+      "Checking last month's invoices first.",
+      "Two are duplicates; removing them.",
+    ]);
+    expect(sentTexts(turn.messages)).toEqual([
+      "Checking last month's invoices first.",
+      "Two are duplicates; removing them.",
+    ]);
+    expect(finalText(turn.finalizeRun)).toBe("All done.");
+    expect(instructions(turn)).toContain(liveCommentaryGuidance());
+    expect(instructions(turn)).not.toContain(longWorkProgressGuidance());
+  });
+
+  it("caps the lines a run posts", async () => {
+    const notes = Array.from({ length: LIVE_COMMENTARY_MAX_PER_RUN + 3 }, (_, i) => `Step ${i}.`);
+    const turn = await runTurn("All done.", false, notes);
+    expect(sentTexts(turn.messages)).toEqual(notes.slice(0, LIVE_COMMENTARY_MAX_PER_RUN));
+    expect(finalText(turn.finalizeRun)).toBe("All done.");
+  });
+
+  it.each(["routine", "reaction", "webhook", "bot_message"])(
+    "posts no mid-turn narration on %s runs",
+    async (trigger) => {
+      const turn = await runTurn("", true, ["Checking.", "Found it."], [], "fyi", { trigger });
+      expect(sentTexts(turn.messages)).toEqual([]);
+      expect(instructions(turn)).not.toContain(liveCommentaryGuidance());
+    },
+  );
+
+  it("keeps the routine's silence guidance as it was", async () => {
+    const turn = await runTurn("", true, "Checking.", [], "fyi", { trigger: "routine" });
+    expect(instructions(turn)).toContain(ROUTINE_SILENT_REPLY_GUIDANCE);
+  });
+
+  it("stays out of a group message that may need no reply", async () => {
+    const turn = await runTurn("Done.", false, ["Checking.", "Found it."], [], "fyi", {
+      group: { optional: true },
+    });
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(GROUP_UNADDRESSED_REPLY_GUIDANCE);
+    expect(instructions(turn)).not.toContain(liveCommentaryGuidance());
+  });
+
+  it("leaves messages mode to message_user", async () => {
+    const turn = await runTurn("Done.", false, ["Checking.", "Found it."], [], "fyi", {
+      replyMode: "messages",
+    });
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(messagesModeReplyGuidance());
+  });
+
+  it("is off when the deployment turns it off", async () => {
+    vi.stubEnv("RAKAZO_LIVE_COMMENTARY", "false");
+    const turn = await runTurn("All done.", false, ["Checking.", "Found it."]);
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(longWorkProgressGuidance());
+  });
+
+  it("is off when the account turns live updates off", async () => {
+    const turn = await runTurn("All done.", false, ["Checking.", "Found it."], [], "fyi", {
+      ownerLiveUpdates: false,
+    });
+    expect(sentTexts(turn.messages)).toEqual([]);
+    expect(instructions(turn)).toContain(longWorkProgressGuidance());
+  });
+});
+
+describe("finish check", () => {
+  const finishCheck = (turn: Awaited<ReturnType<typeof runTurn>>) =>
+    turn.runtimeRun.mock.calls[0]![0].finishCheck;
+
+  it("checks the answer of a run a person started in chat", async () => {
+    const turn = await runTurn("Done.", false);
+    expect(finishCheck(turn)).toMatchObject({ maxContinuations: 3, timeoutMs: 20_000 });
+    expect(finishCheck(turn)?.request).toEqual(expect.any(String));
+  });
+
+  it.each(["routine", "reaction", "webhook", "bot_message"])(
+    "never checks a %s run",
+    async (trigger) => {
+      const turn = await runTurn("", true, "Checking.", [], "fyi", { trigger });
+      expect(finishCheck(turn)).toBeUndefined();
+    },
+  );
+
+  it("never checks a group message for nobody, messages mode, or when the deployment turns it off", async () => {
+    const group = await runTurn("Done.", false, "Checking.", [], "fyi", {
+      group: { optional: true },
+    });
+    const messages = await runTurn("Done.", false, "Checking.", [], "fyi", {
+      replyMode: "messages",
+    });
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
+    const off = await runTurn("Done.", false);
+    expect([finishCheck(group), finishCheck(messages), finishCheck(off)]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

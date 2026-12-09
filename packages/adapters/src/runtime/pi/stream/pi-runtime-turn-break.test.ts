@@ -162,6 +162,7 @@ async function runWithShells(
   port: number,
   background: Map<string, Promise<FinishedShell>>,
   claimSteering?: AgentRunRequest["claimSteering"],
+  extra: Partial<AgentRunRequest> = {},
 ) {
   const executeTool = async (
     _name: string,
@@ -197,6 +198,7 @@ async function runWithShells(
       ],
       executeTool,
       claimSteering,
+      ...extra,
       model: {
         provider: "openai-compatible",
         id: "fixture",
@@ -311,6 +313,29 @@ it("sends a finished command's output and a person's message in the same request
     // message comes first in the request.
     expect(shared.indexOf("Any news?")).toBeLessThan(shared.indexOf("finished"));
     expect(texts).toEqual(["Done."]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it("sends the run's own note to the next model request, once", async () => {
+  const fixture = await modelFixture((n) =>
+    n === 1
+      ? shellCall("quick-one")
+      : n === 2
+        ? shellCall("quick-two")
+        : chunk({ role: "assistant", content: "All done." }, "stop"),
+  );
+  const notes = ["Batch the remaining steps."];
+  try {
+    const texts = await runWithShells(fixture.port, new Map(), undefined, {
+      claimRunNotes: () => notes.splice(0),
+    });
+    expect(fixture.requests).toHaveLength(3);
+    expect(fixture.requests[0]).not.toContain("Batch the remaining steps.");
+    expect(fixture.requests[1]).toContain("Batch the remaining steps.");
+    expect(fixture.requests[2]?.split("Batch the remaining steps.")).toHaveLength(2);
+    expect(texts).toEqual(["All done."]);
   } finally {
     await fixture.close();
   }

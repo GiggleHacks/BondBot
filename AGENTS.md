@@ -53,3 +53,4 @@ These rules are for BondBot, this fork of Rakazo. Where they differ from the rul
 - One PR may batch up to 5 or 6 small features. A large feature gets a PR of its own.
 - Request a Copilot review on every PR (`gh pr edit <number> --add-reviewer @copilot`). The repository does not request one by itself.
 - A release bumps the BondBot version in `apps/web/src/lib/bondbot-version.ts` and `apps/desktop/package.json`, bumps the API version in `packages/contracts/src/bondbot-version.ts`, and adds an entry to `docs/bondbot/CHANGELOG-BONDBOT.md`. A version bump that lands on `main` builds the Windows and Linux desktop releases.
+- When merging upstream Rakazo, update `RAKAZO_BASE_COMMIT` (and `RAKAZO_BASE_VERSION` when upstream tags a newer release) in `packages/core/src/deployment/bondbot-update.ts`.

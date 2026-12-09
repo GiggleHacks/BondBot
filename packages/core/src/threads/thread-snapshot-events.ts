@@ -36,6 +36,7 @@ export type ThreadSnapshotEvent = {
   runId?: string;
   createdAt?: string;
   payload?: Record<string, unknown>;
+  ephemeral?: boolean;
 };
 
 /** A run as live events report it; a refresh brings the full record. */
@@ -99,11 +100,17 @@ export function reduceThreadSnapshot<S extends LiveThreadSnapshot>(
 }
 
 function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThreadSnapshot {
-  // A refresh can outrun the stream, which then delivers events the snapshot already holds.
-  if (event.seq !== undefined && prev.cursor !== undefined && event.seq <= prev.cursor) return prev;
+  // Ephemeral streaming events carry seq 0 and never advance or get dropped by the durable cursor.
+  if (
+    !event.ephemeral &&
+    event.seq !== undefined &&
+    prev.cursor !== undefined &&
+    event.seq <= prev.cursor
+  )
+    return prev;
   const payload = event.payload ?? {};
-  // The replay cursor follows every applied event, including ones that change nothing visible.
-  const cursor = event.seq ?? prev.cursor;
+  // The replay cursor follows every durable applied event, including ones that change nothing visible.
+  const cursor = event.ephemeral ? prev.cursor : (event.seq ?? prev.cursor);
   const advanced = () => (cursor === prev.cursor ? prev : { ...prev, cursor });
   if (
     prev.run?.retryable &&

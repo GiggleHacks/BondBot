@@ -70,6 +70,7 @@ model User {
   composerModelPicker          Boolean?
   streamReplies                Boolean?
   notificationSounds           Boolean                       @default(true)
+  liveUpdates                  Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
   timezone                    String?
   /// The app language last chosen, such as "es" or "pt-BR". Null until an app reports it;
@@ -146,6 +147,8 @@ model User {
   signupSurvey                SignupSurvey?
   computerRuns                ComputerRun[]
   devices                     UserDevice[]
+  phoneLines                  PhoneLine[]
+  phoneCalls                  PhoneCall[]
 
   @@unique([email])
   @@map("user")
@@ -890,6 +893,7 @@ model PluginSubmission {
   confirmToken     String?   @unique
   confirmExpiresAt DateTime?
   source       String?
+  endpoint     String?
   description  String
   testing      String?
   status       String    @default("pending")
@@ -903,6 +907,7 @@ model PluginSubmission {
 
   @@index([status, createdAt])
   @@index([source])
+  @@index([endpoint])
   @@index([claim, status])
   @@index([email])
   @@index([pageSubmissionId])
@@ -997,6 +1002,8 @@ model Space {
   connections                 Connection[]
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
+  memberMemoryDocuments       MemberMemoryDocument[]
+  memorySuggestions           MemorySuggestion[]
   agentHomes                  AgentHome[]
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
@@ -1015,6 +1022,7 @@ model Space {
   actionApprovalRules         ActionApprovalRule[]
   actionAutoReviewPreferences ActionAutoReviewPreference[]
   memoryConfig                SpaceMemoryConfig?
+  policy                      SpacePolicy?
   secrets                     Secret[]
   chatGroups                  ChatGroup[]
   botSecrets                  BotSecret[]
@@ -1029,6 +1037,8 @@ model Space {
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
+  phoneLines                  PhoneLine[]
+  phoneCalls                  PhoneCall[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -1036,6 +1046,23 @@ model Space {
   @@map("spaces")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+/// Limits a Space's owners set for everyone in it. No row means none apply.
+model SpacePolicy {
+  spaceId           String   @id
+  space             Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// Every bot in the Space runs this model; null leaves each bot its own.
+  modelProvider     String?
+  modelId           String?
+  membersCreateBots Boolean  @default(true)
+  /// When set, runs use only the tools in `allowedTools` and members connect nothing else.
+  restrictTools     Boolean  @default(false)
+  /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
+  allowedTools      String[] @default([])
+  updatedAt         DateTime @updatedAt
+
+  @@map("space_policies")
 }
 
 /// A space's data encryption key, wrapped by a master key. There is no foreign key:
@@ -1368,6 +1395,11 @@ model Bot {
   dailyCheckIns Boolean @default(true)
   fleetManagement        Boolean @default(true)
   replyMode              String  @default("chat")
+  /// "shared": one chat every member sees. "private": each member gets their own chat and memory.
+  conversationMode       String  @default("shared")
+  memberThreads     Thread[]          @relation("BotMemberThreads")
+  memberMemoryDocuments MemberMemoryDocument[]
+  memorySuggestions     MemorySuggestion[]
   routines          Routine[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
@@ -1391,6 +1423,7 @@ model Bot {
   externalConversations ExternalConversation[]
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
+  phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
@@ -1481,6 +1514,10 @@ model Thread {
   group                       ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
   externalConversationId      String?    @unique
   externalConversation        ExternalConversation? @relation(fields: [externalConversationId], references: [id], onDelete: Cascade)
+  /// A member's own chat with a private bot; only memberUserId can read it.
+  memberBotId                 String?
+  memberBot                   Bot?       @relation("BotMemberThreads", fields: [memberBotId], references: [id], onDelete: Cascade)
+  memberUserId                String?
   userId                      String
   createdAt                   DateTime   @default(now())
   nextEventSeq                Int        @default(0)
@@ -1497,10 +1534,13 @@ model Thread {
   tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
+  phoneCalls                  PhoneCall[]
 
   @@index([spaceId])
   @@index([spaceId, userId])
   @@index([helperBotId])
+  @@unique([memberBotId, memberUserId])
+  @@index([spaceId, memberUserId])
   @@map("threads")
 }
 
@@ -1596,6 +1636,7 @@ model Message {
   @@unique([threadId, clientNonce])
   @@index([replyToMessageId])
   @@index([runId, seq])
+  @@index([createdAt])
   @@index([searchTokens], type: Gin)
   // Partial indexes messages_tool_work_idx and messages_thread_pins_idx are created in SQL.
   @@map("messages")
@@ -1631,6 +1672,7 @@ model Event {
   @@unique([threadId, seq])
   @@index([spaceId, createdAt])
   @@index([runId, type, seq])
+  @@index([threadId, type])
   @@map("events")
 }
 
@@ -1747,6 +1789,8 @@ model Run {
   // Partial index runs_recent_activity_idx (recent foreground activity) is created in SQL.
   // Partial index runs_bot_outcome_pending_idx (unreturned bot-message outcomes) is created in SQL.
   // Partial index runs_helper_outcome_pending_idx (unreturned background-helper outcomes) is created in SQL.
+  // Partial indexes runs_queued_trigger_createdAt_id_idx, runs_queued_botId_createdAt_id_idx,
+  // and runs_active_leaseExpiresAt_id_idx are created in SQL.
   @@index([routineId, createdAt])
   @@map("runs")
 }
@@ -1785,6 +1829,7 @@ model Attempt {
   finishedAt DateTime?
 
   @@index([runId])
+  @@index([runId, fence])
   @@map("attempts")
 }
 
@@ -2012,6 +2057,7 @@ model Routine {
   /// Runs as a turn in its chat, with the whole conversation, waiting while the bot is busy there.
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
+  rememberItems  Boolean   @default(false)
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
   /// when the prompt, owner or bot changes, or it starts running in its chat or watching, and
@@ -2038,14 +2084,38 @@ model Routine {
   /// Off because failing runs paused it. A database trigger clears it when the routine is turned on.
   failurePaused  Boolean   @default(false)
   resumeOnRestore Boolean  @default(false)
+  /// Set on routines made in a member's private chat: they run there and only that member sees them.
+  memberUserId   String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   runs           Run[]
+  items          RoutineItem[]
 
   @@index([active, nextRunAt])
   @@index([spaceId, botId])
+  @@index([spaceId, botId, memberUserId])
   // routines_ends_at_idx (routines with an end) is raw SQL: Prisma cannot express partial indexes.
   @@map("routines")
+}
+
+enum RoutineItemDecision {
+  reported
+  skipped
+}
+
+model RoutineItem {
+  id        String              @id
+  routineId String
+  routine   Routine             @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  spaceId   String
+  userId    String
+  itemKey   String
+  decision  RoutineItemDecision
+  decidedAt DateTime
+
+  @@index([routineId, decidedAt(sort: Desc), id])
+  @@index([decidedAt, id])
+  @@map("routine_items")
 }
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.
@@ -2113,10 +2183,13 @@ model ScratchpadItem {
   title     String
   status    String   @default("open")
   notes     String   @default("")
+  /// Set on notes from a member's private chat; only that member's runs see them.
+  memberUserId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([spaceId, botId, status])
+  @@index([spaceId, botId, memberUserId, status])
   @@index([spaceId, botId, updatedAt])
   @@index([botId, status, updatedAt, id])
   @@map("scratchpad_items")
@@ -2277,6 +2350,65 @@ model MemoryRevision {
 
   @@unique([documentId, revision])
   @@map("memory_revisions")
+}
+
+/// A member's private memory with a private bot: never shown to other members.
+model MemberMemoryDocument {
+  id           String                 @id @default(cuid())
+  spaceId      String
+  space        Space                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId        String
+  bot          Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  memberUserId String
+  path         String
+  content      String
+  revision     Int                    @default(1)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  revisions    MemberMemoryRevision[]
+
+  @@unique([spaceId, botId, memberUserId, path])
+  @@index([spaceId, memberUserId])
+  @@index([botId])
+  @@map("member_memory_documents")
+}
+
+model MemberMemoryRevision {
+  id             String               @id @default(cuid())
+  documentId     String
+  document       MemberMemoryDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  revision       Int
+  content        String
+  sourceRunId    String?
+  sourceThreadId String?
+  createdAt      DateTime             @default(now())
+
+  @@index([documentId, revision])
+  @@map("member_memory_revisions")
+}
+
+/// Team know-how a private bot proposed from one member's chat. Its creator or a Space owner
+/// approves it into the bot's memory; until then only they and the proposer see it.
+model MemorySuggestion {
+  id             String    @id @default(cuid())
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId          String
+  bot            Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  proposerUserId String
+  sourceRunId    String?
+  sourceThreadId String?
+  content        String
+  /// "pending", "approved" or "rejected".
+  status         String    @default("pending")
+  reviewerUserId String?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([spaceId, botId, status])
+  @@index([spaceId, proposerUserId])
+  @@map("memory_suggestions")
 }
 
 model AgentHome {
@@ -2525,9 +2657,12 @@ model Artifact {
   meetingSessionId String? @unique
   meetingSession MeetingSession? @relation(fields: [meetingSessionId], references: [id], onDelete: Cascade)
   clientNonce    String?
+  /// Set on files from a member's private chat; only that member sees them.
+  memberUserId   String?
 
   @@unique([spaceId, userId, clientNonce])
   @@index([spaceId, botId])
+  @@index([spaceId, botId, memberUserId])
   @@index([groupId])
   @@index([rootArtifactId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
@@ -2544,6 +2679,8 @@ model Page {
   bot            Bot?          @relation(fields: [botId], references: [id], onDelete: SetNull)
   groupId        String?
   group          ChatGroup?    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  /// Made in this member's private chat with the bot; only that chat reaches it.
+  memberUserId   String?
   title          String
   /// A page-kit icon name the bot chose for the page's app icon.
   icon           String?
@@ -2740,6 +2877,8 @@ model UsageRecord {
   createdAt          DateTime @default(now())
 
   // usage_records_spaceId_userId_createdAt_covering_idx is raw SQL: Prisma cannot express INCLUDE columns.
+  @@index([runId])
+  @@index([botId, createdAt])
   @@map("usage_records")
 }
 
@@ -2912,13 +3051,16 @@ model MessagingIdentity {
   id                   String    @id @default(cuid())
   provider             String
   address              String
+  /// The sender's name as their chat app last reported it, shown in place of a raw address.
+  displayName          String?
   dmThreadId           String?
   installationId       String?
   installation         MessagingInstallation? @relation(fields: [installationId], references: [id], onDelete: Cascade)
   userId               String
   spaceId              String
   space                Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId                String    @unique
+  /// One per bot, its owner's; a private bot keeps one per member, reaching their own chat.
+  botId                String
   verifiedAt           DateTime?
   lastInboundAt        DateTime?
   outboundSinceInbound Int       @default(0)
@@ -2929,6 +3071,7 @@ model MessagingIdentity {
   updatedAt            DateTime  @updatedAt
 
   @@unique([provider, address])
+  @@unique([botId, userId])
   @@index([userId])
   @@index([installationId])
   @@map("messaging_identities")
@@ -2979,27 +3122,53 @@ model MessagingLinkCode {
 }
 
 model MessagingOutbound {
-  id              String   @id @default(cuid())
-  idempotencyKey  String   @unique
-  kind            String
-  identityId      String?
-  threadId        String?
-  body            String
+  id                String    @id @default(cuid())
+  idempotencyKey    String    @unique
+  kind              String
+  identityId        String?
+  threadId          String?
+  body              String
   /// pending, retry (its backup job retries it), sent or failed. Sent with no providerHandle: in flight.
-  status          String   @default("pending")
-  providerHandle  String?
+  status            String    @default("pending")
+  /// Messaging provider owning this send (sendblue, linq, linq-whatsapp, …); scopes receipt correlation.
+  provider          String?
+  providerHandle    String?
+  /// API acceptance ("accepted") tracked separately from signed handset delivery ("sent", "delivered", "read", "failed").
+  deliveryStatus    String?
+  /// Actual transport reported by the provider for this send (iMessage, RCS, SMS, …).
+  deliveryTransport String?
+  /// Machine-readable error code from a signed delivery failure; never prose or message content.
+  deliveryErrorCode String?
+  deliveredAt       DateTime?
   /// Set while this release's claim is in flight. A stale claim without it is the previous
   /// release's, which may well have gone out, so it is never sent again.
-  claimedAt       DateTime?
-  sourceMessageId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  claimedAt         DateTime?
+  sourceMessageId   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([identityId, createdAt])
   @@index([threadId, createdAt])
   @@index([claimedAt])
   @@index([status, updatedAt])
+  @@index([provider, providerHandle])
   @@map("messaging_outbound")
+}
+
+/// Signed delivery status callbacks that arrived before the send response persisted providerHandle.
+model MessagingDeliveryReceipt {
+  id         String   @id @default(cuid())
+  provider   String
+  handle     String
+  status     String
+  transport  String?
+  errorCode  String?
+  occurredAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([provider, handle])
+  @@index([updatedAt])
+  @@map("messaging_delivery_receipts")
 }
 
 model AgentConnection {
@@ -3623,6 +3792,70 @@ model MeetingSession {
   @@unique([provider, externalId])
   @@index([spaceId, scheduledFor])
   @@map("meeting_sessions")
+}
+
+/// A phone number the deployment bought for one user's outgoing calls, on first approved call.
+model PhoneLine {
+  id         String      @id @default(cuid())
+  spaceId    String
+  space      Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider   String
+  externalId String
+  /// E.164.
+  number     String
+  createdAt  DateTime    @default(now())
+  calls      PhoneCall[]
+
+  @@unique([provider, externalId])
+  @@unique([userId, provider])
+  @@index([spaceId])
+  @@map("phone_lines")
+}
+
+/// A call a bot placed to a business for its user. The process carrying its audio holds the
+/// lease `phone-call:<id>`; a `phone_call.recover` job backs that up.
+model PhoneCall {
+  id              String    @id
+  spaceId         String
+  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  botId           String
+  bot             Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  threadId        String
+  thread          Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  /// The run that placed it, whose approved request it carries out.
+  runId           String
+  /// Null once the line is gone, e.g. with the Space it was bought in.
+  lineId          String?
+  line            PhoneLine? @relation(fields: [lineId], references: [id], onDelete: SetNull)
+  provider        String
+  externalId      String?
+  toNumber        String
+  toLabel         String
+  goal            String    @db.Text
+  /// Approved facts the call agent may say, as `{label, value}` pairs.
+  facts           Json      @default("[]")
+  language        String?
+  status          String
+  endReason       String?
+  outcome         String?   @db.Text
+  /// `PhoneCallLine` entries.
+  transcript      Json      @default("[]")
+  /// SHA-256 of the secret the call's media stream presents.
+  streamTokenHash String
+  maxSeconds      Int
+  connectedAt     DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([provider, externalId])
+  @@index([userId, createdAt])
+  @@index([threadId])
+  @@index([status])
+  @@map("phone_calls")
 }
 
 /// Meetings a deleted bot already used, so deleting it does not give the Space its allowance back.

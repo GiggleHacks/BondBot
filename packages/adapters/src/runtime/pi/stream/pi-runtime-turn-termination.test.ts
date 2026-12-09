@@ -176,6 +176,8 @@ function refusingExecutor() {
 const previousMaxToolCalls = process.env.MAX_TOOL_CALLS_PER_TURN;
 
 beforeEach(() => {
+  // No budget, so a test that sets one starts from zero calls for the shared run id.
+  process.env.MAX_TOOL_CALLS_PER_TURN = "0";
   providerState.models.clear();
   providerState.models.set(`${primary.provider}/${primary.id}`, primary as never);
   providerState.stream.mockReset();

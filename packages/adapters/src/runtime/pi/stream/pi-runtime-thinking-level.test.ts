@@ -1,7 +1,9 @@
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
+import { DEFAULT_MODEL_CONTEXT_WINDOW } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "../../../tools/builtin.tool-definition.js";
 import type * as RuntimeContext from "../../context/runtime-context.js";
+import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
 
 const fakeAgentState = vi.hoisted(() => ({
   thinkingLevels: [] as string[],
@@ -197,11 +199,11 @@ describe("Pi agent thinking level", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses medium reasoning by default for a reasoning model", async () => {
+  it("uses low reasoning by default for a reasoning model", async () => {
     // Regression for OpenRouter mandatory-reasoning models (#114): forcing
     // thinkingLevel "off" becomes effort "none" and the provider returns 400.
     const levels = await runWithModel("reasoning-model");
-    expect(levels).toEqual(["medium"]);
+    expect(levels).toEqual(["low"]);
     expect(levels.every((level) => level !== "off")).toBe(true);
   });
 
@@ -323,13 +325,11 @@ describe("Pi agent thinking level", () => {
       id: "stealth/ox-alpha",
       provider: "openrouter",
       reasoning: true,
-      contextWindow: 16_384,
-      // The unknown-model fallback reserves half the window for input, while
-      // the output allowance covers both reasoning and the reply.
-      maxTokens: 8192,
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      maxTokens: REASONING_MODEL_MAX_TOKENS,
     });
     // Unknown OpenRouter PI_DEFAULT_MODEL must not force thinking off (#114).
-    expect(levels).toEqual(["medium"]);
+    expect(levels).toEqual(["low"]);
     expect(levels.every((level) => level !== "off")).toBe(true);
   });
 

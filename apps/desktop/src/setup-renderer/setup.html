@@ -87,14 +87,36 @@
 
         <section id="panel-existing" class="panel" hidden>
           <label class="field-label" for="server-url">Server address</label>
-          <input
-            id="server-url"
-            class="field"
-            type="text"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder="https://rakazo.example.com"
-          />
+          <div class="combo">
+            <input
+              id="server-url"
+              class="field"
+              type="text"
+              role="combobox"
+              aria-autocomplete="none"
+              aria-controls="server-list"
+              aria-expanded="false"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="https://rakazo.example.com"
+            />
+            <button
+              id="server-pick"
+              class="icon-button combo-toggle"
+              type="button"
+              aria-controls="server-list"
+              aria-expanded="false"
+              aria-label="Saved servers"
+              title="Saved servers"
+              tabindex="-1"
+              hidden
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="m4 6 4 4 4-4" />
+              </svg>
+            </button>
+            <div id="server-list" class="combo-list" role="listbox" aria-label="Saved servers" hidden></div>
+          </div>
           <details id="server-headers-section" class="headers">
             <summary>Headers</summary>
             <textarea

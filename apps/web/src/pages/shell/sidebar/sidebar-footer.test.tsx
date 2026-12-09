@@ -9,17 +9,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DesktopUpdatesProvider } from "../../../components/DesktopUpdates";
 import { SidebarFooter } from "./sidebar-footer";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -279,7 +275,7 @@ it("lists organizations in a submenu with the active one checked, then New organ
   expect(onCreate).toHaveBeenCalled();
 });
 
-it("renders desktop server footer pills when 2+ servers exist and switches on click", async () => {
+it("shows the other servers as avatars beside the account avatar and switches on click", async () => {
   const list = vi.fn(async () => [
     {
       id: "https://one.example.com",
@@ -302,10 +298,12 @@ it("renders desktop server footer pills when 2+ servers exist and switches on cl
       mode: "existing" as const,
       active: false,
       warm: true,
+      face: { name: "Ada", initials: "AD", image: null },
     },
   ]);
   const switchTo = vi.fn(async () => ({ ok: true }));
   const change = vi.fn(async () => {});
+  const setFace = vi.fn(async () => {});
   bridge("idle");
   window.rakazoDesktop = {
     ...window.rakazoDesktop!,
@@ -313,6 +311,7 @@ it("renders desktop server footer pills when 2+ servers exist and switches on cl
       change,
       list,
       switchTo,
+      setFace,
       onTransition: () => () => {},
       onListChanged: () => () => {},
     },
@@ -320,19 +319,102 @@ it("renders desktop server footer pills when 2+ servers exist and switches on cl
 
   await render("Demo User");
   expect(list).toHaveBeenCalledTimes(1);
+  expect(setFace).toHaveBeenCalledWith({ name: "Demo User", initials: "DU", image: null });
 
-  const pill1 = document.querySelector('[data-testid="server-pill-1"]') as HTMLButtonElement;
-  const pill2 = document.querySelector('[data-testid="server-pill-2"]') as HTMLButtonElement;
-  const addPill = document.querySelector('[data-testid="server-pill-add"]') as HTMLButtonElement;
-  expect(pill1.getAttribute("aria-current")).toBe("true");
-  expect(pill2.hasAttribute("aria-current")).toBe(false);
-  expect(
-    document.querySelector('[data-testid="add-second-account-button"]')?.textContent,
-  ).toContain("Connect another server…");
+  const avatars = document.querySelectorAll<HTMLButtonElement>('[data-testid="server-avatar"]');
+  expect(avatars).toHaveLength(1);
+  expect(avatars[0]!.getAttribute("aria-label")).toBe("Switch to Ada on Two");
+  expect(avatars[0]!.textContent).toContain("AD");
+  expect(document.querySelector('[data-testid="sidebar-footer"]')!.contains(avatars[0]!)).toBe(
+    true,
+  );
 
-  await act(async () => pill2.click());
+  await act(async () => avatars[0]!.click());
   expect(switchTo).toHaveBeenCalledWith("https://two.example.com");
+});
 
-  await act(async () => addPill.click());
-  expect(change).toHaveBeenCalledTimes(1);
+it("switches to another signed-in account or adds one from the account row", async () => {
+  const other = { id: "user-other", name: "Other", email: "other@rakazo.test", image: null };
+  const onSwitchAccount = vi.fn();
+  const onAddAccount = vi.fn();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DesktopUpdatesProvider>
+          <SidebarFooter
+            name="Demo User"
+            initials="DU"
+            email="account@rakazo.test"
+            open
+            onOpenChange={() => {}}
+            onIntegrations={() => {}}
+            onSkills={() => {}}
+            onArtifacts={() => {}}
+            onSettings={() => {}}
+            onLogOut={() => {}}
+            signingOut={false}
+            logOutError={null}
+            accounts={[other]}
+            onSwitchAccount={onSwitchAccount}
+            onAddAccount={onAddAccount}
+          />
+        </DesktopUpdatesProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  expect(document.body.textContent).toContain("Log out of all accounts");
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "Otherother@rakazo.test",
+    "Add another account",
+  ]);
+  expect(items[0]!.getAttribute("aria-current")).toBe("true");
+  await act(async () => items[1]!.click());
+  expect(onSwitchAccount).toHaveBeenCalledWith(other);
+  await act(async () => items[2]!.click());
+  expect(onAddAccount).toHaveBeenCalled();
+});
+
+it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
+  const onSwitchServer = vi.fn();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DesktopUpdatesProvider>
+          <SidebarFooter
+            name="Demo User"
+            initials="DU"
+            email="account@rakazo.test"
+            open
+            onOpenChange={() => {}}
+            onIntegrations={() => {}}
+            onSkills={() => {}}
+            onArtifacts={() => {}}
+            onSettings={() => {}}
+            onLogOut={() => {}}
+            signingOut={false}
+            logOutError={null}
+            servers={["https://rakazo.example.test"]}
+            onSwitchServer={onSwitchServer}
+          />
+        </DesktopUpdatesProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "rakazo.example.test",
+  ]);
+  await act(async () => items[1]!.click());
+  expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
 });

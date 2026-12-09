@@ -3,6 +3,62 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.27.0 / 1.29.0 (2026-12-08)  Bots Finish the Job, Live Updates & Finish Check
+
+- **Bots keep going**: bots now finish the whole request instead of stopping partway to ask "shall I continue?", try a genuinely different approach when a step fails, and put predictable steps into one `browser_act`, `computer_act` or shell call. A bot that keeps repeating a call that does not fail gets a nudge to change course before the loop guard stops it.
+- **Live updates**: in chats a person started, a bot posts one short line saying what it understood before its first tool call, then a line at each milestone (at most 8 per run). Routines, reactions, webhooks, tickets and bot-to-bot runs stay quiet. Each account can turn this off under **Settings › BondBot › Live work updates**; `RAKAZO_LIVE_COMMENTARY=false` turns it off for the whole server.
+- **Finish check**: after a chat turn that used tools, a short check asks whether the answer finished the request. If part is missing and the bot can do it alone, it goes back and finishes it, at most 3 times. It sees messages sent mid-task, so "never mind" stops it. Settings: `RAKAZO_FINISH_CHECK`, `RAKAZO_FINISH_CHECK_MAX_CONTINUATIONS`, `RAKAZO_FINISH_CHECK_TIMEOUT_MS`.
+- **Defaults**: a turn may make up to 100 tool calls unless `MAX_TOOL_CALLS_PER_TURN` says otherwise (`0` = unlimited); replies stream by default; reasoning models think at low effort unless the bot or connection picks another level.
+- **New bot dialog**: long model names no longer push the dialog off screen.
+
+## v0.26.1 / 1.28.1 (2026-12-07)  Strict Upstream Rakazo Tracking & Working Notice Dismiss
+
+- **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHacks/BondBot` so stale base constants can no longer cause false warnings.
+- **Working notice dismissal**: fixed `BondBotUpdatePopover` so clicking **Dismiss** hides the `Rakazo base` warning section and closes the popover instead of leaving the warning visible on screen.
+
+## v0.26.0 / 1.28.0 (2026-12-06)  Upstream Rakazo Base Update, Security Hardening & Fleet Fixes
+
+- **Upstream Rakazo sync**: merged 206 upstream Rakazo commits (including outbound bot phone calls, chat Markdown export, MCP event watches, configurable API key & rate limits, Ukrainian locale, Claude Code/Codex plugin manifests, runtime CA certificates, and Escape-to-close overlays), preserving all BondBot features.
+- **Security & isolation hardening**: added CSRF origin enforcement on mutating `/api/fleet/*` endpoints, scoped Local Host Bridge command session grants to exact arguments with revoke-epoch re-validation, bounded file reads and `SIGKILL` timeout escalation, made supervisor VPN boot verification fail closed when the host VPN manager is unreachable, and eliminated path traversal in supervisor home snapshot paths and compiled skill entrypoints.
+- **VPN & supervisor reliability**: serialized VPN profile rotation under `RLock` to prevent Kill-Switch downgrade races, added a temporary guard routing rule during tunnel rebuilds to close IP-leak windows, fixed `_Manager.__getattr__` to raise `AttributeError`, guarded home snapshot restores against running containers and cross-device rename data loss, bounded streaming `exec` memory usage, and cleaned up orphan warm-pool directories.
+- **Fleet Mission Control & UI fixes**: aligned web `fleet-api.ts` and `ApprovalsInboxDrawer` with API contracts for overview summaries, inbox resolution, and compiled skills; fixed Fleet Wall 1s preview abort loops and blob URL leaks; fixed Fleet overview `unreadCount` off-by-one; added abort/bot-switch guards in `CompiledSkillsPanel` and `ApprovalsInboxDrawer`; and synced `WebRtcIpHandlingPolicy` into hosted Linux desktop browser policies.
+- **Performance & CI hygiene**: lazy-loaded Fleet modals, bulk action dialogs, and the bot creation dialog to trim the initial web bundle, split `vaultRoutes` out of `apps/api/src/routes/bots.ts` under the 1,000-line limit, normalized web type-scale tokens across Fleet and bulk components, updated all 17 desktop locale catalogs and iOS screenshot catalog entries, and fixed native capture and stealth GPU tests.
+
+## v0.25.0 / 1.27.0 (2026-12-06)  VPN Stealth 2.0, Fleet Mission Control, Multi-Bot Creation & Persistent Login
+
+- **VPN Stealth 2.0 & OPSEC hardening**: added pre-warmed VPN boot orchestration (`vpn-boot.ts`), modular host VPN manager (`rakazo_vpn_*.py`) with `corrupt` tunnel state handling, `computer/rotateVpn` and `computer/clearVpnCooldown` endpoints, OPSEC audit trails and auto-rotation guards, plus **Dismiss all** for VPN privacy warnings.
+- **Fleet Mission Control**: added Fleet view across desktop, web, and mobile (`FleetView`, `ApprovalsInboxDrawer`, `FanoutDrawer`, `CompiledSkillsPanel`, `FleetMetricsCharts`, `FleetPresetSelector`) with fanout prompts, compiled skills, and fleet API endpoints.
+- **Multi-bot creation & bot sounds**: expanded the New Bot flow (`create-bot-dialog.tsx`) to create multiple bots at once with creation feedback sounds (`bot-create-sounds.ts`).
+- **Desktop persistent login & Local Host Bridge**: added encrypted remembered login credentials for passwordless desktop re-entry (`persistent-login.ts`) and opt-in Local Host Bridge (`host-bridge.ts`) with path allowlists, command allowlists, session grants, and JSONL audit logs.
+- **Computer warm pool, snapshots & preview takeover**: added pre-warmed container pool (`warm-pool.ts`), CoW home snapshots (`home-snapshot-routes.ts`), supervisor `browser-routes.ts`, interactive computer preview **Take control** / release buttons, and `20261206140000_perf_indexes` database performance indexes.
+- **Chat UX & upstream visibility**: fixed dark-mode user chat bubble fallback visibility (`chat-column.tsx`), multiview mini-chat overflow, and added the Rakazo upstream update indicator (`BONDBOT_UPDATE_UNAVAILABLE`).
+
+## v0.24.4 / 1.26.4 (2026-12-06)  Universal chat bubble colors & BondBot Chat Colors customizer
+
+- **Universal chat colors**: removed per-bot bubble tinting so bot replies no longer shift with the bot's avatar color; bot avatars and speaker names keep each bot's color, while human and bot messages default to a clear Telegram-style contrast (`#2b5278` vs `#182533`) on web, desktop, and mobile.
+- **BondBot › Chat colors**: added a live human-vs-bot conversation preview, preset look cards (`Telegram`, `iMessage`, `Tinted`, `Forest`, `Daylight`), quick accent swatches, and full color pickers for your bubble, your text, bot bubble, bot text, and chat background, automatically keeping human and bot bubbles visually distinct.
+
+## v0.24.3 / 1.26.3 (2026-12-06)  Consistent user chat bubble colour & ignorable VPN privacy warnings
+
+- **User chat bubble colour**: kept the user's message bubble a single consistent colour (`#444954`) across every theme and chat so dark themes like Monokai, Ebony and Proton Mail never blend user bubbles with bot bubbles.
+- **VPN privacy warnings**: added an **Ignore** button on dismissible VPN privacy warnings (shared IP, missing VPN, mismatched country) in the VPN popover, bot Network card, Settings › VPN, and warning toast, persisted across reloads.
+
+## v0.24.2 / 1.26.2 (2026-12-06)  Desktop updates install themselves
+
+- The desktop app installs a downloaded update on its own, and reopens, once you step away: its windows are hidden or minimised, or the computer has been idle for three minutes.
+- Servers pick up a new desktop release every 5 minutes instead of 15, and the app checks every 5 minutes too.
+
+## v0.24.1 / 1.26.1 (2026-12-06)  Plainer server avatars, dark blue switch
+
+- Server avatars no longer carry a coloured letter badge.
+- The switch animation is always dark blue instead of the server's colour.
+
+## v0.24.0 / 1.26.0 (2026-12-06)  Server switching from avatars
+
+- **Server avatars**: with more than one server connected, each other server shows as an avatar beside your own in the sidebar footer, Click one to switch. The old pills above the server stats are gone.
+- **Quiet switch animation**: the old window breaks into small pixels, spreading out from your avatar, in about half a second. Nothing behind it moves.
+- **Remembered servers**: setup's Existing instance address field lists every server you connected before; picking one fills in its headers too.
+
 ## v0.23.0 / 1.25.0 (2026-12-06)  VPN fallback prompts, out-of-the-box setup & reliability audit
 
 - **VPN reliability & backup fallbacks**: fixed WireGuard reconnect instability (per-tunnel `PersistentKeepalive=25`, `conntrack` state flush on tunnel recovery, dual-backend `DOCKER-USER` detection for `iptables-nft` and `iptables-legacy`, and immediate event notifications to the supervisor). Added per-bot ordered backup VPN profiles with an interactive **"Switch to backup VPN?"** permission banner in chat, optional per-bot auto-failover, and failover/decline notifications.

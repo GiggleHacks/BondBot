@@ -2,7 +2,7 @@
 
 import type { ChatModelChoice } from "@rakazo/core";
 import type { PopoverContent } from "@rakazo/ui-web/components/ui/popover";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -20,12 +20,6 @@ vi.mock("@rakazo/ui-web/components/ui/popover", async (importOriginal) => {
       return createElement(actual.PopoverContent, props);
     },
   };
-});
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 
 /** Models of different families (`model-1a`, `model-2b`, ...), so none waits behind Show more. */
@@ -100,6 +94,7 @@ describe("ChatModelPicker", () => {
 
     const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
     const [rowLabel, value] = trigger.children;
+    expect(trigger.classList.contains("min-w-0")).toBe(true);
     expect(rowLabel?.textContent).toBe("Model");
     expect(rowLabel?.classList.contains("shrink-0")).toBe(true);
     expect(rowLabel?.classList.contains("whitespace-nowrap")).toBe(true);
@@ -238,5 +233,30 @@ describe("ChatModelPicker", () => {
       align: "start",
       collisionAvoidance: { side: "flip", align: "shift", fallbackAxisSide: "none" },
     });
+  });
+
+  it("shows a Using now banner in compact mode and emphasizes the selected option", () => {
+    const sample = choices(2);
+    act(() =>
+      root.render(
+        <ChatModelPicker
+          compact
+          choices={sample}
+          value={sample[1]!.key}
+          detail="High"
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]')!;
+    act(() => trigger.click());
+
+    const banner = document.querySelector<HTMLElement>('[data-testid="model-in-use"]');
+    expect(banner?.textContent).toContain("Using now:");
+    expect(banner?.textContent).toContain("Model 1");
+    expect(banner?.textContent).toContain("High");
+
+    const checked = document.querySelector<HTMLElement>('[cmdk-item][data-checked="true"]');
+    expect(checked?.className).toContain("font-medium");
   });
 });

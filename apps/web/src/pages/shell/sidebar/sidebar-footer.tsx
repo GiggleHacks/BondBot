@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { NavLink } from "@rakazo/contracts";
+import type { NavLink, SwitchableAccount } from "@rakazo/contracts";
 import {
   AppMarkStack,
   Button,
@@ -23,6 +23,7 @@ import {
   Plug,
   Plus,
   ScrollText,
+  Server,
   Settings,
   SquareKanban,
   UserPlus,
@@ -36,8 +37,9 @@ import { useDesktopBuilds } from "../../../lib/platform/desktop-download";
 import type { Organization } from "../../../lib/spaces/organizations";
 import {
   DesktopServerAccountItems,
-  DesktopServerFooterPills,
+  DesktopServerAvatars,
   useDesktopServers,
+  useReportServerFace,
 } from "./DesktopServerSwitcher";
 import { useBotsSidebarHidden } from "./sidebar-layout";
 
@@ -71,6 +73,13 @@ type Props = {
   activeOrganizationId?: string | null;
   onSwitchOrganization?: (organization: Organization) => void;
   onCreateOrganization?: () => void;
+  /** Other accounts this browser is signed in to; null until known or when switching is unavailable. */
+  accounts?: SwitchableAccount[] | null;
+  onSwitchAccount?: (account: SwitchableAccount) => void;
+  onAddAccount?: () => void;
+  /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
+  servers?: string[];
+  onSwitchServer?: (serverUrl: string) => void;
 };
 
 function DesktopDownloadLinks() {
@@ -128,10 +137,16 @@ export function SidebarFooter({
   activeOrganizationId,
   onSwitchOrganization,
   onCreateOrganization,
+  accounts = null,
+  onSwitchAccount,
+  onAddAccount,
+  servers = [],
+  onSwitchServer,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
   const serverSwitcher = useDesktopServers();
+  useReportServerFace(name, initials, image);
   const { setHidden } = useBotsSidebarHidden();
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -172,13 +187,6 @@ export function SidebarFooter({
   }, [showPill]);
   return (
     <div className="flex shrink-0 flex-col bg-transparent">
-      <DesktopServerFooterPills
-        mini={mini}
-        servers={serverSwitcher.servers}
-        switchingUrl={serverSwitcher.switchingUrl}
-        onSelectServer={serverSwitcher.switchToServer}
-        onAddServer={serverSwitcher.addServer}
-      />
       <div
         data-testid="sidebar-footer"
         className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 ps-5 pe-2.5 py-3"}`}
@@ -209,29 +217,18 @@ export function SidebarFooter({
               align="start"
               className="max-h-(--available-height) w-[295px] max-w-[calc(100vw-69px)] gap-0 overflow-y-auto p-1 *:shrink-0 data-closed:animate-none"
             >
-              <button
-                type="button"
-                data-testid="account-menu-header"
-                aria-label={`Edit profile for ${name}`}
-                onClick={onSettings}
-                className="mb-1 flex w-full min-w-0 items-center gap-2.5 rounded-md border-b border-border px-2.5 py-2.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-body font-semibold text-secondary-foreground">
-                  {image && failedImage !== image ? (
-                    <img src={image} alt="" className="size-full object-cover" />
-                  ) : initials ? (
-                    initials
-                  ) : (
-                    <UserRound size={16} aria-hidden="true" />
-                  )}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-body font-medium">{name}</span>
-                  {email && email !== name ? (
-                    <span className="block truncate text-label text-muted-foreground">{email}</span>
-                  ) : null}
-                </span>
-              </button>
+              <AccountRow
+                name={name}
+                initials={initials}
+                image={image && failedImage !== image ? image : undefined}
+                email={email}
+                onSettings={onSettings}
+                accounts={accounts}
+                onSwitch={onSwitchAccount}
+                onAdd={onAddAccount}
+                servers={servers}
+                onSwitchServer={onSwitchServer}
+              />
               <OrganizationRow
                 organizations={organizations}
                 activeOrganizationId={activeOrganizationId}
@@ -350,6 +347,7 @@ export function SidebarFooter({
               </a>
               <div className="my-1 border-t border-border" />
               <DesktopServerAccountItems
+                onRemoveServer={serverSwitcher.removeServer}
                 servers={serverSwitcher.servers}
                 switchingUrl={serverSwitcher.switchingUrl}
                 onSelectServer={(url) => {
@@ -369,7 +367,7 @@ export function SidebarFooter({
                 onClick={onLogOut}
               >
                 <LogOut className="text-muted-foreground" strokeWidth={1.75} />
-                <Trans>Log out</Trans>
+                {accounts?.length ? <Trans>Log out of all accounts</Trans> : <Trans>Log out</Trans>}
               </Button>
               {logOutError ? (
                 <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
@@ -379,6 +377,11 @@ export function SidebarFooter({
             </PopoverContent>
           ) : null}
         </Popover>
+        <DesktopServerAvatars
+          servers={serverSwitcher.servers}
+          switchingUrl={serverSwitcher.switchingUrl}
+          onSelectServer={serverSwitcher.switchToServer}
+        />
         {showPill ? (
           <Button
             variant="secondary"
@@ -431,6 +434,153 @@ export function SidebarFooter({
         </IconTooltip>
       </div>
     </div>
+  );
+}
+
+/**
+ * Who is signed in. Its submenu lists the other accounts this browser is signed in to, once the
+ * server can switch accounts, and in the desktop app the other servers it has used; with neither
+ * it only names the account.
+ */
+function AccountRow({
+  name,
+  initials,
+  image,
+  email,
+  onSettings,
+  accounts,
+  onSwitch,
+  onAdd,
+  servers,
+  onSwitchServer,
+}: {
+  name: string;
+  initials?: string | null;
+  image?: string;
+  email?: string;
+  onSettings: () => void;
+  accounts: SwitchableAccount[] | null;
+  onSwitch?: (account: SwitchableAccount) => void;
+  onAdd?: () => void;
+  servers: string[];
+  onSwitchServer?: (serverUrl: string) => void;
+}) {
+  const { t } = useLingui();
+  const switchesAccounts = accounts !== null && onAdd !== undefined;
+  const identity = (
+    <span className="min-w-0 text-start">
+      <span className="block truncate text-body font-medium">{name}</span>
+      {email && email !== name ? (
+        <span className="block truncate text-label text-muted-foreground">{email}</span>
+      ) : null}
+    </span>
+  );
+  if (!switchesAccounts && servers.length === 0) {
+    return (
+      <button
+        type="button"
+        data-testid="account-menu-header"
+        aria-label={`Edit profile for ${name}`}
+        onClick={onSettings}
+        className="mb-1 flex w-full min-w-0 items-center gap-2.5 rounded-md border-b border-border px-2.5 py-2.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-body font-semibold text-secondary-foreground">
+          {image ? (
+            <img src={image} alt="" className="size-full object-cover" />
+          ) : initials ? (
+            initials
+          ) : (
+            <UserRound size={16} aria-hidden="true" />
+          )}
+        </span>
+        {identity}
+      </button>
+    );
+  }
+  return (
+    <>
+      <Popover>
+        <PopoverTrigger
+          openOnHover
+          delay={100}
+          aria-label={
+            switchesAccounts
+              ? t`Switch accounts, signed in as ${email ?? name}`
+              : t`Switch servers, signed in as ${email ?? name}`
+          }
+          data-testid="account-menu-header"
+          render={
+            <Button
+              variant="ghost"
+              className="h-auto w-full justify-between gap-2.5 px-2.5 py-2 font-normal"
+            />
+          }
+        >
+          {identity}
+          <ChevronRight className="text-muted-foreground" strokeWidth={1.75} />
+        </PopoverTrigger>
+        <PopoverContent
+          side="right"
+          align="start"
+          sideOffset={4}
+          className="max-h-(--available-height) w-64 gap-0 overflow-y-auto p-1 *:shrink-0"
+        >
+          <Button
+            variant="ghost"
+            aria-current="true"
+            className="h-auto w-full justify-between gap-2.5 px-2.5 py-2 font-normal"
+          >
+            {identity}
+            <Check aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+          {(accounts ?? []).map((account) => (
+            <Button
+              key={account.id}
+              variant="ghost"
+              className="h-auto w-full justify-start px-2.5 py-2 font-normal"
+              onClick={() => onSwitch?.(account)}
+            >
+              <span className="min-w-0 text-start">
+                <span className="block truncate text-body">{account.name || account.email}</span>
+                {account.name && account.name !== account.email ? (
+                  <span className="block truncate text-label text-muted-foreground">
+                    {account.email}
+                  </span>
+                ) : null}
+              </span>
+            </Button>
+          ))}
+          {servers.length > 0 ? <div className="my-1 border-t border-border" /> : null}
+          {servers.map((server) => (
+            <Button
+              key={server}
+              variant="ghost"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
+              onClick={() => onSwitchServer?.(server)}
+            >
+              <Server className="text-muted-foreground" strokeWidth={1.75} />
+              <span className="min-w-0 truncate">{new URL(server).host}</span>
+            </Button>
+          ))}
+          {switchesAccounts ? (
+            <>
+              <div className="my-1 border-t border-border" />
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onAdd}
+              >
+                <Plus className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Add another account</Trans>
+              </Button>
+            </>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      <div className="my-1 border-t border-border" />
+    </>
   );
 }
 

@@ -1,4 +1,3 @@
-import { Readable } from "node:stream";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
@@ -10,6 +9,7 @@ import {
   createRepos,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
+  memberVisibleWhere,
   runAsTenant,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -24,10 +24,11 @@ import {
   UploadOffsetError,
 } from "../content/large-uploads.js";
 import type { AppEnv } from "../env.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { mountDesktopDownloadRoutes } from "./desktop-downloads.js";
 import { startHourlySweep } from "./hourly-sweep.js";
 import { requestBodyLimit } from "./request-body-limit.js";
-import { crossSiteCookieRequest } from "./rpc-route.js";
+import { crossSiteCookieGet, crossSiteCookieRequest } from "./rpc-route.js";
 
 type SessionActor = (request: Request, spaceId?: string | null) => Promise<Actor | null>;
 
@@ -51,6 +52,7 @@ const STATUS = {
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  UNPROCESSABLE_CONTENT: 422,
   TOO_MANY_REQUESTS: 429,
   SERVICE_UNAVAILABLE: 503,
 } as const;
@@ -76,7 +78,11 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
 
   const asMember =
     (work: (c: Context, actor: Actor) => Promise<Response>) => async (c: Context) => {
-      if (c.req.method !== "GET" && crossSiteCookieRequest(c.req.raw, deps.env))
+      if (
+        c.req.method === "GET"
+          ? crossSiteCookieGet(c.req.raw, deps.env)
+          : crossSiteCookieRequest(c.req.raw, deps.env)
+      )
         return c.json({ error: "Request origin is not allowed." }, 403);
       // A download is a plain browser request, which carries no Space header.
       const actor = await sessionActor(c.req.raw, c.req.query("spaceId"));
@@ -88,7 +94,8 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
           return c.json({ error: error.message, offset: error.offset }, 409);
         if (error instanceof ClientError)
           return c.json({ error: error.message }, STATUS[error.kind]);
-        if (error instanceof IsolationError) return c.json({ error: "Not found" }, 404);
+        if (error instanceof IsolationError || (error as NodeJS.ErrnoException)?.code === "ENOENT")
+          return c.json({ error: "Not found" }, 404);
         throw error;
       }
     };
@@ -107,10 +114,15 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
       }
       const text = (value: unknown) => (typeof value === "string" ? value : "");
       const groupId = text(input?.groupId) || undefined;
-      const botId = groupId
-        ? (await groupRepos.getGroupTarget(actor, groupId)).members[0]?.bot.id
-        : (await repos.getBot(actor, text(input?.botId))).id;
+      const owner = groupId
+        ? await groupRepos.getGroupTarget(actor, groupId)
+        : await repos.getBot(actor, text(input?.botId));
+      const botId = "members" in owner ? owner.members[0]?.bot.id : owner.id;
       if (!botId) throw new IsolationError();
+      assertShownThread(
+        { threadId: owner.thread?.id ?? "" },
+        text(input?.expectedThreadId) || undefined,
+      );
       return c.json(
         await startLargeUpload(uploads, actor, {
           botId,
@@ -160,8 +172,13 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
   app.get(
     "/api/artifacts/:id/content",
     asMember(async (c, actor) => {
+      const request = c.req.raw;
       const row = await deps.prisma.artifact.findFirst({
-        where: { id: c.req.param("id")!, spaceId: actor.spaceId },
+        where: {
+          id: c.req.param("id")!,
+          spaceId: actor.spaceId,
+          AND: [memberVisibleWhere(actor.userId)],
+        },
       });
       if (
         !row ||
@@ -170,11 +187,32 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
         !deps.artifacts.getStream
       )
         throw new IsolationError();
-      const source = deps.artifacts.getStream(
-        row.storageKey,
-        createAdapterContext(actor, row.botId ?? row.groupId ?? row.id, `artifact-get:${row.id}`),
-      );
-      return new Response(Readable.toWeb(Readable.from(inTenant(actor, source))) as BodyInit, {
+      const source = deps.artifacts.getStream(row.storageKey, {
+        ...createAdapterContext(
+          actor,
+          row.botId ?? row.groupId ?? row.id,
+          `artifact-get:${row.id}`,
+        ),
+        signal: request.signal,
+      });
+      // Prime the first chunk before sending HTTP 200 so missing/corrupt blobs return an error status.
+      const iterator = source[Symbol.asyncIterator]();
+      const read = () => runAsTenant(actor, () => iterator.next());
+      let next = await read();
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (next.done) return controller.close();
+          controller.enqueue(next.value);
+          try {
+            next = await read();
+          } catch (error) {
+            if (!request.signal.aborted) getLogger().error("artifact download failed", error);
+            throw error;
+          }
+        },
+        cancel: () => runAsTenant(actor, async () => void (await iterator.return?.())),
+      });
+      return new Response(body, {
         headers: {
           "content-type": row.mimeType,
           "content-length": String(row.size),
@@ -186,20 +224,4 @@ export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: 
       });
     }),
   );
-}
-
-/** A response body is read after the handler returns, so each read re-enters the member's scope. */
-async function* inTenant(actor: Actor, source: AsyncIterable<Uint8Array>) {
-  const iterator = source[Symbol.asyncIterator]();
-  try {
-    for (;;) {
-      const next = await runAsTenant(actor, () => iterator.next());
-      if (next.done) return;
-      yield next.value;
-    }
-  } finally {
-    await runAsTenant(actor, async () => {
-      await iterator.return?.();
-    });
-  }
 }

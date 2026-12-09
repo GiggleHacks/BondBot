@@ -11,6 +11,21 @@ export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 export const ComputerSizeSchema = z.enum(["standard", "large", "xlarge"]);
 export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
 
+/**
+ * Every state a stored computer row can be in. `suspending` is a claim while it stops or is
+ * replaced, and `quarantined` holds a machine whose stop was never confirmed until it is replaced.
+ */
+const ComputerStateSchema = z.enum([
+  "stopped",
+  "booting",
+  "running",
+  "suspending",
+  "suspended",
+  "quarantined",
+  "error",
+]);
+export type ComputerState = z.infer<typeof ComputerStateSchema>;
+
 export const COMPUTER_UPDATE_STAGES = [
   "preparing",
   "saving",
@@ -51,9 +66,10 @@ export type ComputerStats = z.infer<typeof ComputerStatsSchema>;
 
 export const ComputerStatusSchema = z.object({
   botId: Id,
+  computerId: Id.optional(),
   mode: ComputerModeSchema,
   kind: SandboxKind,
-  state: z.enum(["stopped", "booting", "running", "suspended", "error"]),
+  state: ComputerStateSchema.extract(["stopped", "booting", "running", "suspended", "error"]),
   controlHolder: z.enum(["bot", "user", "none"]),
   controlBotId: Id.nullable(),
   takeoverRequested: z.boolean(),
@@ -72,10 +88,25 @@ export const ComputerStatusSchema = z.object({
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */
   controlledByOther: z.boolean().optional(),
+  /** This computer has work or a screen lease which would prevent repair. */
+  repairBlocked: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });
 export type ComputerStatus = z.infer<typeof ComputerStatusSchema>;
+export function computerRepairAction(
+  status: Pick<ComputerStatus, "canUpdate">,
+): "recover" | "reset" {
+  return status.canUpdate ? "recover" : "reset";
+}
+
+/** Older servers send only the viewer and bot activity fields. */
+export function computerRepairBlocked(
+  status: Pick<ComputerStatus, "repairBlocked" | "busyBotName" | "controlledByOther">,
+): boolean {
+  return Boolean(status.repairBlocked || status.busyBotName || status.controlledByOther);
+}
+
 export const COMPUTER_CONTROL_ALREADY_HELD = "COMPUTER_CONTROL_ALREADY_HELD";
 
 /** A computer screen to load, and how its URL signs the viewer in. */
@@ -120,6 +151,21 @@ export const ComputerProviderUpdateSchema = z.object({
   values: z.record(z.string().max(64), z.string().trim().max(4096)).default({}),
 });
 export type ComputerProviderUpdate = z.infer<typeof ComputerProviderUpdateSchema>;
+
+/** Messages authored by the server before it accepts a computer connection. */
+export const computerProviderProblems = {
+  unknownProvider: "Unknown computer provider",
+  verificationFailed: "Could not verify computer settings",
+  accountSettingsUnavailable: "This deployment cannot use account computer settings",
+} as const;
+
+const safeComputerProviderProblems = new Set<string>(Object.values(computerProviderProblems));
+
+export function safeComputerProviderProblem(message: string): string {
+  return safeComputerProviderProblems.has(message)
+    ? message
+    : "Could not save the computer provider.";
+}
 /** The web page a computer provider sends a sign-in back to: its registered redirect URI. */
 export const COMPUTER_SIGN_IN_CALLBACK_PATH = "/computers/sign-in/callback";
 export const ComputerSignInCompleteSchema = z.object({
@@ -220,6 +266,25 @@ export const ComputerVpnRuntimeStateSchema = z.enum([
 ]);
 export type ComputerVpnRuntimeState = z.infer<typeof ComputerVpnRuntimeStateSchema>;
 
+export const VpnCooldownReasonSchema = z.enum([
+  "403",
+  "captcha",
+  "timeout",
+  "burned",
+  "collision",
+  "manual",
+]);
+export type VpnCooldownReason = z.infer<typeof VpnCooldownReasonSchema>;
+
+export const VpnProfileCooldownSchema = z.object({
+  scope: z.string(),
+  reason: z.string(),
+  until: z.number().int().nonnegative(),
+  remainingSec: z.number().int().nonnegative(),
+  domains: z.array(z.string()),
+});
+export type VpnProfileCooldown = z.infer<typeof VpnProfileCooldownSchema>;
+
 export const VpnProfileInfoSchema = z.object({
   id: z.string(),
   /** The uploaded file's name, without .conf. */
@@ -241,6 +306,8 @@ export const VpnProfileInfoSchema = z.object({
   failReason: z.string().nullable().optional(),
   /** The VPN server's own address, from the file's endpoint. */
   serverIp: z.string().nullable().optional(),
+  /** Active cooldown info when a profile was recently rotated off for a block or CAPTCHA. */
+  cooldown: VpnProfileCooldownSchema.nullable().optional(),
 });
 export type VpnProfileInfo = z.infer<typeof VpnProfileInfoSchema>;
 
@@ -367,3 +434,28 @@ export const VpnTestResultSchema = z.object({
   latencyMs: z.number().int().nonnegative().nullable(),
 });
 export type VpnTestResult = z.infer<typeof VpnTestResultSchema>;
+
+export const RotateComputerVpnInputSchema = z.object({
+  botId: Id,
+  country: z.string().trim().length(2).optional(),
+  reason: VpnCooldownReasonSchema.optional(),
+  domain: z.string().trim().min(1).max(253).optional(),
+  cooldownSec: z.number().int().min(0).max(86_400).optional(),
+});
+export type RotateComputerVpnInput = z.infer<typeof RotateComputerVpnInputSchema>;
+
+export const RotateComputerVpnResultSchema = z.object({
+  previousProfile: z.string().nullable(),
+  profile: z.string(),
+  profileName: z.string(),
+  countryCode: z.string(),
+  countryName: z.string(),
+  status: BotVpnStatusSchema,
+});
+export type RotateComputerVpnResult = z.infer<typeof RotateComputerVpnResultSchema>;
+
+export const ClearVpnCooldownInputSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  domain: z.string().trim().min(1).max(253).optional(),
+});
+export type ClearVpnCooldownInput = z.infer<typeof ClearVpnCooldownInputSchema>;

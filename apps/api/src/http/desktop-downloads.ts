@@ -1,5 +1,4 @@
-import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { Hono } from "hono";
@@ -91,23 +90,35 @@ export function mountDesktopDownloadRoutes(
     app.get(build.route, async (c) => {
       if (!(await sessionActor(c.req.raw))) return c.json({ error: "Unauthorized" }, 401);
       const file = path.join(dataDir, "downloads", build.file);
-      const info = await statBuildFile(file);
-      if (!info) {
+      const fh = await open(file, "r").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!fh) {
         return c.json({ error: `${build.label} desktop build is not available yet.` }, 404);
       }
-      const body =
-        c.req.raw.method === "HEAD"
-          ? null
-          : (Readable.toWeb(createReadStream(file)) as ReadableStream);
-      return new Response(body, {
-        status: 200,
-        headers: {
+      try {
+        const info = await fh.stat();
+        if (!info.isFile()) {
+          await fh.close();
+          return c.json({ error: `${build.label} desktop build is not available yet.` }, 404);
+        }
+        const headers = {
           "content-type": build.contentType,
           "content-disposition": `attachment; filename="${build.file}"`,
           "content-length": String(info.size),
           "cache-control": "no-store",
-        },
-      });
+        };
+        if (c.req.raw.method === "HEAD") {
+          await fh.close();
+          return new Response(null, { status: 200, headers });
+        }
+        const body = Readable.toWeb(fh.createReadStream({ autoClose: true })) as ReadableStream;
+        return new Response(body, { status: 200, headers });
+      } catch (error) {
+        await fh.close().catch(() => {});
+        throw error;
+      }
     });
   }
 }

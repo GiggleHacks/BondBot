@@ -54,6 +54,8 @@
   const checkButton = document.getElementById("check");
   const continueButton = document.getElementById("continue");
   const quitButton = document.getElementById("quit");
+  const serverPick = document.getElementById("server-pick");
+  const serverList = document.getElementById("server-list");
   document.querySelector('label[for="mode-new"]').hidden = bridge?.thisComputer === false;
 
   const STACK_POLL_MS = 1000;
@@ -108,6 +110,8 @@
   /** True from a background look for Docker until it reports something other than its own check. */
   let dockerRechecking = false;
   let reconnecting = false;
+  /** Existing servers connected before, offered in the address field's list. */
+  let knownServers = [];
 
   function selectedMode() {
     const checked = form.querySelector('input[name="mode"]:checked');
@@ -130,7 +134,9 @@
   function lockChoice(locked) {
     for (const input of form.querySelectorAll('input[name="mode"]')) input.disabled = locked;
     serverUrl.disabled = locked;
+    serverPick.disabled = locked;
     serverHeaders.disabled = locked;
+    if (locked) setListOpen(false);
   }
 
   function syncPanels() {
@@ -295,6 +301,118 @@
         });
     }, DOCKER_RECHECK_MS);
   }
+
+  function fillServer(server) {
+    serverUrl.value = server.serverUrl;
+    serverHeaders.value = Object.entries(server.headers ?? {})
+      .map(([name, value]) => `${name}: ${value}`)
+      .join("\n");
+    serverHeadersSection.open = serverHeaders.value !== "";
+  }
+
+  /** "redhat.example.net:5173" reads as "Redhat"; an IP address stays as it is. */
+  function serverName(url) {
+    try {
+      const { hostname } = new URL(url);
+      if (/^[\d.]+$/.test(hostname) || hostname.includes(":")) return hostname;
+      const first = hostname.split(".")[0] ?? hostname;
+      return first.charAt(0).toUpperCase() + first.slice(1);
+    } catch {
+      return url;
+    }
+  }
+
+  function listOpen() {
+    return !serverList.hidden;
+  }
+
+  function setListOpen(open) {
+    serverList.hidden = !open;
+    serverUrl.setAttribute("aria-expanded", String(open));
+    serverPick.setAttribute("aria-expanded", String(open));
+    if (!open) serverUrl.removeAttribute("aria-activedescendant");
+  }
+
+  function highlight(index) {
+    const options = [...serverList.children];
+    if (options.length === 0) return;
+    const next = (index + options.length) % options.length;
+    for (const [i, option] of options.entries()) {
+      option.setAttribute("aria-selected", String(i === next));
+    }
+    serverUrl.setAttribute("aria-activedescendant", options[next].id);
+    options[next].scrollIntoView?.({ block: "nearest" });
+  }
+
+  function highlighted() {
+    return [...serverList.children].findIndex(
+      (option) => option.getAttribute("aria-selected") === "true",
+    );
+  }
+
+  function openList() {
+    if (knownServers.length === 0 || serverUrl.disabled) return;
+    setListOpen(true);
+    const current = knownServers.findIndex((server) => server.serverUrl === serverUrl.value);
+    highlight(Math.max(0, current));
+  }
+
+  function pickServer(index) {
+    const server = knownServers[index];
+    if (server === undefined) return;
+    fillServer(server);
+    setListOpen(false);
+    retireCheck();
+    reconnecting = false;
+    continueButton.focus();
+  }
+
+  function renderKnownServers() {
+    serverList.replaceChildren(
+      ...knownServers.map((server, index) => {
+        const option = document.createElement("div");
+        option.id = `server-option-${index}`;
+        option.className = "combo-option";
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
+        const name = document.createElement("span");
+        name.className = "combo-option-host";
+        name.textContent = serverName(server.serverUrl);
+        const url = document.createElement("span");
+        url.className = "combo-option-url";
+        url.textContent = server.serverUrl;
+        option.append(name, url);
+        // Mouse down would blur the field and close the list before the click lands.
+        option.addEventListener("mousedown", (event) => event.preventDefault());
+        option.addEventListener("click", () => pickServer(index));
+        return option;
+      }),
+    );
+    serverPick.hidden = knownServers.length === 0;
+  }
+
+  serverPick.addEventListener("mousedown", (event) => event.preventDefault());
+  serverPick.addEventListener("click", () => {
+    if (listOpen()) setListOpen(false);
+    else {
+      serverUrl.focus();
+      openList();
+    }
+  });
+  serverUrl.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!listOpen()) openList();
+      else highlight(highlighted() + (event.key === "ArrowDown" ? 1 : -1));
+    } else if (event.key === "Enter" && listOpen()) {
+      event.preventDefault();
+      pickServer(highlighted());
+    } else if (event.key === "Escape" && listOpen()) {
+      event.preventDefault();
+      setListOpen(false);
+    }
+  });
+  serverUrl.addEventListener("blur", () => setListOpen(false));
 
   /** One "Name: value" per line; null when a line has no name. The main process validates the rest. */
   function readHeaders() {
@@ -580,6 +698,9 @@
           serverHeadersSection.open = true;
         }
       }
+      knownServers = state.servers ?? [];
+      renderKnownServers();
+      if (serverUrl.value === "" && knownServers[0] !== undefined) fillServer(knownServers[0]);
       // An error here means a server did not open: the saved one, or the default if none was saved.
       const lost = state.error ? (state.saved ?? { mode: "existing", serverUrl: cloudUrl }) : null;
       if (lost !== null && state.saved === null) serverUrl.value = lost.serverUrl;

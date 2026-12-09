@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { connectedPluginsInstruction, taughtSkillsInstruction } from "./run-instructions.prompt.js";
+import {
+  connectedPluginsInstruction,
+  persistenceInstruction,
+  taughtSkillsInstruction,
+  toolBatchingInstruction,
+} from "./run-instructions.prompt.js";
 
 describe("connectedPluginsInstruction", () => {
   it("names each connected plugin and points at its own tools", () => {
@@ -32,5 +37,29 @@ describe("taughtSkillsInstruction", () => {
 
   it("adds nothing when no skill was taught", () => {
     expect(taughtSkillsInstruction([])).toBeUndefined();
+  });
+});
+
+describe("persistenceInstruction", () => {
+  it("names ask_user and the alternatives only when the run offers them", () => {
+    const all = persistenceInstruction();
+    expect(all).toContain("(ask with ask_user)");
+    expect(all).toContain("a web search, the shell, the browser, and another source or tool");
+    const none = persistenceInstruction(
+      new Set(["ask_user", "web_search", "shell", "browser_navigate"]),
+    );
+    expect(none).not.toContain("ask_user");
+    expect(none).toContain("such as another source or tool,");
+  });
+});
+
+describe("toolBatchingInstruction", () => {
+  it("names only the batching tools offered, and is left out without any", () => {
+    expect(toolBatchingInstruction(new Set(["browser_act", "computer_act"]))).toContain(
+      "several commands, or a loop, in one shell command.",
+    );
+    expect(
+      toolBatchingInstruction(new Set(["browser_act", "computer_act", "shell"])),
+    ).toBeUndefined();
   });
 });

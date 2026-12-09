@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import tempfile
 import time
 
@@ -83,12 +84,23 @@ def configure_tunnel(profile: dict, stripped: str) -> None:
     rc, _, err = manager.sh(["ip", "route", "replace", "default", "dev", iface, "table", table])
     if rc != 0:
         raise RuntimeError(f"ip route default dev {iface} table {table} failed: {err}")
-    # Any rule left for this mark, table, or interface (a profile removed, or numbers that moved
-    # after a restart) would steer traffic into the wrong tunnel, so clear them before adding ours.
-    clear_rules(mark, table, iface)
-    rc, _, err = manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", manager.RULE_PRIO])
-    if rc != 0:
-        raise RuntimeError(f"ip rule add fwmark {mark} table {table} failed: {err}")
+    # Install a higher-priority guard rule before clearing stale rules at RULE_PRIO so marked
+    # traffic can never fall through to the host main table during a tunnel rebuild.
+    guard_prio = str(max(1, int(manager.RULE_PRIO) - 1))
+    guard_added = (
+        manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", guard_prio])[0]
+        == 0
+    )
+    try:
+        # Any rule left for this mark, table, or interface (a profile removed, or numbers that moved
+        # after a restart) would steer traffic into the wrong tunnel, so clear them before adding ours.
+        clear_rules(mark, table, iface)
+        rc, _, err = manager.sh(["ip", "rule", "add", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", manager.RULE_PRIO])
+        if rc != 0:
+            raise RuntimeError(f"ip rule add fwmark {mark} table {table} failed: {err}")
+    finally:
+        if guard_added:
+            manager.sh(["ip", "rule", "del", "fwmark", f"{mark}/0xffff", "lookup", table, "priority", guard_prio])
     # Bind host-originated tunnel probes (`curl --interface <iface>`) to this tunnel's table so
     # they do not fall through to the host's main table or Tailscale policy rules.
     rc, _, err = manager.sh(["ip", "rule", "add", "oif", iface, "lookup", table, "priority", manager.RULE_PRIO])
@@ -160,18 +172,6 @@ def remove_orphan_tunnels() -> None:
             pass
         manager.sh(["ip", "link", "del", iface])
         manager.log(f"removed leftover tunnel {iface}")
-
-
-def flush_bridge_conntrack(bridge: str) -> None:
-    """Drop stale NAT/conntrack flows for a bridge's subnet after a VPN switch so sockets re-route."""
-    rc, out, _ = manager.sh(["ip", "-4", "-o", "addr", "show", "dev", bridge])
-    if rc != 0 or not out:
-        return
-    m = re.search(r"\binet\s+([0-9.]+/\d+)\b", out)
-    if not m:
-        return
-    # Best-effort: hosts without conntrack-tools simply keep existing kernel behavior.
-    manager.sh(["conntrack", "-D", "-s", m.group(1)], timeout=4)
 
 
 def ensure_jump(base: list[str], chain: str, jump: str) -> None:
@@ -267,3 +267,98 @@ def build_policy_payloads(tunnels: dict[str, dict]) -> tuple[str, str]:
         return "\n".join([f"*{name}", f":{chain} - [0:0]", f"-F {chain}", *rules, "COMMIT"]) + "\n"
 
     return table("filter", manager.KS_CHAIN, ks_rules), table("mangle", manager.MANGLE_CHAIN, mangle_rules)
+
+
+def retry_missing_tunnels(now: float) -> None:
+    """Bring up missing tunnels and rebuild stalled/unhealthy ones, backing off to 5 min."""
+    with manager.LOCK:
+        profiles = [dict(p) for p in manager.PROFILES.values()]
+    for pid in set(manager.TUNNEL_RETRY) - {p["id"] for p in profiles}:
+        del manager.TUNNEL_RETRY[pid]
+    for prof in profiles:
+        pid = prof["id"]
+        fails, next_at = manager.TUNNEL_RETRY.get(pid, (0, 0.0))
+        if now < next_at:
+            continue
+        link_exists = manager.sh(["ip", "link", "show", "dev", prof["iface"]])[0] == 0
+        with manager.LOCK:
+            probe_info = manager.tunnel_probe_info(manager.TUNNEL_PROBE_CACHE, pid)
+            probe_failed = (
+                manager.tunnel_reachable(manager.TUNNEL_PROBE_CACHE, pid) is False
+                and probe_info["fails"] >= 2
+            )
+        if link_exists and not probe_failed:
+            continue
+        try:
+            affected_bridges: list[str] = []
+            with manager.LOCK:
+                if pid in manager.PROFILES:
+                    manager.ensure_tunnel_up(prof)
+                    if probe_failed:
+                        manager.TUNNEL_PROBE_CACHE.pop(pid, None)
+                    affected_bridges = sorted(
+                        b
+                        for b, cfg in manager.STATE["bridges"].items()
+                        if cfg.get("profile") == pid
+                    )
+            for bridge in affected_bridges:
+                manager.flush_bridge_conntrack(bridge)
+            manager.TUNNEL_RETRY[pid] = (0, now + 30) if probe_failed else (0, 0.0)
+            if not probe_failed:
+                manager.TUNNEL_RETRY.pop(pid, None)
+            else:
+                manager.log(f"rebuilt stalled tunnel for profile {pid}")
+        except Exception as exc:
+            manager.TUNNEL_RETRY[pid] = (fails + 1, now + min(300, 15 * 2**fails))
+            manager.log(f"profile {pid} tunnel retry failed: {exc}")
+
+
+def monitor_loop(stop_event) -> None:
+    while not stop_event.is_set():
+        try:
+            retry_missing_tunnels(time.time())
+            host_ip, _ = manager.refresh_host_ip()
+            with manager.LOCK:
+                profile_list = list(manager.PROFILES.values())
+            manager.probe_tunnels(
+                profile_list,
+                manager.TUNNEL_PROBE_CACHE,
+                host_ip,
+                manager.sh,
+                time.time(),
+                manager.LOCK,
+                active_profiles=manager.PROFILES,
+            )
+            manager.apply_iptables_policies()
+        except Exception as exc:
+            print(f"[rakazo-vpn-manager] monitor apply error: {exc}", file=sys.stderr, flush=True)
+        try:
+            manager.probe_bridges(None)
+            manager.events.publish_snapshot(manager.build_snapshot())
+        except Exception as exc:
+            print(f"[rakazo-vpn-manager] monitor error: {exc}", file=sys.stderr, flush=True)
+        stop_event.wait(12)
+
+
+def bootstrap() -> None:
+    manager.STARTED_AT = time.time()
+    manager.cleanup_legacy_single_tunnel()
+    with manager.LOCK:
+        manager.PROFILES = manager.load_profiles()
+        manager.STATE = manager.load_state()
+        manager.remove_orphan_tunnels()
+        # Policy first: locked bridges are dropped (fail closed) before any tunnel exists.
+        # A failure here is retried by the monitor loop and must not stop the manager.
+        try:
+            manager.apply_iptables_policies()
+        except Exception as exc:
+            manager.log(f"initial policy apply failed: {exc}")
+        for prof in manager.PROFILES.values():
+            try:
+                manager.ensure_tunnel_up(prof)
+            except Exception as exc:
+                manager.log(f"profile {prof['id']} skipped, tunnel not brought up: {exc}")
+        try:
+            manager.apply_iptables_policies()
+        except Exception as exc:
+            manager.log(f"policy apply after tunnels failed: {exc}")

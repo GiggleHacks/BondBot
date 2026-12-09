@@ -15,6 +15,7 @@ import {
   finalBlocksAfterMidTurnProgress,
   isProgressMessageTruncated,
   isUserProgressClientNonce,
+  LIVE_COMMENTARY_MAX_PER_RUN,
   MID_TURN_PROGRESS_MAX_PER_RUN,
   MID_TURN_PROGRESS_MIN_TURN_AGE_MS,
   messageUserMaxLength,
@@ -120,6 +121,13 @@ describe("midTurnProgressBudgetAllows", () => {
     const age = MID_TURN_PROGRESS_MIN_TURN_AGE_MS * 10;
     expect(midTurnProgressBudgetAllows(MID_TURN_PROGRESS_MAX_PER_RUN, age)).toBe(false);
     expect(midTurnProgressBudgetAllows(MID_TURN_PROGRESS_MAX_PER_RUN + 1, age)).toBe(false);
+  });
+
+  it("allows immediate and extended updates with live commentary", () => {
+    expect(midTurnProgressBudgetAllows(0, 0, true)).toBe(true);
+    expect(midTurnProgressBudgetAllows(MID_TURN_PROGRESS_MAX_PER_RUN, 0, true)).toBe(true);
+    expect(midTurnProgressBudgetAllows(LIVE_COMMENTARY_MAX_PER_RUN - 1, 0, true)).toBe(true);
+    expect(midTurnProgressBudgetAllows(LIVE_COMMENTARY_MAX_PER_RUN, 0, true)).toBe(false);
   });
 });
 

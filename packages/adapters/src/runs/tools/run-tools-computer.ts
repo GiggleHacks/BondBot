@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
@@ -76,7 +78,7 @@ import { settleMsArg } from "../turn/tool-text.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { screenOpeningTool } from "./run-tool-selection.js";
-import { shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
+import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -88,6 +90,7 @@ function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
         botId: bot.id,
         runId,
         type: "computer.command",
+        ephemeral: payload.status === "running",
         payload,
       })
       // The Activity feed is a view; losing an entry must not fail the tool.
@@ -254,24 +257,15 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
-  const origins = new Set<string>();
-  ctx.state.resultOrigins ??= new Map();
-  ctx.state.resultOrigins.set(call.executionId, origins);
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
     result: T,
   ) => {
-    // What a step shows without naming its page, and what a failed one shows (such as a dialog's
-    // message), may come from the page shown before it: an unknown site when the run never saw it.
-    const before = ctx.state.pageUrlUncertain ? "" : (ctx.state.pageUrl ?? "");
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
     const unsure = result.ok === false || result.uncertain === true;
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
-    const failed = unsure || result.error !== undefined;
-    for (const page of [result.url || before, ...(failed ? [before] : [])])
-      if (page !== "about:blank") origins.add(URL.canParse(page) ? new URL(page).origin : "");
     return result;
   };
   const pageUrlTrackingBrowser: BrowserProvider = {
@@ -727,6 +721,14 @@ export const computerTools: ToolHandlers = {
       );
     } catch (error) {
       await recordFailure(error);
+      if (error instanceof SandboxCwdMissingError) {
+        const home =
+          ctx.computer.mode === "team"
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
       throw error;
     }
   },
@@ -802,6 +804,73 @@ export const computerTools: ToolHandlers = {
         throw error;
       }
     }, call.finish);
+  },
+  async rotate_vpn(ctx, call) {
+    const { deps, bot, context } = ctx;
+    const { args } = call;
+    if (!deps.sandbox.rotateVpn) {
+      return call.finish({ error: "VPN rotation is not supported on this computer." });
+    }
+    const computerRecord = await deps.prisma.computer.findFirst({
+      where: { bots: { some: { id: bot.id } } },
+      select: { id: true, homeKey: true },
+    });
+    if (!computerRecord) {
+      return call.finish({ error: "No computer is attached to this bot." });
+    }
+    const country =
+      typeof args.country === "string" && args.country.trim()
+        ? args.country.trim().toUpperCase()
+        : undefined;
+    const validReasons = new Set(["403", "captcha", "timeout", "burned", "collision", "manual"]);
+    const rawReason = typeof args.reason === "string" ? args.reason.trim().toLowerCase() : "manual";
+    const reason = (validReasons.has(rawReason) ? rawReason : "manual") as
+      | "403"
+      | "captcha"
+      | "timeout"
+      | "burned"
+      | "collision"
+      | "manual";
+    const domain =
+      typeof args.domain === "string" && args.domain.trim() ? args.domain.trim() : undefined;
+    const cooldownSec =
+      typeof args.cooldown_sec === "number" && Number.isFinite(args.cooldown_sec)
+        ? Math.max(0, Math.min(86_400, Math.floor(args.cooldown_sec)))
+        : undefined;
+    try {
+      const rotated = await deps.sandbox.rotateVpn(
+        computerRecord.homeKey,
+        {
+          country,
+          reason,
+          domain,
+          cooldownSec,
+          owner: context.spaceId,
+        },
+        context,
+      );
+      await bestEffort(
+        "persist rotated VPN profile",
+        deps.prisma.computer.update({
+          where: { id: computerRecord.id },
+          data: { vpnProfile: rotated.profile },
+        }),
+      );
+      return call.finish({
+        ok: true,
+        previousProfile: rotated.previousProfile,
+        profile: rotated.profile,
+        profileName: rotated.profileName,
+        countryCode: rotated.countryCode,
+        countryName: rotated.countryName,
+        exitIp: rotated.exitIp,
+        exitCountry: rotated.exitCountry,
+      });
+    } catch (error) {
+      return call.finish({
+        error: error instanceof Error ? error.message : "VPN rotation failed",
+      });
+    }
   },
 };
 

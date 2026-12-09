@@ -14,6 +14,17 @@ describe("toComputerStatus", () => {
       }),
     ).toMatchObject({ state: "error", screenAvailable: false });
   });
+  it("blocks in-place recovery while the computer shuts down", () => {
+    expect(
+      toComputerStatus("bot", {
+        kind: "docker",
+        state: "suspending",
+        scope: "team",
+        controlHolder: "none",
+        homeRevision: "saved",
+      }),
+    ).toMatchObject({ state: "running", canUpdate: true, repairBlocked: true });
+  });
   it("reads a computer whose provider this build does not have without throwing", () => {
     const status = toComputerStatus("bot", {
       kind: "a-provider-since-removed",
@@ -70,6 +81,24 @@ describe("toComputerStatus", () => {
     expect(
       toComputerStatus("bot-1", computer, { busyBotName: "Writer", takeoverRequested: true }),
     ).toMatchObject({ busyBotName: "Writer", takeoverRequested: true });
+  });
+
+  it("clears stale controlHolder=bot when no active work holds the computer", () => {
+    const computer = {
+      kind: "docker",
+      state: "running",
+      scope: "dedicated",
+      controlHolder: "bot",
+      homeRevision: "revision-1",
+    };
+    expect(
+      toComputerStatus("bot-1", computer, { busyBotName: null, takeoverRequested: false })
+        .controlHolder,
+    ).toBe("none");
+    expect(
+      toComputerStatus("bot-1", computer, { busyBotName: "Writer", takeoverRequested: false })
+        .controlHolder,
+    ).toBe("bot");
   });
 
   it("tells only the person holding control their own lease", () => {

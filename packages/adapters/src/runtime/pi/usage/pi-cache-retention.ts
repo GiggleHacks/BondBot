@@ -2,16 +2,13 @@ import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 
 /** Validate the installed adapter's protocol seam, never infer capabilities from a model name.
  * Retention is a request preference; it cannot promise cache reuse or provider billing behavior.
- * Omitted modes use the audited short default; connection controls override SDK environment defaults.
+ * Omitted modes default to 1h ("long") where the protocol supports it (overridable via
+ * `RAKAZO_CACHE_RETENTION`); connection controls override SDK environment defaults.
  */
 export function resolvePiCacheRetention(
   model: Pick<Model<Api>, "api" | "compat">,
   requested: SimpleStreamOptions["cacheRetention"],
 ): SimpleStreamOptions["cacheRetention"] {
-  if (requested === undefined)
-    return ["openai-responses", "openai-completions", "anthropic-messages"].includes(model.api)
-      ? "short"
-      : undefined;
   const compat = model.compat;
   const explicitMode =
     compat && "supportsExplicitPromptCacheMode" in compat
@@ -23,6 +20,41 @@ export function resolvePiCacheRetention(
       : undefined;
   const cacheControlFormat =
     compat && "cacheControlFormat" in compat ? compat.cacheControlFormat : undefined;
+
+  if (requested === undefined) {
+    if (!["openai-responses", "openai-completions", "anthropic-messages"].includes(model.api)) {
+      return undefined;
+    }
+    const envOverride = process.env.RAKAZO_CACHE_RETENTION?.trim().toLowerCase();
+    const desired: SimpleStreamOptions["cacheRetention"] =
+      envOverride === "short" || envOverride === "none" || envOverride === "long"
+        ? envOverride
+        : "long";
+    if (desired === "none") {
+      if (
+        model.api === "anthropic-messages" ||
+        (model.api === "openai-completions" && cacheControlFormat === "anthropic") ||
+        (model.api === "openai-responses" && explicitMode === true)
+      ) {
+        return "none";
+      }
+      return "short";
+    }
+    if (desired === "long") {
+      if (
+        (model.api === "anthropic-messages" ||
+          (model.api === "openai-completions" && cacheControlFormat === "anthropic")) &&
+        longRetention !== false
+      ) {
+        return "long";
+      }
+      if (model.api === "openai-responses" && longRetention === true) return "long";
+      if (model.api === "openai-completions" && longRetention === true && explicitMode !== true) {
+        return "long";
+      }
+    }
+    return "short";
+  }
   if (model.api === "openai-responses") {
     if (requested === "short") return requested;
     if (requested === "none" && explicitMode === true) return requested;

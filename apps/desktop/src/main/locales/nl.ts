@@ -11,6 +11,8 @@ export const NL_MESSAGES: Record<string, string> = {
   "Show All": "Toon alles",
   "Quick Ask": "Snel iets vragen",
   "Open Rakazo": "Rakazo openen",
+  "Recent Bots": "Recente bots",
+  "{name}, unread": "{name}, ongelezen",
   "1 unread chat": "1 ongelezen chat",
   "{count} unread chats": "{count} ongelezen chats",
   "Quit {name}": "Stop {name}",
@@ -259,4 +261,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} toestaan meldingen te tonen?",
   "{name} was removed.": "{name} is verwijderd.",
   "Move to Trash": "Verplaats naar prullenmand",
+  Remove: "Verwijderen",
+  "Remove from this device?": "Van dit apparaat verwijderen?",
+  "Saved servers": "Opgeslagen servers",
 };

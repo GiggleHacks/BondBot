@@ -12,9 +12,25 @@ function subscribe(channel) {
   };
 }
 
+// A tray click can reach the preload before the Shell mounts its Settings listener.
+const settingsListeners = new Set();
+let pendingSettings = false;
+ipcRenderer.on("desktop.settings.open", () => {
+  pendingSettings = settingsListeners.size === 0;
+  for (const listener of settingsListeners) listener();
+});
+
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform !== "darwin",
+  auth: {
+    getSavedLogin: () => ipcRenderer.invoke("desktop.auth.getSavedLogin"),
+    saveLogin: (input) => ipcRenderer.invoke("desktop.auth.saveLogin", input),
+    rememberEmail: (email) => ipcRenderer.invoke("desktop.auth.rememberEmail", email),
+    markSignedOut: () => ipcRenderer.invoke("desktop.auth.markSignedOut"),
+    clearLogin: () => ipcRenderer.invoke("desktop.auth.clearLogin"),
+    signInWithSaved: () => ipcRenderer.invoke("desktop.auth.signInWithSaved"),
+  },
   clipboard: {
     writeText: (text) => ipcRenderer.invoke("desktop.clipboard.write", text),
   },
@@ -25,6 +41,16 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
+  ...(process.platform === "darwin" && {
+    tray: {
+      setRecentBots: (bots) => ipcRenderer.invoke("desktop.tray.setRecentBots", bots),
+      onOpenBot: (listener) => {
+        const handler = (_event, botId) => listener(botId);
+        ipcRenderer.on("desktop.tray.openBot", handler);
+        return () => ipcRenderer.off("desktop.tray.openBot", handler);
+      },
+    },
+  }),
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
@@ -34,7 +60,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   server: {
     change: () => ipcRenderer.invoke("desktop.server.change"),
     list: () => ipcRenderer.invoke("desktop.server.list"),
+    remove: (serverUrl) => ipcRenderer.invoke("desktop.server.remove", serverUrl),
     switchTo: (serverUrl) => ipcRenderer.invoke("desktop.server.switchTo", serverUrl),
+    saved: () => ipcRenderer.invoke("desktop.server.saved"),
+    switch: (serverUrl) => ipcRenderer.invoke("desktop.server.switch", serverUrl),
     onTransition: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the transition payload.
       const handler = (_event, transition) => listener(transition);
@@ -42,9 +71,37 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       return () => ipcRenderer.off("desktop.server.transition", handler);
     },
     onListChanged: subscribe("desktop.server.listChanged"),
+    onVisibility: (listener) => {
+      // Notifies warm background server windows to pause/resume live streams when hidden/shown.
+      const handler = (_event, state) => listener(state);
+      ipcRenderer.on("desktop.server.visibility", handler);
+      return () => ipcRenderer.off("desktop.server.visibility", handler);
+    },
+    setFace: (face) => ipcRenderer.invoke("desktop.server.setFace", face),
+  },
+  hostBridge: {
+    status: () => ipcRenderer.invoke("desktop.hostBridge.status"),
+    enable: () => ipcRenderer.invoke("desktop.hostBridge.enable"),
+    revoke: () => ipcRenderer.invoke("desktop.hostBridge.revoke"),
+    authorizePath: (targetPath) =>
+      ipcRenderer.invoke("desktop.hostBridge.authorizePath", targetPath),
+    listDirectory: (targetPath) =>
+      ipcRenderer.invoke("desktop.hostBridge.listDirectory", targetPath),
+    readFile: (targetPath) => ipcRenderer.invoke("desktop.hostBridge.readFile", targetPath),
+    runCommand: (request) => ipcRenderer.invoke("desktop.hostBridge.runCommand", request),
+    auditLog: () => ipcRenderer.invoke("desktop.hostBridge.auditLog"),
   },
   settings: {
-    onOpen: subscribe("desktop.settings.open"),
+    onOpen: (listener) => {
+      settingsListeners.add(listener);
+      if (pendingSettings) {
+        pendingSettings = false;
+        listener();
+      }
+      return () => {
+        settingsListeners.delete(listener);
+      };
+    },
   },
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),

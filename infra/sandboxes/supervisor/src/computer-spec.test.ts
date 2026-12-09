@@ -21,6 +21,13 @@ import {
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  computerBotvaultUrlMatches,
+  computerDisplayModeMatches,
+  resolveComputerBotvaultUrl,
+  resolveComputerDisplayIdleSec,
+  resolveComputerDisplayMode,
+} from "./computer-display.js";
+import {
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
@@ -33,6 +40,7 @@ import {
   computerNetworkNameFor,
   computerNetworkNamesForCleanup,
   computerNetworkOwnerFor,
+  computerSudoMatches,
   containerCreateOptions,
   containerNameFor,
   containerNetworkName,
@@ -51,6 +59,7 @@ import {
   resolveComputerEgressMode,
   resolveComputerImage,
   resolveComputerMounts,
+  resolveComputerSudo,
   resolveScreenNetworkMode,
   resolveScreenPublishTarget,
   resolveSpaceComputerLimit,
@@ -167,6 +176,7 @@ describe("graphical computer spec", () => {
     expect(options.User).toBe("1000:1000");
     expect(options.HostConfig.CapDrop).toEqual(["ALL"]);
     expect(options.HostConfig.SecurityOpt).toEqual(["no-new-privileges:true"]);
+    expect((options.HostConfig as { CapAdd?: string[] }).CapAdd).toBeUndefined();
     expect(options.HostConfig.PidsLimit).toBe(2048);
     expect(options.HostConfig.ReadonlyPaths).toContain("/usr/share/novnc");
     expect(options.HostConfig.NetworkMode).toBe("rakazo_default");
@@ -307,6 +317,45 @@ describe("graphical computer spec", () => {
     expect(all.DeviceRequests).toEqual([{ Count: -1, Capabilities: [["gpu"]] }]);
     // The GPU does not loosen the rest of the sandbox.
     expect(all).toMatchObject({ CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"] });
+  });
+
+  it("disables sudo capabilities by default and grants bounded sudo when RAKAZO_COMPUTER_SUDO is true", () => {
+    expect(resolveComputerSudo(undefined)).toBe(false);
+    expect(resolveComputerSudo("false")).toBe(false);
+    expect(resolveComputerSudo("true")).toBe(true);
+    expect(resolveComputerSudo("1")).toBe(true);
+
+    const prev = process.env.RAKAZO_COMPUTER_SUDO;
+    try {
+      delete process.env.RAKAZO_COMPUTER_SUDO;
+      const restricted = containerCreateOptions({
+        name: "rakazo-bot-nosudo",
+        image: "img",
+        botId: "nosudo",
+        spaceId: "s",
+        homePath: "/data/nosudo",
+      });
+      expect(restricted.HostConfig.SecurityOpt).toEqual(["no-new-privileges:true"]);
+      expect((restricted.HostConfig as { CapAdd?: string[] }).CapAdd).toBeUndefined();
+      expect(computerSudoMatches(restricted.HostConfig, false)).toBe(true);
+      expect(computerSudoMatches(restricted.HostConfig, true)).toBe(false);
+
+      process.env.RAKAZO_COMPUTER_SUDO = "true";
+      const options = containerCreateOptions({
+        name: "rakazo-bot-sudo",
+        image: "img",
+        botId: "sudo",
+        spaceId: "s",
+        homePath: "/data/sudo",
+      });
+      expect(options.HostConfig.SecurityOpt).toEqual(["no-new-privileges:false"]);
+      expect((options.HostConfig as { CapAdd?: string[] }).CapAdd).toContain("SETUID");
+      expect(computerSudoMatches(options.HostConfig, true)).toBe(true);
+      expect(computerSudoMatches(options.HostConfig, false)).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.RAKAZO_COMPUTER_SUDO;
+      else process.env.RAKAZO_COMPUTER_SUDO = prev;
+    }
   });
 
   it("matches a computer's GPUs to the configured ones", () => {
@@ -1273,9 +1322,10 @@ describe("graphical computer spec", () => {
         const node = path.join(dri, "renderD128");
         writeFileSync(node, "");
         const gpu = run(launcher);
-        expect(gpu).toEqual(expect.arrayContaining([...vulkan, "--enable-unsafe-swiftshader"]));
+        expect(gpu).toEqual(expect.arrayContaining(vulkan));
         expect(gpu).not.toContain("--disable-gpu");
-        expect(gpu.filter((flag) => flag === "--enable-unsafe-swiftshader")).toHaveLength(1);
+        // Default stealth mode avoids advertising SwiftShader when a hardware Vulkan GPU is used.
+        expect(gpu).not.toContain("--enable-unsafe-swiftshader");
         expect(gpu.slice(-3)).toEqual([
           "--test-type",
           "--no-first-run",
@@ -2852,5 +2902,67 @@ describe("computer home storage", () => {
     );
     // Steady state waits on Xvfb instead of polling, so the trap runs immediately.
     expect(start).toMatch(/^wait "\$XVFB_PID"$/m);
+  });
+
+  it("locks WebRTC against local IP leaks and bakes botvault, bw, ffmpeg, and yt-dlp", () => {
+    const root = path.resolve(import.meta.dirname, "../../computer");
+    const policy = JSON.parse(readFileSync(path.join(root, "browser-policy.json"), "utf8")) as {
+      WebRtcIpHandlingPolicy?: string;
+    };
+    expect(policy.WebRtcIpHandlingPolicy).toBe("disable_non_proxied_udp");
+
+    const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
+    expect(dockerfile).toContain("ffmpeg");
+    expect(dockerfile).toContain("yt-dlp");
+    expect(dockerfile).toContain("bw-oss-linux-");
+    expect(dockerfile).toContain("COPY --chmod=755 botvault /usr/local/bin/botvault");
+    expect(dockerfile).toContain(
+      "COPY --chmod=755 rakazo-display-ctl /usr/local/bin/rakazo-display-ctl",
+    );
+  });
+
+  it("resolves and matches on-demand display mode (default) and hardened BOTVAULT_URL", () => {
+    expect(resolveComputerDisplayMode(undefined)).toBe("on-demand");
+    expect(resolveComputerDisplayMode("always")).toBe("always");
+    expect(resolveComputerDisplayMode("on-demand")).toBe("on-demand");
+    expect(() => resolveComputerDisplayMode("invalid")).toThrow(/SANDBOX_COMPUTER_DISPLAY_MODE/);
+
+    expect(resolveComputerDisplayIdleSec(undefined)).toBe(300);
+    expect(resolveComputerDisplayIdleSec("0")).toBe(0);
+    expect(() => resolveComputerDisplayIdleSec("-5")).toThrow(/SANDBOX_COMPUTER_DISPLAY_IDLE_SEC/);
+
+    expect(resolveComputerBotvaultUrl(undefined)).toBeUndefined();
+    expect(resolveComputerBotvaultUrl("https://vault.example.test/")).toBe(
+      "https://vault.example.test",
+    );
+    expect(resolveComputerBotvaultUrl("http://127.0.0.1:8080/")).toBe("http://127.0.0.1:8080");
+    expect(resolveComputerBotvaultUrl("http://localhost:8080")).toBe("http://localhost:8080");
+    expect(() => resolveComputerBotvaultUrl("http://vault.example.test")).toThrow(/https:\/\//);
+    expect(() => resolveComputerBotvaultUrl("ftp://vault.example.test")).toThrow(
+      /SANDBOX_COMPUTER_BOTVAULT_URL/,
+    );
+
+    const onDemand = containerCreateOptions({
+      name: "rakazo-bot-a",
+      image: COMPUTER_IMAGE,
+      botId: "a",
+      spaceId: "s",
+      homePath: "/data/homes/a",
+      displayMode: "on-demand",
+      displayIdleSec: 180,
+      botvaultUrl: "https://vault.example.test",
+      disableIpv6: true,
+    });
+    expect(onDemand.Env).toContain("RAKAZO_COMPUTER_DISPLAY_MODE=on-demand");
+    expect(onDemand.Env).toContain("RAKAZO_COMPUTER_DISPLAY_IDLE_SEC=180");
+    expect(onDemand.Env).toContain("BOTVAULT_URL=https://vault.example.test");
+    expect(onDemand.HostConfig.Sysctls).toEqual({
+      "net.ipv6.conf.all.disable_ipv6": "1",
+      "net.ipv6.conf.default.disable_ipv6": "1",
+    });
+    expect(computerDisplayModeMatches(onDemand.Env, "on-demand", 180)).toBe(true);
+    expect(computerDisplayModeMatches(onDemand.Env, "always", 300)).toBe(false);
+    expect(computerBotvaultUrlMatches(onDemand.Env, "https://vault.example.test")).toBe(true);
+    expect(computerBotvaultUrlMatches(onDemand.Env, undefined)).toBe(false);
   });
 });

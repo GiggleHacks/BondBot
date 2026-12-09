@@ -7,10 +7,13 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
+import { readRoutineItems } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
@@ -22,6 +25,7 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
+import { liveCommentaryEnabled } from "../lifecycle/user-progress.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
@@ -29,7 +33,6 @@ import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
-  ComputerInstructions,
   PreparedRunComputer,
   RunCapabilities,
   SelectedRunTools,
@@ -37,6 +40,7 @@ import type {
 } from "./run-assembly-capabilities.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
   restoreTurnCheckpointEffects,
@@ -49,6 +53,7 @@ import {
   userComputerTurnInstruction,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
+import { runShowsLiveCommentary } from "./run-replies.prompt.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
 
 export async function createRunContext(
@@ -93,6 +98,7 @@ export async function createRunContext(
     historySearchBeforeSeq,
     nonOwnerChatRun,
     peerMessage,
+    privateMemberUserId,
     task,
     thread,
     conversationThread,
@@ -100,8 +106,7 @@ export async function createRunContext(
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
-  const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional, loadsSavedContext } =
-    parts.turnContext;
+  const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
   const { scripted } = parts.model;
   const {
     computerAvailable,
@@ -134,7 +139,6 @@ export async function createRunContext(
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
-    replaysOutsideContent,
     searchResultUrls,
     strategicBuiltins,
     tools,
@@ -163,6 +167,8 @@ export async function createRunContext(
     },
     toolCallStreak: { key: undefined, count: 0 },
     overLimitActionCalls: 0,
+    loopGuardNudges: 0,
+    runNotes: [],
     toolResults: new Map(),
     tainted: initiallyTainted,
     taintedBeyondOwnComputer: initiallyTainted,
@@ -195,6 +201,7 @@ export async function createRunContext(
     attempt,
     bot,
     thread,
+    privateMemberUserId,
     task,
     context,
     abortController: runAbortController,
@@ -215,9 +222,6 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
-      replaysOutsideContent,
-      loadsSavedContext:
-        loadsSavedContext || Boolean(thread.historyCompactionSummary) || savedSkills.length > 0,
     },
     computer: {
       stored: storedComputer,
@@ -246,6 +250,9 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
+      routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
+        ? parts.records.routineItems
+        : undefined,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
@@ -258,6 +265,12 @@ export async function createRunContext(
     groupReplyOptional,
     emptyResponseText,
     replyMode,
+    liveCommentary: runShowsLiveCommentary(
+      run.trigger,
+      replyMode,
+      { allowSilentEmpty: allowSilentEmptyRun, groupReplyOptional, voiceCall },
+      liveCommentaryEnabled() && parts.records.ownerLiveUpdates,
+    ),
     state,
     settleRunningHelpers: settleHelpers,
     stopHeartbeatAfterCompletion,
@@ -381,52 +394,61 @@ export async function buildTurnPrompt(
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );
-  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
-  let userTimeZone: string | null | undefined;
-  try {
-    userTimeZone = (
-      await deps.prisma.user.findUnique({
-        where: { id: run.userId },
-        select: { timezone: true },
-      })
-    )?.timezone;
-  } catch {
-    // Timezone is optional context; a lookup failure must not prevent a run.
-  }
+  const lateSince = current.lateSince ?? firstLateSince;
+  const [replyCtxRow, userRow, routineRow, sharedSpaceNote, groupDirectory] = await Promise.all([
+    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
+    bestEffort(
+      "load the user's timezone for its run's prompt",
+      deps.prisma.user.findUnique({ where: { id: run.userId }, select: { timezone: true } }),
+    ),
+    run.trigger === "routine" && run.routineId
+      ? bestEffort(
+          "load the routine for its run's prompt",
+          deps.prisma.routine.findUnique({
+            where: { id: run.routineId },
+            select: {
+              name: true,
+              timezone: true,
+              crons: true,
+              watch: true,
+              endsAt: true,
+              active: true,
+              nextRunAt: true,
+            },
+          }),
+        )
+      : Promise.resolve(undefined),
+    // Other members' account names are text the owner of a routine with their computer never approved.
+    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+      ? loadSharedSpaceNote(
+          deps.prisma,
+          run.spaceId,
+          parts.records.privateMemberUserId ?? run.userId,
+          Boolean(parts.records.privateMemberUserId),
+        )
+      : Promise.resolve(undefined),
+    conversationThread.groupId || ownerComputerRoutine
+      ? Promise.resolve(undefined)
+      : loadBotGroupDirectory(deps.prisma, run),
+  ]);
+  const replyContext = replyCtxRow?.note;
+  const userTimeZone = userRow?.timezone;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
-  const lateSince = current.lateSince ?? firstLateSince;
-  // Daily check-ins share the routine trigger but belong to no routine.
   if (run.trigger === "routine" && run.routineId) {
-    const routine = await bestEffort(
-      "load the routine for its run's prompt",
-      deps.prisma.routine.findUnique({
-        where: { id: run.routineId },
-        select: {
-          name: true,
-          timezone: true,
-          crons: true,
-          watch: true,
-          endsAt: true,
-          active: true,
-          nextRunAt: true,
-        },
-      }),
-    );
     // The name is not part of what the owner approved, and any of their runs can rename it.
     routineNote = routineRunInstruction(
-      ownerComputerRoutine ? undefined : routine?.name,
+      ownerComputerRoutine ? undefined : routineRow?.name,
       parts.records.historyReach === "recent",
-      routine ? routineEnded(routine) : false,
+      routineRow ? routineEnded(routineRow) : false,
     );
-    if (routine && lateSince)
-      lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
+    if (routineRow && lateSince)
+      lateRoutineNote = lateRoutineRunInstruction(
+        lateSince,
+        executionStartedAt,
+        routineRow.timezone,
+      );
   }
-  // Other members' account names are text the owner of a routine with their computer never approved.
-  const sharedSpaceNote =
-    people && !ownerComputerRoutine
-      ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
-      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,
@@ -456,6 +478,14 @@ export async function buildTurnPrompt(
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
+    parts.ctx.tools.routineItems
+      ? routineItemsPrompt(
+          (await bestEffort(
+            "load routine item preview",
+            readRoutineItems(deps.prisma, parts.ctx.tools.routineItems, deps.now?.() ?? new Date()),
+          )) ?? [],
+        )
+      : undefined,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -501,10 +531,6 @@ export async function buildTurnPrompt(
       )
     : replayHistory;
   const runtimeHistory = [...historicalContext, ...historyWithImages, ...recalledContext];
-  const groupDirectory =
-    conversationThread.groupId || ownerComputerRoutine
-      ? undefined
-      : await loadBotGroupDirectory(deps.prisma, run);
   const botDirectory =
     [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
       .filter(Boolean)
@@ -523,8 +549,6 @@ export async function buildTurnPrompt(
     turnCheckpoint,
   };
 }
-
-export type TurnPrompt = Awaited<ReturnType<typeof buildTurnPrompt>>;
 
 /** When the newest message other than this turn's was sent, read before compaction drops it. */
 export function previousMessageAt(

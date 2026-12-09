@@ -11,6 +11,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "Show All": "Tümünü Göster",
   "Quick Ask": "Hızlı soru",
   "Open Rakazo": "Rakazo’yu aç",
+  "Recent Bots": "Son Botlar",
+  "{name}, unread": "{name}, okunmadı",
   "1 unread chat": "Okunmamış 1 sohbet",
   "{count} unread chats": "Okunmamış {count} sohbet",
   "Quit {name}": "{name} Uygulamasından Çık",
@@ -251,4 +253,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
+  Remove: "Kaldır",
+  "Remove from this device?": "Bu cihazdan kaldırılsın mı?",
+  "Saved servers": "Kayıtlı sunucular",
 };

@@ -1,11 +1,8 @@
 name: preview-cleanup
 
-# Deletes a pull request's preview when it closes, and sweeps daily for any a missed event left.
-# pull_request_target runs this file from the base branch with secrets; it never checks out the
-# pull request, and uses only its number.
+# Sweeps daily for any preview apps left behind.
+# pull_request_target is omitted because repository Actions policies block it at startup.
 on:
-  pull_request_target:
-    types: [closed]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:

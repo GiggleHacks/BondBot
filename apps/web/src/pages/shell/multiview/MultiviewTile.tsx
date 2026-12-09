@@ -30,7 +30,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { screenshotFileName } from "../../../components/computers/SaveScreenshotButton";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
@@ -43,6 +43,7 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { usePageVisible } from "../../../lib/use-page-visible";
 import { ComposerModelPicker } from "../composer/composer-model-picker";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import { DesktopKindEmptyState, resolveOwnedComputerScreen } from "../computers/computer-view";
@@ -65,7 +66,7 @@ const DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i;
  */
 const CHAT_HEIGHT_SETTLE_MS = 200;
 
-export function MultiviewTile({
+export const MultiviewTile = memo(function MultiviewTile({
   bot,
   bots,
   botsRef,
@@ -176,6 +177,15 @@ export function MultiviewTile({
       onDropFiles?.(bot, event.dataTransfer.files);
     }
   });
+  const pageVisible = usePageVisible();
+  const screenPaused = !pageVisible || outOfSight;
+  /** Chat column with the computer as a small window at its top end. */
+  const chats = layout === "chats";
+  const closed = layout === "text" || screenClosed;
+  /** Without a large screen above it, the chat takes the whole tile. */
+  const fillChat = layout !== "screens" || closed;
+  const screenActive = !closed && !screenPaused && !maximizedHere;
+
   // What this tile's own actions report; the chat composer that shows it elsewhere is hidden here.
   const [tileError, setTileError] = useState<string | null>(null);
   const tile = useMultiviewTile({
@@ -188,6 +198,7 @@ export function MultiviewTile({
     meId,
     streamReplies,
     sandboxProvider,
+    screenActive,
     refreshBots,
     onUpgrade,
     onSendError: setTileError,
@@ -198,11 +209,14 @@ export function MultiviewTile({
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   const [taking, setTaking] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
-  /** Chat column with the computer as a small window at its top end. */
-  const chats = layout === "chats";
-  const closed = layout === "text" || screenClosed;
-  /** Without a large screen above it, the chat takes the whole tile. */
-  const fillChat = layout !== "screens" || closed;
+  const screenIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const attachScreenFrame = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      screenIframeRef.current = frame;
+      tile.computerState.setScreenFrame(frame);
+    },
+    [tile.computerState.setScreenFrame],
+  );
 
   const owned = resolveOwnedComputerScreen(
     bot.id,
@@ -218,6 +232,7 @@ export function MultiviewTile({
   const running = computer?.state === "running";
   const showing =
     !maximizedHere &&
+    !screenPaused &&
     running &&
     Boolean(embeddedScreenUrl) &&
     !tile.computerControls.computerScreenError;
@@ -279,6 +294,13 @@ export function MultiviewTile({
     },
     movingHeight === null ? null : CHAT_HEIGHT_SETTLE_MS,
     movingHeight,
+  );
+  const changeChatHeight = useCallback(
+    (height: number) => {
+      setMovingHeight(null);
+      onChangeChatHeight(height);
+    },
+    [onChangeChatHeight],
   );
   const effectiveChatHeight = movingHeight ?? chatHeight ?? defaultChatHeight;
   // A tall, narrow tile would letterbox its screen; until a height is chosen the chat grows.
@@ -582,7 +604,7 @@ export function MultiviewTile({
                     }
                     label={effectiveChatHeight === 0 ? t`Show mini chat` : t`Hide mini chat`}
                     onClick={() => {
-                      onChangeChatHeight(
+                      changeChatHeight(
                         effectiveChatHeight === 0 ? MULTIVIEW_DEFAULT_CHAT_HEIGHT : 0,
                       );
                       setMoreOpen(false);
@@ -625,11 +647,23 @@ export function MultiviewTile({
               <div className="grid h-full place-items-center px-4 text-center text-body-sm text-muted-foreground">
                 <span>{t`Open in full window`}</span>
               </div>
+            ) : screenPaused ? (
+              <div
+                data-testid={`multiview-screen-paused-${bot.id}`}
+                className="grid h-full place-items-center px-4 text-center text-body-sm text-muted-foreground"
+              >
+                <span>Screen paused while hidden</span>
+              </div>
             ) : runsOnUserMachine(computer) ? (
               <DesktopKindEmptyState className="grid h-full place-items-center px-4 text-center text-body-sm text-muted-foreground" />
             ) : showing && embeddedScreenUrl ? (
               <>
-                <ScreenBackdrop botColor={bot.color} computer={computer} working={tile.running} />
+                <ScreenBackdrop
+                  botColor={bot.color}
+                  computer={computer}
+                  working={tile.running}
+                  frameRef={screenIframeRef}
+                />
                 {screenFrames(tile.computerState.screenFrameKey, embeddedScreenUrl, heldScreen).map(
                   (frame) => (
                     <iframe
@@ -637,7 +671,7 @@ export function MultiviewTile({
                       title={frame.held ? undefined : t`${bot.name} screen`}
                       aria-hidden={frame.held || undefined}
                       tabIndex={controlling && !frame.held ? 0 : -1}
-                      ref={frame.held ? undefined : tile.computerState.setScreenFrame}
+                      ref={frame.held ? undefined : attachScreenFrame}
                       src={frame.url}
                       sandbox={screenIframeSandbox(frame.url)}
                       allow="clipboard-read; clipboard-write"
@@ -777,7 +811,7 @@ export function MultiviewTile({
         chatHeight={effectiveChatHeight}
         automatic={chatHeight === undefined && movingHeight === null}
         drawerRef={drawerRef}
-        onChangeChatHeight={onChangeChatHeight}
+        onChangeChatHeight={changeChatHeight}
         onResizeChat={resizeChat}
         onMoveChat={moveChat}
         onResetChat={resetChat}
@@ -810,7 +844,7 @@ export function MultiviewTile({
       />
     </section>
   );
-}
+});
 
 function MenuRow({
   icon,

@@ -65,6 +65,7 @@ import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useLiveArrivals } from "./use-live-arrivals";
@@ -79,6 +80,9 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
 
 /** Rows drawn in the frame a chat opens; the rest mount right after without blocking input. */
 const FIRST_FRAME_ROWS = 20;
+/** Cap mounted DOM rows in long transcripts so Multiview tiles never mount thousands of nodes at once. */
+const WINDOW_INITIAL_ROWS = 80;
+const WINDOW_EXPAND_STEP = 80;
 const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
 export const Transcript = memo(function Transcript({
@@ -99,6 +103,7 @@ export const Transcript = memo(function Transcript({
   workingBots,
   workingRoutine,
   userBubble,
+  botBubble,
   onCallBack,
   onLoadOlder,
   onOpenBot,
@@ -145,8 +150,10 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
-  /** Your bubbles take the bot's color in its own chat. */
+  /** Universal or chosen colors for your own bubbles. */
   userBubble?: { background: string; foreground: string };
+  /** Chosen colors for the bot's bubbles, distinct from userBubble. */
+  botBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
   onLoadOlder: () => void | Promise<void>;
@@ -299,30 +306,61 @@ export const Transcript = memo(function Transcript({
     [reactionView.visibleMessages],
   );
   // A reply made only of quotes has no blocks of its own to show.
-  const shown = (message: ThreadMessage) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-  const visibleReceipts = reactionView.visibleMessages.filter(shown);
-  const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
-  const shownMessages = visibleReceipts.filter(
-    (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
+  const shown = useCallback(
+    (message: ThreadMessage) =>
+      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes),
+    [showToolActivity],
   );
-  const separatorIds = timeSeparatorIds(shownMessages);
-  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const visibleReceipts = useMemo(
+    () => reactionView.visibleMessages.filter(shown),
+    [reactionView.visibleMessages, shown],
+  );
+  const exchanges = useMemo(
+    () => peerExchangeLines({ ...transcript, messages: visibleReceipts }),
+    [transcript, visibleReceipts],
+  );
+  const shownMessages = useMemo(
+    () =>
+      visibleReceipts.filter(
+        (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
+      ),
+    [visibleReceipts, exchanges],
+  );
+  const separatorIds = useMemo(() => timeSeparatorIds(shownMessages), [shownMessages]);
+  const unreadDividerId = useMemo(
+    () => unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId),
+    [shownMessages, unreadAfterSeq, olderCursor, meId],
+  );
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
+  const [windowRows, setWindowRows] = useState(WINDOW_INITIAL_ROWS);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) => item.kind === "voiceChat" || shown(item.message),
+  const items = useMemo(
+    () =>
+      groupVoiceChats(reactionView.visibleMessages).filter(
+        (item) => item.kind === "voiceChat" || shown(item.message),
+      ),
+    [reactionView.visibleMessages, shown],
   );
-  const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
-  const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  // Expand the DOM window when jumping to an earlier message.
+  if (scrollRequest && windowRows < items.length) setWindowRows(items.length);
+  const effectiveRowLimit = showTail ? FIRST_FRAME_ROWS : windowRows;
+  const hiddenWindowCount = Math.max(0, items.length - effectiveRowLimit);
+  const shownItems = useMemo(
+    () => (hiddenWindowCount > 0 ? items.slice(-effectiveRowLimit) : items),
+    [items, hiddenWindowCount, effectiveRowLimit],
+  );
+  const continuedSenderIds = useMemo(
+    () => continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId),
+    [shownItems, separatorIds, unreadDividerId],
+  );
   // My own messages carry no author in a solo chat, so group the consecutive ones here:
   // only the first of a run gets the "You" header.
-  const ownContinuedIds = new Set<string>();
-  {
+  const ownContinuedIds = useMemo(() => {
+    const ids = new Set<string>();
     let previousOwn = false;
     for (const item of shownItems) {
       if (item.kind === "voiceChat" || isPeerReceiptBlocks(item.message.blocks)) {
@@ -336,11 +374,12 @@ export const Transcript = memo(function Transcript({
         !separatorIds.has(item.message.id) &&
         item.message.id !== unreadDividerId
       ) {
-        ownContinuedIds.add(item.message.id);
+        ids.add(item.message.id);
       }
       previousOwn = own;
     }
-  }
+    return ids;
+  }, [shownItems, meId, separatorIds, unreadDividerId]);
   const workingLabel =
     liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
@@ -640,7 +679,7 @@ export const Transcript = memo(function Transcript({
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1">
       <ImageGalleryProvider images={galleryImages}>
         <div
           ref={scrollRef}
@@ -691,6 +730,9 @@ export const Transcript = memo(function Transcript({
               previewWheelTop.current = null;
             }
             const nearEnd = transcriptIsNearEnd(event.currentTarget);
+            if (!showTail && hiddenWindowCount > 0 && top < 120 && !scrolledDown) {
+              setWindowRows((count) => Math.min(items.length, count + WINDOW_EXPAND_STEP));
+            }
             const held = isHeld(event.currentTarget, heldAt.current);
             setAtEnd(nearEnd && !held);
             // A jump scroll owns the viewport until its animation settles; its
@@ -708,15 +750,37 @@ export const Transcript = memo(function Transcript({
           }}
           className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7 pt-(--chat-top-clearance) pb-12 md:pb-13 ${TRANSCRIPT_CONTENT_PADDING}`}
           style={
-            userBubble
+            userBubble || botBubble
               ? ({
-                  "--chat-user": userBubble.background,
-                  "--chat-user-foreground": userBubble.foreground,
+                  ...(userBubble
+                    ? {
+                        "--chat-user": userBubble.background,
+                        "--chat-user-foreground": userBubble.foreground,
+                      }
+                    : {}),
+                  ...(botBubble
+                    ? {
+                        "--chat-bot": botBubble.background,
+                        "--chat-bot-foreground": botBubble.foreground,
+                      }
+                    : {}),
                 } as CSSProperties)
               : undefined
           }
         >
-          {olderCursor != null && !showTail ? (
+          {hiddenWindowCount > 0 && !showTail ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setWindowRows((count) => Math.min(items.length, count + WINDOW_EXPAND_STEP))
+              }
+              aria-label="Show earlier messages"
+              className="self-center text-muted-foreground"
+            >
+              Show earlier ({hiddenWindowCount} more)
+            </Button>
+          ) : olderCursor != null && !showTail ? (
             <Button
               variant="ghost"
               size="sm"
@@ -792,6 +856,7 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "app_connect" ||
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
+                                      block.kind === "phone_call" ||
                                       block.kind === "routine_event",
                                   ) || pageView.pages.has(message.id)
                                     ? "w-full"
@@ -853,18 +918,11 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
-                  {!peerReceipt && messageReactions ? (
-                    <div data-testid="message-reactions" className="mt-1 flex flex-wrap gap-1">
-                      {[...messageReactions].map(([emoji, count]) => (
-                        <span
-                          key={emoji}
-                          className="rounded-full border border-border bg-muted px-2 py-0.5 text-label"
-                        >
-                          {emoji}
-                          {count > 1 ? ` ${count}` : ""}
-                        </span>
-                      ))}
-                    </div>
+                  {!peerReceipt ? (
+                    <MessageReactionChips
+                      reactions={messageReactions}
+                      align={message.role === "user" ? "end" : "start"}
+                    />
                   ) : null}
                 </div>
               </Fragment>

@@ -306,6 +306,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
       ["apiKeys/list"],
+      ["apiKeys/settingsPage"],
       ["apiKeys/create", { name: "script" }],
       ["apiKeys/revoke", { id: "missing-key" }],
       ["mcpConsent", { accept: true, query: "sig=fixture" }],
@@ -313,6 +314,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcpClients/disconnect", { id: "missing-client" }],
       ["deployment/get"],
       ["deployment/update", { signupsEnabled: true }],
+      ["signedOutAccess/get"],
+      ["signedOutAccess/update", { signUpPage: false }],
       ["updater/status"],
       ["updater/check", {}],
       ["updater/apply", {}],
@@ -340,6 +343,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/forRole"],
       ["models/role"],
       ["models/setRole"],
+      ["models/replaceFallback"],
       ["models/media"],
       ["models/setMedia"],
       ["models/backups"],
@@ -352,6 +356,16 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/disconnect"],
       ["models/deployment/get"],
       ["models/deployment/update", { provider: null }],
+      ["mcp/defaultClients/get"],
+      [
+        "mcp/defaultClients/save",
+        {
+          issuer: "https://auth.example.test",
+          clientId: "fake-client",
+          servers: ["https://mcp.example.test"],
+        },
+      ],
+      ["mcp/defaultClients/remove", { issuer: "https://auth.example.test/" }],
       ["spaces/list"],
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
@@ -422,6 +436,9 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["organizations/invitations/accept", { invitationId: "missing-invitation" }],
       ["bots/list"],
       ["bots/listArchived"],
+      ["phoneCalls/transcript", { callId: "00000000-0000-4000-8000-000000000000" }],
+      ["phoneCalls/end", { callId: "00000000-0000-4000-8000-000000000000" }],
+      ["phoneCalls/say", { callId: "00000000-0000-4000-8000-000000000000", text: "hi" }],
       ["meetings/list", { botId: "missing-bot" }],
       ["meetings/join", { botId: "missing-bot", url: "https://meet.google.com/abc-defg-hij" }],
       ["meetings/leave", { id: "missing-meeting" }],
@@ -481,6 +498,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/get", { botId: "missing-bot" }],
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
+      ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/pins", { botId: "missing-bot" }],
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
@@ -555,6 +573,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/setupVpn"],
       ["computer/setVpn"],
       ["computer/resolveVpnSwitchPrompt", { promptId: "missing-prompt", action: "decline" }],
+      ["computer/rotateVpn", { botId: "missing-bot" }],
+      ["computer/clearVpnCooldown", { id: "missing-profile" }],
       ["computer/addVpnProfiles", { files: [{ name: "fake.conf", config: "fake" }] }],
       ["computer/removeVpnProfile", { id: "missing-profile" }],
       ["computer/testVpnProfile", { id: "missing-profile" }],
@@ -594,6 +614,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/update", { documentId: "missing-memory", content: "Nope" }],
       ["memory/exportMarkdown", {}],
       ["memory/remove"],
+      ["memory/suggestions", { botId: "missing-bot" }],
+      ["memory/reviewSuggestion", { suggestionId: "missing-suggestion", decision: "reject" }],
       ["memory/providerConfig"],
       ["memory/providers"],
       ["memory/connectProvider"],
@@ -801,6 +823,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["messaging/installations/start"],
       ["messaging/installations/complete", { state: "state", code: "code" }],
       ["messaging/installations/remove"],
+      ["messaging/installations/setBot"],
       ["messaging/status"],
       ["messaging/link/start"],
       ["messaging/identities/setBot"],
@@ -818,6 +841,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["autoReview/set"],
       ["spaceSettings/overrides"],
       ["spaceSettings/setOverride"],
+      ["spacePolicy/get"],
+      ["spacePolicy/save"],
       ["links/favicon"],
       ["runs/list"],
       ["paymentWallet/status"],
@@ -833,11 +858,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["credentialProviders/disconnect"],
       ["credentialProviders/logins"],
       ["credentialProviders/saveLogin"],
-      ["credentialProviders/loginBot"],
-      ["credentialProviders/makeLoginBot"],
       ["botAvatars/generation"],
       ["botAvatars/createDesigner"],
       ["externalConversations/updatePolicy"],
+      ["externalConversations/botChoices", { externalConversationId: "missing-conversation" }],
       ["externalConversations/asks", { externalConversationId: "missing-conversation" }],
       ["externalConversations/answer"],
       ["agentSecrets/list"],
@@ -977,6 +1001,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/claimEmailAddress", { botId: ownerBot.id, name: "intruder-claim" }],
       ["threads/get", { botId: ownerBot.id }],
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
+      ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
       ["threads/setPin", { botId: ownerBot.id, messageId: "missing-message", pinned: true }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
@@ -1057,6 +1082,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["groups/remove", { groupId: ownerGroup.id }],
       ["threads/get", { groupId: ownerGroup.id }],
       ["threads/messages", { groupId: ownerGroup.id, before: 1 }],
+      ["threads/exportMarkdown", { groupId: ownerGroup.id }],
       ["threads/subscribe", { groupId: ownerGroup.id, cursor: -1 }],
       ["threads/send", { groupId: ownerGroup.id, text: "intruder group message" }],
       ["threads/stop", { groupId: ownerGroup.id }],
@@ -2887,6 +2913,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       expect((await rpc<Actor>(app, cookie, "me")).isDeploymentOwner).toBe(false);
       await expectForbidden(app, cookie, "deployment/get", {});
       await expectForbidden(app, cookie, "deployment/update", { signupsEnabled: false });
+      await expectForbidden(app, cookie, "signedOutAccess/get", {});
+      await expectForbidden(app, cookie, "signedOutAccess/update", { signUpPage: false });
       await expectForbidden(app, cookie, "security/events", {});
       await expectForbidden(app, cookie, "updater/status", {});
       await expectForbidden(app, cookie, "updater/check", {});
@@ -2900,6 +2928,16 @@ describeWithDatabase("API authorization and resource isolation", () => {
         provider: "openrouter",
         modelId: "anthropic/claude-haiku-5.5",
         apiKey: "fake-key",
+      });
+      await expectForbidden(app, cookie, "mcp/defaultClients/get", {});
+      await expectForbidden(app, cookie, "mcp/defaultClients/save", {
+        issuer: "https://auth.example.test",
+        clientId: "fake-client",
+        clientSecret: "fake-client-secret",
+        servers: ["https://mcp.example.test"],
+      });
+      await expectForbidden(app, cookie, "mcp/defaultClients/remove", {
+        issuer: "https://auth.example.test/",
       });
     }
   });

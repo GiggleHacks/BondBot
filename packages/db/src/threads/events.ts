@@ -19,6 +19,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange } from "../bots/roster-changes.js";
 import {
   followRosterChanges,
@@ -38,6 +39,12 @@ import {
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
+import type { RoutineItemNote } from "../runs/routine-items.js";
+import {
+  finalizeRoutineItems,
+  lockRoutineItemScope,
+  prepareRoutineItemCommit,
+} from "../runs/routine-items.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -58,6 +65,7 @@ import {
   mapProductEvent,
   notifyCommittedEvent,
   notifyRealtime,
+  publishTransientRealtime,
 } from "./event-stream.js";
 import { readMessageBlocks } from "./message-blocks.js";
 import type { RunLease } from "./messages.js";
@@ -104,6 +112,11 @@ export interface AppendEventInput {
   allowCancelledRun?: boolean;
   /** The executing attempt's lease; a superseded attempt cannot write. Never serialized. */
   lease?: RunLease;
+  /**
+   * Broadcast directly via realtime fanout / `pg_notify` without persisting to `events` or
+   * locking `threads.nextEventSeq`. Used for high-frequency streaming updates.
+   */
+  ephemeral?: boolean;
 }
 
 /** Exact transient lifecycle payloads only: unrelated thread metadata must survive. */
@@ -137,6 +150,7 @@ export interface ThreadEvents {
   followOrganizationChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
   answerRunInput(input: AnswerRunInput): Promise<boolean>;
   append(input: AppendEventInput): Promise<ProductEvent>;
+  publishTransient?(input: AppendEventInput): Promise<ProductEvent>;
   claimSteering(input: ClaimSteeringInput): Promise<ClaimedSteeringMessage[]>;
   clearThread(input: ClearThreadInput): Promise<ClearThreadResult>;
   answerTakeoverRequest(input: AnswerTakeoverRequestInput): Promise<boolean>;
@@ -146,7 +160,9 @@ export interface ThreadEvents {
   /** Tells followers about a committed event. Never rejects: failures are only logged. */
   notify(threadId: string, seq: number, firstResponseRunId?: string): Promise<void>;
   pauseRunForInput(input: PauseRunForInput): Promise<FinalizeRunResult | false>;
-  pauseRunForTakeover(input: PauseRunForTakeover): Promise<boolean | { continuationRunId: string }>;
+  pauseRunForTakeover(
+    input: PauseRunForTakeover,
+  ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
 }
@@ -157,6 +173,8 @@ export interface ClearThreadInput {
   /** Event author and the bot-scoped target for one-to-one chats. */
   botId: string;
   groupId?: string;
+  /** The member whose private chat with the bot this is; only they clear it. */
+  memberUserId?: string;
 }
 
 export interface ClearThreadResult {
@@ -189,6 +207,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Steps may carry their tool and kept calls; they are stored apart from the blocks. */
         blocks: MessageBlock[];
         markUnread?: boolean;
+        routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
         transcript?: string;
       }
@@ -283,6 +302,7 @@ export function createThreadEvents(
       publishOrganizationChange(prisma, realtime, organizationId, alsoUserIds),
     answerRunInput: (input) => answerRunInput(prisma, input, realtime, options.runSecretWriter),
     append: (input) => appendEvent(prisma, input, realtime, options.analytics),
+    publishTransient: (input) => publishTransientEvent(prisma, input, realtime, options.analytics),
     claimSteering: (input) => claimSteering(prisma, input),
     clearThread: (input) => clearThread(prisma, input, realtime),
     answerTakeoverRequest: (input) => answerTakeoverRequest(prisma, input, realtime),
@@ -316,7 +336,11 @@ export async function clearThread(
       where: {
         id: input.threadId,
         spaceId: input.spaceId,
-        ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId }),
+        ...(input.groupId
+          ? { groupId: input.groupId }
+          : input.memberUserId
+            ? { memberBotId: input.botId, memberUserId: input.memberUserId }
+            : { botId: input.botId }),
       },
       // Takes the thread's row lock, as every message writer does; nothing in it changes.
       data: { nextMessageSeq: { increment: 0 } },
@@ -528,6 +552,7 @@ export async function sendUserMessage(
                 trigger: true,
                 status: true,
                 userId: true,
+                leaseFence: true,
                 sourceMessage: { select: { id: true, blocks: true } },
               },
             })
@@ -614,6 +639,19 @@ export async function sendUserMessage(
               : {}),
           },
         });
+        if (!held && input.trigger === "messaging" && busy.status === "waiting_takeover") {
+          // A fresh same-conversation chat reply can run a screen-restricted turn while the user
+          // still holds the screen; preserve any existing retry delay and never answer takeover.
+          await tx.run.updateMany({
+            where: {
+              id: busy.id,
+              status: "waiting_takeover",
+              leaseFence: busy.leaseFence,
+              wakeAt: null,
+            },
+            data: { wakeAt: new Date() },
+          });
+        }
         await tx.message.update({ where: { id: message.id }, data: { runId: busy.id } });
       }
       if (
@@ -621,6 +659,8 @@ export async function sendUserMessage(
         !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
       )
         throw new SendClaimLostError();
+      // After the claim, so a caller's own chat check reports a move first.
+      await assertBotChatOpen(tx, input.threadId);
       const event = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -663,12 +703,54 @@ export async function sendUserMessage(
   };
 }
 
+const EPHEMERAL_STREAM_TYPES = new Set<ProductEvent["type"]>([
+  "thread.progress",
+  "thread.meta",
+  "computer.command",
+]);
+
+/**
+ * Publishes a transient streaming event (`thread.progress`, `thread.meta`, `computer.command`)
+ * directly via realtime fanout / `pg_notify` without locking `threads` or inserting into `events`.
+ * Falls back to durable persistence when realtime is absent or the payload exceeds `pg_notify` limits.
+ */
+export async function publishTransientEvent(
+  prisma: PrismaClient,
+  input: AppendEventInput,
+  realtime?: RealtimeFanout,
+  analytics?: ProductAnalytics,
+): Promise<ProductEvent> {
+  if (realtime && EPHEMERAL_STREAM_TYPES.has(input.type)) {
+    isActivityEvent(input);
+    const payload = sanitizeJsonValue(input.payload);
+    const event: ProductEvent = {
+      id: createRowId(),
+      spaceId: input.spaceId,
+      threadId: input.threadId,
+      botId: input.botId,
+      seq: 0,
+      type: input.type,
+      runId: input.runId,
+      createdAt: new Date().toISOString(),
+      payload,
+      ephemeral: true,
+    };
+    if (await publishTransientRealtime(realtime, event)) {
+      return event;
+    }
+  }
+  return appendEvent(prisma, { ...input, ephemeral: false }, realtime, analytics);
+}
+
 export async function appendEvent(
   prisma: PrismaClient,
   input: AppendEventInput,
   realtime?: RealtimeFanout,
   analytics?: ProductAnalytics,
 ): Promise<ProductEvent> {
+  if (input.ephemeral && realtime && EPHEMERAL_STREAM_TYPES.has(input.type)) {
+    return publishTransientEvent(prisma, input, realtime, analytics);
+  }
   const event = await insertEventAlone(prisma, input);
   if (
     input.runId &&
@@ -699,7 +781,7 @@ async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
   const { runId, lease } = input;
   if (input.type === "run.cancelled" && !runId) throw new RunHistoryWriteError();
   // Unpaired UTF-16 surrogates (e.g. a split emoji high half) are invalid JSON for Postgres.
-  const payload = sanitizeJsonValue(input.payload) as Record<string, unknown>;
+  const payload = sanitizeJsonValue(input.payload);
   const row = {
     id: createRowId(),
     spaceId: input.spaceId,
@@ -826,7 +908,13 @@ async function finalizeRunOnce(
   firstResponse: boolean;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
+  const routineItems = await prepareRoutineItemCommit(
+    prisma,
+    input.spaceId,
+    input.outcome === "completed" ? input.routineItemNotes : undefined,
+  );
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: { startedAt: Date | null; userId: string } | undefined;
     try {
@@ -925,6 +1013,8 @@ async function finalizeRunOnce(
       });
       firstResponse = response.firstResponse;
     }
+    if (itemScope && routineItems)
+      await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,

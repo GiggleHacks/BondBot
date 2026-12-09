@@ -1,19 +1,18 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
-import { app, dialog, Menu } from "electron";
+import { app, BrowserWindow, dialog, Menu, powerMonitor } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
-  destroySetupWindow,
   isSetupSaveInProgress,
   leftBehindStopSettled,
   showSetupWindow,
-  switchToSavedServer,
 } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
 import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
+import { switchServer } from "./server-switch.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -78,7 +77,7 @@ async function runMenuUpdateCheck() {
     });
   }
 }
-export async function installUpdate() {
+export async function installUpdate(options?: { silent?: boolean }) {
   if (desktop.desktopUpdater.state().phase !== "ready") return desktop.desktopUpdater.state();
   desktop.quitting = true;
   await leftBehindStopSettled();
@@ -88,11 +87,29 @@ export async function installUpdate() {
     app.quit();
     return desktop.desktopUpdater.state();
   }
-  const state = await desktop.desktopUpdater.install();
+  const state = await desktop.desktopUpdater.install(options);
   // A failed install stays ready for retry but reports a message. Restore normal
   // window behavior while the user keeps working after that failure.
   if (state.phase !== "ready" || state.message !== null) desktop.quitting = false;
   return state;
+}
+const AWAY_SECONDS = 3 * 60;
+/**
+ * A downloaded update installs itself, and the app reopens, once nobody is using it: every window
+ * is hidden or minimized, or the computer has been idle a few minutes. One try per version.
+ */
+export function installUpdateWhenAway() {
+  let tried: string | null = null;
+  setInterval(() => {
+    const state = desktop.desktopUpdater.state();
+    if (state.phase !== "ready" || desktop.quitting || tried === state.availableVersion) return;
+    const onScreen = BrowserWindow.getAllWindows().some(
+      (win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
+    );
+    if (onScreen && powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return;
+    tried = state.availableVersion;
+    void installUpdate({ silent: true });
+  }, 60_000).unref();
 }
 /** Keeps the menu item's label and the Dock or taskbar progress bar in step with the updater. */
 export function followUpdateState(rebuildMenu: () => void) {
@@ -165,21 +182,8 @@ function changeServerMenuItem(
         label: new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: false,
-        click: () => {
-          const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
-          void switchToSavedServer(server).then((result) => {
-            // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
-            rebuildMenu();
-            if (result.ok) return;
-            // Setup would show the server still in use; the failure belongs to the one picked.
-            if (!setupWasOpen) destroySetupWindow();
-            void dialog.showMessageBox({
-              type: "warning",
-              message: new URL(server.serverUrl).host,
-              detail: result.error ?? "",
-            });
-          });
-        },
+        // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+        click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
       { label: t("Add Server…"), ...openSetup },

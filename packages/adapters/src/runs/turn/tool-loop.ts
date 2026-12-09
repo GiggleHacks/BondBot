@@ -85,6 +85,40 @@ export function advanceOverLimitActionCalls(count: number, name: string, args: u
   return actionCount > MAX_ACTIONS_PER_CALL ? count + 1 : 0;
 }
 
+/**
+ * A run of calls that keep succeeding gets a nudge to batch, wait or change approach each time
+ * it grows by this many calls, before the similar limit stops it. A failing repeat gets none: it
+ * stops far sooner, at the identical limit.
+ */
+export const LOOP_GUARD_NUDGE_EVERY = 8;
+
+/**
+ * How many nudges the streak has earned (0 when it is short or failing) and which repeat it is.
+ * The caller sends one when the level rises and keeps the level, so a streak that breaks and
+ * grows again is nudged again.
+ */
+export function loopGuardNudge(streak: LoopGuardStreak): {
+  level: number;
+  kind: "identical" | "similar" | "same_result";
+  count: number;
+} {
+  const identical = streak.count;
+  const similar = streak.shapeCount ?? 0;
+  const sameResult = streak.sameResultCount ?? 0;
+  const count = Math.max(identical, similar, sameResult);
+  const kind =
+    sameResult === count && sameResult > similar
+      ? "same_result"
+      : identical >= similar
+        ? "identical"
+        : "similar";
+  const level =
+    (streak.failures ?? 0) > 0 || count >= MAX_CONSECUTIVE_SIMILAR_TOOL_CALLS
+      ? 0
+      : Math.floor(count / LOOP_GUARD_NUDGE_EVERY);
+  return { level, kind, count };
+}
+
 /** The longer of the two runs, for the stop message. */
 export function toolCallStreakLength(streak: ToolCallStreak): number {
   return Math.max(streak.count, streak.shapeCount ?? 0);

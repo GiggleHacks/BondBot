@@ -216,7 +216,11 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           finalFocus={previewButton}
           className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
         >
-          <FilePreview {...props} closeButtonRef={closeButton} />
+          <FilePreview
+            {...props}
+            closeButtonRef={closeButton}
+            onClose={() => setPreviewOpen(false)}
+          />
         </DialogContent>
       </Dialog>
     </>
@@ -229,7 +233,11 @@ function FilePreview({
   name,
   mimeType,
   closeButtonRef,
-}: ArtifactFileCardProps & { closeButtonRef: RefObject<HTMLButtonElement | null> }) {
+  onClose,
+}: ArtifactFileCardProps & {
+  closeButtonRef: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+}) {
   const { t } = useLingui();
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [state, setState] = useState<
@@ -310,7 +318,7 @@ function FilePreview({
                 setDownloadError(null);
                 try {
                   if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);
-                  else await downloadArtifact(target, artifactId, name, mimeType);
+                  else await downloadArtifact(target, artifactId, name);
                 } catch {
                   setDownloadError(t`Could not download ${name}. Try again.`);
                 }
@@ -369,7 +377,7 @@ function FilePreview({
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} />
+          <SandboxedHtmlViewer html={state.text} title={name} onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (

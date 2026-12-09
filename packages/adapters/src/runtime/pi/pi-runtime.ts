@@ -8,7 +8,7 @@ import type {
   Message,
   Model,
 } from "@earendil-works/pi-ai";
-import { validateToolArguments } from "@earendil-works/pi-ai";
+import { normalizeContext, validateToolArguments } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
   AgentRunRequest,
@@ -45,6 +45,7 @@ import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
 } from "../../runs/assembly/run-replies.prompt.js";
+import { finishCheckContinuationPrompt } from "../../runs/turn/finish-check.prompt.js";
 import { runToolCallIds, uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import {
@@ -61,6 +62,12 @@ import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { withModelServerCheck } from "./models/pi-model-server-check.js";
+import {
+  checkFinish,
+  FINISH_CHECK_MAX_TOKENS,
+  finishCheckLaterMessages,
+  finishCheckSteps,
+} from "./pi-finish-check.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   ANSWERED_ON_RESUME,
@@ -121,6 +128,7 @@ import {
   createQueue,
   describeToolActivity,
   maxToolCallsPerTurn,
+  PartialParallelToolBatchCoordinator,
   redactAskUserDetailInMessage,
   releaseToolCallBudget,
   toAgentTools,
@@ -288,7 +296,7 @@ export class PiAgentRuntime implements AgentRuntime {
           config: request.model,
           models,
           model: completionModel,
-          cardMaxTokens: cardOutputCeiling(model),
+          cardMaxTokens: cardOutputCeiling(model, selectedModel.hasCardCeiling),
           apiKey,
           credentials: selectedModel.credentials,
         };
@@ -327,6 +335,7 @@ export class PiAgentRuntime implements AgentRuntime {
           pausePending: false,
           pendingShells: [],
           modelResponses: 0,
+          batchCoordinator: new PartialParallelToolBatchCoordinator(),
         };
         resumeHost = host;
         const allTools = toAgentTools(toolDefs, host);
@@ -757,18 +766,23 @@ export class PiAgentRuntime implements AgentRuntime {
                   ),
                 }
               : undefined;
-            if (!request.claimSteering) return update;
-            if (
+            const ending =
               turnSignal?.aborted ||
               isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,
                 terminatedReply,
                 toolCallBudgetExceeded: host.toolCallBudget.exceeded,
-              })
-            )
-              return update;
+              });
+            // The run's own notes, such as a loop-guard nudge, go first, before any steering.
+            const notes = ending
+              ? []
+              : (request.claimRunNotes?.() ?? []).map(
+                  (text): Message => ({ role: "user", content: text, timestamp: Date.now() }),
+                );
+            const withNotes = notes.length > 0 ? { ...update, messages: notes } : update;
+            if (!request.claimSteering || ending) return withNotes;
             const steering = await request.claimSteering([...seenSteeringIds]);
-            if (steering.length === 0) return update;
+            if (steering.length === 0) return withNotes;
             seenSteeringIds.push(...steering.map((item) => item.id));
             for (const item of steering) {
               representedHistoryIds.add(item.messageId);
@@ -799,7 +813,7 @@ export class PiAgentRuntime implements AgentRuntime {
             // Returned rather than steered: Pi polls its steering queue once per turn before
             // this hook runs, and skips the poll after it when that one found a message, such
             // as a finished shell's output. Returned messages always go into the next request.
-            return { ...update, messages };
+            return { ...update, messages: [...notes, ...messages] };
           },
           initialState: {
             systemPrompt,
@@ -876,6 +890,10 @@ export class PiAgentRuntime implements AgentRuntime {
           queue.push({ type: "text", text });
         };
         let toolWorkPendingFinal = false;
+        // Automatic continuations after a finish check found the request unfinished.
+        let finishContinuations = 0;
+        // This run's messages start here; a restored turn's earlier steps count too.
+        const runMessagesStart = restored ? 0 : history.length;
         // Text streamed before this point is tool-turn narration. Only text after
         // it counts as the final reply, including when the completed message omits it.
         let streamedBeforePendingFinal = 0;
@@ -1006,7 +1024,78 @@ export class PiAgentRuntime implements AgentRuntime {
               }
             }
           }
+          const finishCheck = request.finishCheck;
+          if (
+            finishCheck &&
+            event.type === "turn_end" &&
+            mode === "main" &&
+            finishContinuations < finishCheck.maxContinuations &&
+            event.message.role === "assistant" &&
+            event.message.stopReason === "stop" &&
+            !messageHasToolCall(event.message) &&
+            toolCalls > 0 &&
+            !toolWorkPendingFinal &&
+            !host.pausePending &&
+            terminatedReply === undefined &&
+            !host.toolCallBudget.exceeded &&
+            !joinCutReply &&
+            !limitContinuation &&
+            !outputCutFailed &&
+            !turnSignal?.aborted &&
+            !signal.aborted &&
+            !agent.hasQueuedMessages()
+          ) {
+            const answer = assistantText(event.message).trim();
+            if (answer && !/\bNO_RESPONSE\b/.test(answer)) {
+              const target = activeStreamTarget;
+              const verdict = await checkFinish(
+                (context, checkSignal) =>
+                  fallbackState.stream(target, normalizeContext(context), {
+                    apiKey:
+                      hasBackups || computer
+                        ? (target.credentials?.accessToken ?? target.apiKey)
+                        : apiKey,
+                    signal: checkSignal,
+                    maxTokens: FINISH_CHECK_MAX_TOKENS,
+                  }),
+                {
+                  request: finishCheck.request,
+                  // A restored turn's messages include older chat, which is not "later".
+                  later: restored
+                    ? []
+                    : finishCheckLaterMessages(agent.state.messages.slice(runMessagesStart)),
+                  steps: finishCheckSteps(agent.state.messages.slice(runMessagesStart)),
+                  answer,
+                  continuations: finishContinuations,
+                },
+                { timeoutMs: finishCheck.timeoutMs, signal, runId: request.runId },
+              );
+              if (
+                verdict?.verdict === "continue" &&
+                verdict.missing &&
+                !signal.aborted &&
+                !host.pausePending
+              ) {
+                finishContinuations += 1;
+                agent.followUp({
+                  role: "user",
+                  content: finishCheckContinuationPrompt(
+                    verdict.missing,
+                    finishContinuations,
+                    finishCheck.maxContinuations,
+                  ),
+                  timestamp: Date.now(),
+                });
+              }
+            }
+          }
           if (event.type === "message_end" && event.message.role === "assistant") {
+            const assistantToolCalls = event.message.content.flatMap((part) =>
+              part.type === "toolCall"
+                ? [{ id: part.id, name: part.name, arguments: part.arguments }]
+                : [],
+            );
+            host.batchCoordinator?.prepareBatch(assistantToolCalls, tools);
             const text = assistantText(event.message);
             // The completed text can hold more of a continuation than arrived as deltas, so its
             // repeat of the cut reply is judged on all of it.

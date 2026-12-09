@@ -1,4 +1,5 @@
 import type { RakazoDesktop, RakazoSetup } from "@rakazo/contracts";
+import type { HostBridgeApi } from "../host-bridge.js";
 import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
 
 /**
@@ -86,12 +87,56 @@ type Desktop = { [Key in keyof RakazoDesktop]-?: NonNullable<RakazoDesktop[Key]>
 export const ipcChannels = {
   "desktop.appIcon.get": appPageLive<Desktop["appIcon"]["get"]>(),
   "desktop.appIcon.set": appPage<Desktop["appIcon"]["set"]>(false),
+  "desktop.auth.clearLogin": appPage<NonNullable<Desktop["auth"]>["clearLogin"]>(undefined),
+  "desktop.auth.getSavedLogin": appPage<NonNullable<Desktop["auth"]>["getSavedLogin"]>(null),
+  "desktop.auth.markSignedOut": appPage<NonNullable<Desktop["auth"]>["markSignedOut"]>(undefined),
+  "desktop.auth.rememberEmail": appPage<NonNullable<Desktop["auth"]>["rememberEmail"]>(false),
+  "desktop.auth.saveLogin": appPage<NonNullable<Desktop["auth"]>["saveLogin"]>(false),
+  "desktop.auth.signInWithSaved": appPage<NonNullable<Desktop["auth"]>["signInWithSaved"]>({
+    ok: false,
+    error: "Desktop auth is unavailable.",
+  }),
   "desktop.badge.set": appPage<Desktop["badge"]["set"]>(false),
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),
   "desktop.device.setAllowed": appPage<Desktop["device"]["setAllowed"]>(null),
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
+  "desktop.hostBridge.auditLog": appPage<HostBridgeApi["auditLog"]>([]),
+  "desktop.hostBridge.authorizePath": appPage<HostBridgeApi["authorizePath"]>({
+    ok: false,
+    error: "Local Host Bridge is unavailable.",
+  }),
+  "desktop.hostBridge.enable": appPage<HostBridgeApi["enable"]>({
+    enabled: false,
+    allowedPaths: [],
+    allowedCommands: [],
+    activeSessionGrants: 0,
+  }),
+  "desktop.hostBridge.listDirectory": appPage<HostBridgeApi["listDirectory"]>({
+    ok: false,
+    error: "Local Host Bridge is unavailable.",
+  }),
+  "desktop.hostBridge.readFile": appPage<HostBridgeApi["readFile"]>({
+    ok: false,
+    error: "Local Host Bridge is unavailable.",
+  }),
+  "desktop.hostBridge.revoke": appPage<HostBridgeApi["revoke"]>({
+    enabled: false,
+    allowedPaths: [],
+    allowedCommands: [],
+    activeSessionGrants: 0,
+  }),
+  "desktop.hostBridge.runCommand": appPage<HostBridgeApi["runCommand"]>({
+    ok: false,
+    error: "Local Host Bridge is unavailable.",
+  }),
+  "desktop.hostBridge.status": appPage<HostBridgeApi["status"]>({
+    enabled: false,
+    allowedPaths: [],
+    allowedCommands: [],
+    activeSessionGrants: 0,
+  }),
   "desktop.locale.set": appPage<Desktop["locale"]["set"]>(undefined),
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
   "desktop.monitoring.enabled": appPage<Desktop["monitoring"]["enabled"]>(false),
@@ -103,13 +148,22 @@ export const ipcChannels = {
   "desktop.pageApps.uninstall": appPage<Desktop["pageApps"]["uninstall"]>(false),
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
   "desktop.server.change": appPage<NonNullable<Desktop["server"]>["change"]>(undefined),
+  "desktop.server.setFace":
+    appPage<NonNullable<NonNullable<Desktop["server"]>["setFace"]>>(undefined),
   "desktop.server.list": appPage<NonNullable<NonNullable<Desktop["server"]>["list"]>>([]),
+  "desktop.server.remove": appPage<NonNullable<NonNullable<Desktop["server"]>["remove"]>>({
+    ok: false,
+  }),
   "desktop.server.switchTo": appPage<NonNullable<NonNullable<Desktop["server"]>["switchTo"]>>({
     ok: false,
   }),
+  "desktop.server.saved": appPage<NonNullable<NonNullable<Desktop["server"]>["saved"]>>([]),
+  "desktop.server.switch":
+    appPage<NonNullable<NonNullable<Desktop["server"]>["switch"]>>(undefined),
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
   "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),
+  "desktop.tray.setRecentBots": appPage<Desktop["tray"]["setRecentBots"]>(undefined),
   "desktop.update.check": appPageLive<Desktop["update"]["check"]>(),
   "desktop.update.download": appPageLive<Desktop["update"]["download"]>(),
   "desktop.update.install": appPageLive<Desktop["update"]["install"]>(),

@@ -8,6 +8,7 @@ import {
   BONDBOT_GITHUB_BRANCH,
   BONDBOT_GITHUB_OWNER,
   BONDBOT_GITHUB_REPO,
+  compareBondbotSemver,
   composeUpArgv,
   isBondbotVersionNewer,
   parseBondbotVersionFile,
@@ -207,21 +208,7 @@ export function mountBondbotRoutes(
         options?.apiHealthUrl ??
         process.env.BONDBOT_API_HEALTH_URL?.trim() ??
         "http://api:3100/health";
-      const healthRes = await bestEffort(
-        "probe running api version",
-        fetchImpl(healthUrl, { cache: "no-store", signal: AbortSignal.timeout(5_000) }),
-      );
-      if (healthRes?.ok) {
-        const healthBody =
-          (await bestEffort(
-            "parse api health json",
-            healthRes.json() as Promise<{ version?: unknown }>,
-          )) ?? null;
-        if (typeof healthBody?.version === "string") {
-          currentApiVersion =
-            parseBondbotVersionFile(`BONDBOT_API_VERSION = "${healthBody.version}"`) ?? null;
-        }
-      }
+      currentApiVersion = await probeRunningApiVersion(fetchImpl, healthUrl);
     }
 
     if (currentUiVersion === null && currentApiVersion === null) {
@@ -279,6 +266,17 @@ export function mountBondbotRoutes(
     try {
       await deps.withRunLock(async () => {
         const sourceDir = path.join(deps.config.deployDir, SOURCE_DIR_NAME);
+        const beforeVersions = await readCheckoutVersions(sourceDir);
+        const beforeHead = (await pathExists(path.join(sourceDir, ".git")))
+          ? await readHeadSha(sourceDir)
+          : null;
+        if (beforeVersions.uiVersion === null && beforeVersions.apiVersion === null) {
+          beforeVersions.apiVersion = await probeRunningApiVersion(
+            fetch,
+            process.env.BONDBOT_API_HEALTH_URL?.trim() ?? "http://api:3100/health",
+          );
+        }
+
         await syncSourceCheckout(sourceDir);
 
         const [shortSha, targetVersions] = await Promise.all([
@@ -287,6 +285,24 @@ export function mountBondbotRoutes(
         ]);
         const targetUiVersion = targetVersions.uiVersion ?? job.targetUiVersion;
         const targetApiVersion = targetVersions.apiVersion;
+
+        const downgradeError = describeDowngrade(beforeVersions, {
+          uiVersion: targetUiVersion,
+          apiVersion: targetApiVersion,
+        });
+        if (downgradeError) {
+          if (beforeHead) {
+            await bestEffort(
+              "restore pre-downgrade checkout",
+              deps.run("git", ["reset", "--hard", beforeHead], {
+                cwd: sourceDir,
+                timeoutMs: 30_000,
+              }),
+            );
+          }
+          throw new UpdateFailure(downgradeError, "");
+        }
+
         job = {
           ...job,
           targetCommit: shortSha,
@@ -528,7 +544,46 @@ export function mountBondbotRoutes(
     };
   }
 
+  async function probeRunningApiVersion(
+    fetchImpl: typeof fetch,
+    healthUrl: string,
+  ): Promise<string | null> {
+    const healthRes = await bestEffort(
+      "probe running api version",
+      fetchImpl(healthUrl, { cache: "no-store", signal: AbortSignal.timeout(5_000) }),
+    );
+    if (!healthRes?.ok) return null;
+    const healthBody =
+      (await bestEffort(
+        "parse api health json",
+        healthRes.json() as Promise<{ version?: unknown }>,
+      )) ?? null;
+    if (typeof healthBody?.version !== "string") return null;
+    return parseBondbotVersionFile(`BONDBOT_API_VERSION = "${healthBody.version}"`) ?? null;
+  }
+
   return { checkAndApplyBondbotUpdate };
+}
+
+function describeDowngrade(
+  before: { uiVersion: string | null; apiVersion: string | null },
+  target: { uiVersion: string | null; apiVersion: string | null },
+): string | null {
+  if (
+    before.uiVersion &&
+    target.uiVersion &&
+    compareBondbotSemver(target.uiVersion, before.uiVersion) < 0
+  ) {
+    return `Refusing to downgrade BondBot UI from v${before.uiVersion} to v${target.uiVersion}.`;
+  }
+  if (
+    before.apiVersion &&
+    target.apiVersion &&
+    compareBondbotSemver(target.apiVersion, before.apiVersion) < 0
+  ) {
+    return `Refusing to downgrade BondBot API from v${before.apiVersion} to v${target.apiVersion}.`;
+  }
+  return null;
 }
 
 class UpdateFailure extends Error {

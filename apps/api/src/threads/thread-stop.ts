@@ -10,6 +10,7 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   parseMessagingCommand,
+  runStatusSources,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -165,7 +166,7 @@ export function cancelThreadRuns(
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const where = { ...work, status: { in: [...ACTIVE_RUN_STATUSES] } };
+    const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
     const cancelled = routineRun
       ? await cancelRunsInTransaction(

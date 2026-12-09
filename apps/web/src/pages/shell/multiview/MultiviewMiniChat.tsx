@@ -6,19 +6,17 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
+import { chatThreadKey, composerDraftKey, shownBotThreadId } from "@rakazo/core";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowUp, ChevronDown, ChevronUp, ExternalLink, Square } from "lucide-react";
-import type { ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { useMemo, useRef, useState } from "react";
-import {
-  composerDraftKey,
-  readComposerDraft,
-  writeComposerDraft,
-} from "../../../lib/composer/composer-draft";
+import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent, RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { readComposerDraft, writeComposerDraft } from "../../../lib/composer/composer-draft";
+import { chatSurfaceTokens } from "../../../lib/preferences/chat-bubble-colors";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
-import { useUserBubble } from "../use-active-chat";
+import { useChatBubbleColors } from "../use-active-chat";
 import {
   MULTIVIEW_DEFAULT_CHAT_HEIGHT,
   MULTIVIEW_MAX_CHAT_HEIGHT,
@@ -63,7 +61,7 @@ function levelChatHeights(divider: Element, height: number): LevelHeight[] {
  * takes arrow keys; with `fill` it is the tile's whole chat column.
  * Reuses `Transcript` so live streaming, tool steps, and inline cards stay identical.
  */
-export function MultiviewMiniChat({
+export const MultiviewMiniChat = memo(function MultiviewMiniChat({
   bot,
   rpc,
   meId,
@@ -192,9 +190,15 @@ export function MultiviewMiniChat({
     }),
     [],
   );
-  const userBubble = useUserBubble(bot);
-  const draftKey = composerDraftKey({ botId: bot.id });
+  const { userBubble, botBubble, chatBackground } = useChatBubbleColors();
+  const draftKey = chatThreadKey(
+    composerDraftKey({ botId: bot.id }),
+    shownBotThreadId(bot.id, view.activeSnapshot, bot.threadId),
+  );
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  useEffect(() => {
+    setDraft(readComposerDraft(draftKey));
+  }, [draftKey]);
   function editDraft(text: string) {
     setDraft(text);
     writeComposerDraft(draftKey, text);
@@ -290,6 +294,7 @@ export function MultiviewMiniChat({
 
   return (
     <div
+      style={chatSurfaceTokens(chatBackground) as CSSProperties | undefined}
       className={cn(
         "flex min-h-0 flex-col bg-background/95",
         fill ? "flex-1" : "border-t border-border/70",
@@ -409,6 +414,7 @@ export function MultiviewMiniChat({
               unreadAfterSeq={null}
               loadingOlder={loadingOlder}
               userBubble={userBubble}
+              botBubble={botBubble}
               speakingMessageId={null}
               onLoadOlder={handlers.onLoadOlder}
               onOpenBot={handlers.onOpenBot}
@@ -489,4 +495,4 @@ export function MultiviewMiniChat({
       </div>
     </div>
   );
-}
+});

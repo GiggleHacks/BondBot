@@ -40,6 +40,8 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
+import { exportChat } from "../threads/chat-export.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -202,6 +204,12 @@ export function threadsRoutes(ctx: RouterContext) {
           input.includePeerRuns,
           input.includePeerReceipts,
         );
+      }),
+      exportMarkdown: authed.threads.exportMarkdown.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return exportChat(deps.prisma, context.actor.spaceId, target);
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -392,12 +400,17 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const contextBotId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
         if (!contextBotId) throw new IsolationError();
+        const memberUserId =
+          target.kind === "bot" && target.bot.thread?.memberUserId
+            ? target.bot.thread.memberUserId
+            : undefined;
         const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
           await deps.events.clearThread({
             spaceId: context.actor.spaceId,
             threadId: target.threadId,
             botId: contextBotId,
             ...(target.kind === "group" ? { groupId: target.groupId } : {}),
+            ...(memberUserId ? { memberUserId } : {}),
           });
         await Promise.all(
           cancelledRunIds.map((runId) => deps.jobs.cancel(runJobKey(runId)).catch(() => undefined)),
@@ -412,11 +425,14 @@ export function threadsRoutes(ctx: RouterContext) {
             deps.artifacts.remove(storageKey, removal).catch(() => undefined),
           ),
         );
-        await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
+        // Semantic history is kept per bot, not per chat, and a private chat never adds to it.
+        if (!memberUserId)
+          await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
         return { ok: true as const };
       }),
       followUp: authed.threads.followUp.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
         if (target.kind === "bot") {
           await assertTeachingSendAllowed(deps.prisma, context.actor.spaceId, target.botId);
           const sent = await deps.events.sendUserMessage({
@@ -590,6 +606,7 @@ export function threadsRoutes(ctx: RouterContext) {
           callId: input.callId,
           from: ["ringing"],
           status: input.outcome,
+          userId: context.actor.userId,
         });
         if (declined?.status !== input.outcome)
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });
@@ -700,6 +717,7 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        assertShownThread(target, input.expectedThreadId);
         return answerCard(context.actor, target.threadId, input);
       }),
       answerToolQuestion: authed.threads.answerToolQuestion.handler(async ({ context, input }) => {
@@ -740,14 +758,21 @@ export function threadsRoutes(ctx: RouterContext) {
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
         async ({ context, input }) => {
-          const { externalConversationId, previousPolicy, ...policy } = input;
+          const { externalConversationId, previousPolicy, botId, ...policy } = input;
           return createExternalConversationRepos(deps.prisma).updatePolicy(
             context.actor,
             externalConversationId,
             policy,
             previousPolicy,
+            botId,
           );
         },
+      ),
+      botChoices: authed.externalConversations.botChoices.handler(({ context, input }) =>
+        createExternalConversationRepos(deps.prisma).botChoices(
+          context.actor,
+          input.externalConversationId,
+        ),
       ),
       asks: authed.externalConversations.asks.handler(async ({ context, input }) => {
         const { threadId, title } = await createExternalConversationRepos(deps.prisma).ownThread(

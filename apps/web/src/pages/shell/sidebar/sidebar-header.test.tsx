@@ -5,16 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { SidebarHeader } from "./sidebar-header";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 vi.mock("../app-rail", () => ({ useAppRail: () => false }));
 vi.mock("../../../components/BondBotMark", () => ({ BondBotMark: () => <span>mark</span> }));
 vi.mock("../../../components/WindowChrome", () => ({
   WindowChrome: () => <span data-testid="window-chrome" />,
+}));
+vi.mock("../../../components/IconTooltip", () => ({
+  IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../bots/bot-picker", () => ({ BotCreatePicker: () => null }));
 

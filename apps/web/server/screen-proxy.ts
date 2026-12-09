@@ -5,7 +5,6 @@ import tls from "node:tls";
 import type { ScreenProxyTarget } from "@rakazo/core/node/screen-capability";
 import {
   isScreenProxyTarget,
-  SCREEN_RECHECK_MS,
   SCREEN_TARGET_ENDPOINT,
   SCREEN_UNCONFIRMED_MAX_MS,
 } from "@rakazo/core/node/screen-capability";
@@ -13,6 +12,13 @@ import { SCREEN_PROBE_PARAM } from "@rakazo/core/screen-reconnect";
 import WebSocket, { createWebSocketStream } from "ws";
 
 const TUNNEL_HANDSHAKE_TIMEOUT_MS = 10_000;
+/** Recheck active screen sessions every 15s instead of 1s (15x less /api/internal/screen-target traffic). */
+export const SMART_SCREEN_RECHECK_MS = 15_000;
+/** Allow riding out one missed 15s recheck plus grace before revoking as unconfirmed. */
+export const SMART_SCREEN_UNCONFIRMED_MAX_MS = Math.max(
+  SCREEN_UNCONFIRMED_MAX_MS,
+  SMART_SCREEN_RECHECK_MS + 10_000,
+);
 
 /**
  * The computer is untrusted, so only what noVNC's pages and socket need reaches it. Anything else,
@@ -265,9 +271,15 @@ export function watchScreenAuthorization(
     confirmedAt?: number;
     /** When the capability runs out, on the wall clock it was sealed with. */
     expiresAt?: number;
+    /** Interval between authorization rechecks (defaults to 15s). */
+    recheckMs?: number;
+    /** Max duration without a confirmed check before revoking (defaults to 25s). */
+    unconfirmedMaxMs?: number;
     onUnavailable?: (consecutive: number) => void;
   } = {},
 ) {
+  const recheckMs = options.recheckMs ?? SMART_SCREEN_RECHECK_MS;
+  const unconfirmedMaxMs = options.unconfirmedMaxMs ?? SMART_SCREEN_UNCONFIRMED_MAX_MS;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
   let unconfirmed: ReturnType<typeof setTimeout>;
@@ -290,7 +302,7 @@ export function watchScreenAuthorization(
     clearTimeout(unconfirmed);
     unconfirmed = setTimeout(
       () => end("unconfirmed_window"),
-      Math.max(0, sentAt + SCREEN_UNCONFIRMED_MAX_MS - performance.now()),
+      Math.max(0, sentAt + unconfirmedMaxMs - performance.now()),
     );
     unconfirmed.unref?.();
   };
@@ -312,7 +324,7 @@ export function watchScreenAuthorization(
       options.onUnavailable?.(unavailable);
     }
     // The next check starts only once this one has ended.
-    timer = setTimeout(tick, SCREEN_RECHECK_MS);
+    timer = setTimeout(tick, recheckMs);
     timer.unref?.();
   };
   confirm(options.confirmedAt ?? performance.now());
@@ -322,7 +334,7 @@ export function watchScreenAuthorization(
     expiry = setTimeout(() => end("expired"), left);
     expiry.unref?.();
   }
-  timer = setTimeout(tick, SCREEN_RECHECK_MS);
+  timer = setTimeout(tick, recheckMs);
   timer.unref?.();
   return stop;
 }

@@ -1,27 +1,17 @@
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@rakazo/contracts";
+import { hasLab } from "@rakazo/contracts";
 import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import type { Ref } from "react";
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { BondbotUpdateProvider } from "../components/bondbot-update/BondbotUpdateProvider";
-import { IncomingCall } from "../components/call/IncomingCall";
-import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
-import { PageViewHost } from "../components/pages/PageViewHost";
-import { GlobalVpnSwitchPrompts } from "../components/vpn/VpnSwitchPromptBanner";
 import { authClient } from "../lib/auth/auth";
+import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
@@ -37,6 +27,7 @@ import { useBackLayer } from "../lib/use-back-layer";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import { BotUsageLine } from "./shell/bots/bot-usage-line";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
+import { markPendingFocusBot } from "./shell/bots/create-bot-in-space";
 import { createBotWithVpn } from "./shell/bots/create-bot-with-vpn";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
@@ -52,23 +43,18 @@ import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import type { PendingVpnChoice } from "./shell/computer-vpn-control";
-import { ShellComputerOverlay } from "./shell/computers/shell-computer-overlay";
 import { ShellComputerPanel } from "./shell/computers/shell-computer-panel";
-import { TeamComputerVpnChoice } from "./shell/computers/team-computer-vpn-choice";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { useShellViewModes } from "./shell/computers/use-shell-view-modes";
-import { HostComputerPrompt } from "./shell/host-computer-prompt";
-import { KeyboardShortcutsDialog } from "./shell/keyboard-shortcuts-dialog";
+import { useFleetShell } from "./shell/fleet/FleetShellHost";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { rightPanelStorageKey } from "./shell/right-panel-state";
-import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
-import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
-import { isApplePlatform } from "./shell/shell-shortcuts";
+import { useShellDialogs } from "./shell/shell-dialogs";
+import { ShellModalsHost } from "./shell/shell-modals-host";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
 import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
 import type { BulkDialogState } from "./shell/sidebar/bulk-bot-dialogs";
-import { BulkDialogsHost } from "./shell/sidebar/bulk-bot-dialogs";
 import { ShellSidebar } from "./shell/sidebar/shell-sidebar";
 import { BotsSidebarLayout } from "./shell/sidebar/sidebar-layout";
 import { SidebarRoster } from "./shell/sidebar/sidebar-roster";
@@ -88,7 +74,6 @@ import {
   useSpaceRosterSeed,
 } from "./shell/sidebar/use-space-roster";
 import { useSpaceEpoch } from "./shell/space-switch";
-import { TimezonePrompt, withSavedTimezone } from "./shell/timezone-prompt";
 import { useActiveChat } from "./shell/use-active-chat";
 import { useBotCall } from "./shell/use-bot-call";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
@@ -204,6 +189,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
   const pages = usePagesForChat();
+  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     userId,
     isMobile: isMobileSidebar,
@@ -214,6 +200,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botSections,
     searchQuery: search.query,
     now: snoozeNow,
+    openSpaceChat: openSpaceChatRef,
   });
   const allSidebarBots = useMemo(() => {
     const byId = new Map<string, BulkBotTarget>();
@@ -257,8 +244,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     () => allSidebarBots.filter((bot) => bulk.selectedIds.has(bot.id)),
     [allSidebarBots, bulk.selectedIds],
   );
-  const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
-    useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
+  const {
+    inGroup,
+    routeChat,
+    active,
+    activeGroup,
+    activeBotId,
+    activeGroupId,
+    userBubble,
+    botBubble,
+    chatBackground,
+  } = useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
   const { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot } =
     useShellViewModes({ inGroup, hasActiveBot: Boolean(active), navigate, setMobileSidebarOpen });
   const multiview = useMultiviewTiles({
@@ -269,10 +265,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   });
   const computerState = useComputerState({
     rpc,
-    panel,
+    panel: multiviewOpen ? null : panel,
     activeId: active?.id,
     activeBotId,
-    docked: screenDockActive,
+    docked: screenDockActive && !multiviewOpen,
   });
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
   const botNames = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
@@ -285,6 +281,17 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     onOpenBotVpn: openBot,
   });
   const [teamVpnChoice, setTeamVpnChoice] = useState<PendingVpnChoice | null>(null);
+  const [enteringBatch, setEnteringBatch] = useState<{
+    bots: ReadonlyMap<string, number>;
+    key: number;
+    durationMs: number;
+  } | null>(null);
+  useTimeout(
+    () => setEnteringBatch(null),
+    enteringBatch ? enteringBatch.durationMs : null,
+    enteringBatch?.key,
+  );
+  const enteringBots = enteringBatch?.bots;
   // On a phone, the Back gesture closes the newest open layer instead of leaving the app.
   useBackLayer(multiviewOpen, () => multiviewOpenPreference.set(false), isMobileSidebar);
   // The chat list is the phone's home screen, so it is not a Back layer (see useMobileSidebar).
@@ -292,7 +299,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useBackLayer(computerOpen, () => setComputerOpen(false), isMobileSidebar);
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
-  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const rosterSignals = useSpaceBootstrap({
     roster,
     thread,
@@ -373,6 +379,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     markBotReadIfVisible: read.markBotReadIfVisible,
     markGroupReadOnReply: read.markGroupReadOnReply,
     meId: userId,
+    enabled: !multiviewOpen,
   });
   const {
     editorProps: routineEditorProps,
@@ -556,7 +563,16 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
-  const { computerBot, openComputer } = computerControls;
+  const { openComputer } = computerControls;
+  const fleetShell = useFleetShell({
+    bots,
+    vpn,
+    multiview,
+    openBot,
+    openSpaceChat,
+    openComputer,
+    currentSpaceId: bootstrapMe?.spaceId ?? shellSpaceId ?? undefined,
+  });
   const composer = useComposerActions({
     rpc,
     pageSession: pages.session,
@@ -579,7 +595,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     clearReadBoundary: read.clearReadBoundary,
     flushPendingBrowserNotifications,
   });
-  const { sending, sendError, stopRun } = composer;
+  const { stopRun } = composer;
   const routineList = useRoutineList({
     rpc,
     queries,
@@ -677,13 +693,53 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     navigate(`/app/${bot.id}`);
     setPanel(null);
   }
+  function triggerCreatedBotsFx(created: readonly Bot[]) {
+    if (created.length === 0) return;
+    setEnteringBatch((current) => ({
+      bots: new Map(created.map((bot, index) => [bot.id, index])),
+      key: (current?.key ?? 0) + 1,
+      durationMs: 600 + created.length * 90,
+    }));
+    playBotCreateSounds(created.length);
+  }
 
-  async function createBot(input: CreateBotDialogInput, client: RpcClient) {
-    const isFirstBot = botsRef.current.length === 0;
-    const bot = await createBotWithVpn(client, input, vpn.refreshVpn);
-    openCreatedBot(bot);
+  async function createBot(
+    inputs: CreateBotDialogInput[],
+    client: RpcClient,
+    onItemCreated?: (index: number) => void,
+  ) {
+    const targetSpaceId = inputs[0]?.spaceId;
+    const revision = navigationRevision.current;
+    const created: Bot[] = [];
+    try {
+      for (let i = 0; i < inputs.length; i += 1) {
+        const bot = await createBotWithVpn(client, inputs[i]!, vpn.refreshVpn);
+        created.push(bot);
+        if (!targetSpaceId) roster.addCreatedBot(bot);
+        onItemCreated?.(i);
+      }
+    } catch (error) {
+      if (created.length > 0) {
+        void bestEffort("refresh bots after partial create", refreshBots());
+      }
+      throw error;
+    }
+    const primary = created[0];
     dialogs.setCreateBotOpen(false);
-    await composer.startFocusPrompt(bot.id, isFirstBot);
+    if (targetSpaceId) {
+      if (primary && navigationRevision.current === revision) {
+        markPendingFocusBot(primary.id);
+        openSpaceChat(targetSpaceId, `/app/${primary.id}`);
+      }
+      return;
+    }
+    if (primary) {
+      openCreatedBot(primary);
+    }
+    triggerCreatedBotsFx(created);
+    if (primary) {
+      await composer.startFocusPrompt(primary.id);
+    }
     await bestEffort("refresh bots after creating one", refreshBots());
   }
 
@@ -718,22 +774,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       className="relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
       {...swipeHandlers}
     >
-      <ComputerUpdateProgress
-        onCompleted={() => {
-          if (active) void refreshThread(active.id);
-        }}
-      />
-      {bootstrapMe !== undefined ? (
-        <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
-      ) : null}
-      {userId && bootstrapMe ? (
-        <TimezonePrompt
-          key={userId}
-          userId={userId}
-          timezone={bootstrapMe.timezone}
-          onSaved={(me, adopted) => setBootstrapMe((prev) => withSavedTimezone(prev, me, adopted))}
-        />
-      ) : null}
       <ShellSidebar
         scrollRef={attachSidebarScrollRef}
         isMobile={isMobileSidebar}
@@ -782,6 +822,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             activeSnapshot={activeSnapshot}
             vpn={vpn}
             bulk={bulk}
+            enteringBots={enteringBots}
             onDropFilesOnChat={(target, files) => {
               void composer.sendFilesToTarget(target, files, {
                 recordingSkillBotId: recordingSkill ? active?.id : undefined,
@@ -829,6 +870,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onToggleMultiview={toggleMultiview}
         bulk={bulk}
         hasSelectableBots={orderedVisibleBotIds.length > 0}
+        fleetShell={fleetShell}
       />
 
       <ShellChatArea
@@ -839,6 +881,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         chatPreferences={chatPreferences}
         multiview={multiview}
         userBubble={userBubble}
+        botBubble={botBubble}
+        chatBackground={chatBackground}
         active={active}
         activeGroup={activeGroup}
         inGroup={inGroup}
@@ -896,20 +940,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         roster={roster}
       />
 
-      <PageViewHost />
-      <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
-      <IncomingCall
-        bots={[]}
-        transcribe={false}
-        onAnswered={(botId) => navigate(`/app/${botId}`)}
-      />
-
-      <TeamComputerVpnChoice
-        vpn={vpn}
-        choice={teamVpnChoice}
-        onClose={() => setTeamVpnChoice(null)}
-      />
-
       <ShellSidePanel
         rpc={rpc}
         panel={panel}
@@ -927,6 +957,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onCoversChat={setPanelCoversChat}
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
+        computerStatus={computerState.computer}
         vpn={vpn}
         computerUsage={
           active ? (
@@ -934,7 +965,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           ) : null
         }
         computerPanel={
-          active ? (
+          active && !multiviewOpen ? (
             <ShellComputerPanel
               active={active}
               computerControls={computerControls}
@@ -953,120 +984,65 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />
 
-      <Suspense fallback={null}>
-        <ShellDialogs
-          dialogs={dialogs}
-          rpc={rpc}
-          bots={bots}
-          activeId={active?.id}
-          activeGroupId={activeGroup?.id}
-          alive={alive}
-          navigate={navigate}
-          setPanel={setPanel}
-          refreshBots={refreshBots}
-          closeMobileSidebar={() => setMobileSidebarOpen(false)}
-          createBot={createBot}
-          botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
-          vpn={vpn.overview?.supported ? vpn : undefined}
-          discardChatAttachments={composer.discardThreadAttachments}
-          clearOpenThread={thread.clearOpenThread}
-          deleteRoutineDialogProps={deleteRoutineDialogProps}
-          paletteActions={paletteActions}
-        />
-        <AppOverlays
-          overlay={overlay}
-          setOverlay={setOverlay}
-          activeBotId={activeBotId.current}
-          stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
-          messagingEnabled={messagingSurfaceEnabled}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
-        />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <SettingsOverlays
-          rpc={rpc}
-          queries={queries}
-          overlay={overlay}
-          setOverlay={setOverlay}
-          settingsSpace={settingsSpace}
-          showSettings={settingsSpaceId === null || Boolean(settingsSpace)}
-          spaces={spaces}
-          renameSpace={renameSpace}
-          removeSpace={removeSpace}
-          leftSpace={leftSpace}
-          refreshSpaces={() => refreshBots()}
-          alive={alive}
-          user={session.data?.user}
-          refetchSession={() => session.refetch({ query: { disableCookieCache: true } })}
-          bootstrapMe={bootstrapMe}
-          setBootstrapMe={setBootstrapMe}
-          messagingEnabled={messagingSurfaceEnabled}
-          peerConversation={peerConversation}
-          setPeerConversation={setPeerConversation}
-          active={active}
-          peerBot={view.resolveBot}
-          openNewSpace={() => dialogs.setNewSpaceOpen(true)}
-          vpn={vpn}
-          botNames={botNames}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
-        />
-      </Suspense>
-
-      <BulkDialogsHost
-        dialog={bulkDialog}
-        activeSpaceId={bootstrapMe?.spaceId}
-        voiceTranscribe={Boolean(voiceStatus?.transcribe)}
+      <ShellModalsHost
+        dialogs={dialogs}
         rpc={rpc}
-        onClose={() => setBulkDialog(null)}
-        onCompleted={async (options) => {
-          await refreshBots(options?.includeArchived);
-          if (options?.clearSelection !== false) bulk.clearSelection();
-        }}
+        queries={queries}
+        roster={roster}
+        composer={composer}
+        thread={thread}
+        active={active}
+        activeGroupId={activeGroup?.id}
+        activeBotId={activeBotId.current}
+        alive={alive}
+        navigate={navigate}
+        setPanel={setPanel}
+        closeMobileSidebar={() => setMobileSidebarOpen(false)}
+        createBot={createBot}
+        openCreatedBot={openCreatedBot}
+        openBot={openBot}
+        vpn={vpn}
+        teamVpnChoice={teamVpnChoice}
+        onCloseTeamVpnChoice={() => setTeamVpnChoice(null)}
+        deleteRoutineDialogProps={deleteRoutineDialogProps}
+        paletteActions={paletteActions}
+        overlay={overlay}
+        setOverlay={setOverlay}
+        messagingSurfaceEnabled={messagingSurfaceEnabled}
+        settingsSpace={settingsSpace}
+        showSettings={settingsSpaceId === null || Boolean(settingsSpace)}
+        renameSpace={renameSpace}
+        removeSpace={removeSpace}
+        leftSpace={leftSpace}
+        user={session.data?.user}
+        refetchSession={() => session.refetch({ query: { disableCookieCache: true } })}
+        peerConversation={peerConversation}
+        setPeerConversation={setPeerConversation}
+        peerBot={view.resolveBot}
+        botNames={botNames}
+        bulkDialog={bulkDialog}
+        setBulkDialog={setBulkDialog}
+        bulk={bulk}
+        voiceTranscribe={Boolean(voiceStatus?.transcribe)}
+        shortcutsOpen={shortcutsOpen}
+        setShortcutsOpen={setShortcutsOpen}
+        composerModelPicker={chatPreferences.composerModelPicker}
+        computerState={computerState}
+        computerControls={computerControls}
+        inGroup={inGroup}
+        multiviewOpen={multiviewOpen}
+        recordingSkill={recordingSkill}
+        teachBusy={teachBusy}
+        composerRunning={composerRunning}
+        stopTeaching={stopTeaching}
+        refreshActiveTeaching={refreshActiveTeaching}
+        userId={userId}
+        refreshThread={refreshThread}
+        fleetShell={fleetShell}
       />
-
-      <KeyboardShortcutsDialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
-        dictation={false}
-        modelPicker={chatPreferences.composerModelPicker}
-      />
-
-      {computerOpen && computerBot ? (
-        <ShellComputerOverlay
-          key={computerBot.id}
-          ownsChat={computerBot.id === active?.id || (inGroup && !multiviewOpen)}
-          refreshBots={refreshBots}
-          {...computerControls.screenProps}
-          screenBotId={computerState.screenBotId ?? null}
-          bot={computerBot}
-          computerViewport={computerState.computerViewport}
-          recordingSkill={recordingSkill}
-          teachBusy={teachBusy}
-          hasControl={computerControls.hasControl}
-          composerRunning={composerRunning}
-          sending={sending}
-          sendError={sendError}
-          onStopTeaching={stopTeaching}
-          onStopRun={() => void stopRun()}
-          onRelease={computerControls.releaseComputer}
-          onTakeControl={() => void openComputer(computerBot.id, true)}
-          onStart={() => void openComputer(computerBot.id)}
-          onRefreshTeaching={refreshActiveTeaching}
-          onClose={() => setComputerOpen(false)}
-        />
-      ) : null}
     </BotsSidebarLayout>
   );
 
-  // Render nothing until the first bot list lands so the chat chrome does not flash a bot-less state.
   return (
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (

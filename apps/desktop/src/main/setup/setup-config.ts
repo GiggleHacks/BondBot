@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import type {
+  DesktopServerFace,
   DesktopServerSummary,
   DesktopSetup,
   DesktopStackProbeResponse,
 } from "@rakazo/contracts";
 import { parseServerHeaders } from "@rakazo/contracts";
 import { isLoopbackHost, normalizeServerUrl } from "@rakazo/contracts/network-host";
+import { isAbortError, isTimeoutError } from "@rakazo/core";
 import { t } from "../i18n.js";
 
 /** Managed desktop origin; development keeps its usual web/API ports. */
@@ -174,6 +176,20 @@ export function serversAfterSwitch(
     .slice(0, MAX_SAVED_SERVERS);
 }
 
+/** Existing servers setup can offer again: the current one first, never the hosted cloud. */
+export function rememberedServers(
+  current: DesktopSetup | null,
+  saved: readonly DesktopSetup[],
+  cloudUrl: string,
+): DesktopSetup[] {
+  return [...(current === null ? [] : [current]), ...saved].filter(
+    (server, index, all) =>
+      server.mode === "existing" &&
+      server.serverUrl !== cloudUrl &&
+      all.findIndex((other) => other.serverUrl === server.serverUrl) === index,
+  );
+}
+
 export function serializeSetup(setup: DesktopSetup, servers: readonly DesktopSetup[] = []): string {
   return `${JSON.stringify(servers.length > 0 ? { ...setup, servers } : setup, null, 2)}\n`;
 }
@@ -208,8 +224,7 @@ export function resolveStartupTarget(input: {
 
 /** Turns a network failure into something a person can act on. */
 export function probeFailureMessage(error: unknown): string {
-  const name = error instanceof Error ? error.name : "";
-  if (name === "TimeoutError" || name === "AbortError") {
+  if (isTimeoutError(error) || isAbortError(error)) {
     return t("Timed out reaching that address.");
   }
 
@@ -406,6 +421,7 @@ export function listConnectedServers(
   current: DesktopSetup | null,
   saved: readonly DesktopSetup[],
   isWarm?: (serverUrl: string) => boolean,
+  faces?: ReadonlyMap<string, DesktopServerFace>,
 ): DesktopServerSummary[] {
   const byUrl = new Map<string, DesktopSetup>();
   const activeUrl =
@@ -432,6 +448,7 @@ export function listConnectedServers(
       mode: entry.mode,
       active,
       warm: !active && Boolean(isWarm?.(entry.serverUrl)),
+      ...(faces?.has(entry.serverUrl) ? { face: faces.get(entry.serverUrl) } : {}),
     };
   });
 }
