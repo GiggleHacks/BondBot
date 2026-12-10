@@ -248,10 +248,30 @@ export async function setSupervisorHomeVpn(
   };
   if (!res.ok) {
     throw new ORPCError(res.status === 400 ? "BAD_REQUEST" : "INTERNAL_SERVER_ERROR", {
-      message: body.error ?? `Supervisor VPN update failed (${res.status})`,
+      message: supervisorVpnMessage(
+        res.status,
+        body.error,
+        "Supervisor VPN update failed",
+        "update",
+      ),
     });
   }
   return body;
+}
+
+/**
+ * A supervisor refusal (4xx) explains itself to the member. A failure (5xx) can carry raw VPN
+ * manager output such as iptables stderr or host paths, so it is logged and not shown.
+ */
+export function supervisorVpnMessage(
+  status: number,
+  detail: string | undefined,
+  fallback: string,
+  operation: string,
+): string {
+  if (status < 500 && detail) return detail;
+  if (detail) getLogger().warn("supervisor vpn request failed", { operation, status, detail });
+  return `${fallback} (${status})`;
 }
 
 export interface SupervisorVpnRotateResponse {
@@ -300,7 +320,12 @@ export async function rotateSupervisorHomeVpn(
           ? "BAD_REQUEST"
           : "INTERNAL_SERVER_ERROR";
     throw new ORPCError(code, {
-      message: body.error ?? `Supervisor VPN rotation failed (${res.status})`,
+      message: supervisorVpnMessage(
+        res.status,
+        body.error,
+        "Supervisor VPN rotation failed",
+        "rotate",
+      ),
     });
   }
   return body;
@@ -331,7 +356,12 @@ export async function clearSupervisorVpnCooldown(
   const body = (await res.json().catch(() => ({}))) as { cleared?: boolean; error?: string };
   if (!res.ok) {
     throw new ORPCError(res.status === 400 ? "BAD_REQUEST" : "INTERNAL_SERVER_ERROR", {
-      message: body.error ?? `VPN cooldown clear failed (${res.status})`,
+      message: supervisorVpnMessage(
+        res.status,
+        body.error,
+        "VPN cooldown clear failed",
+        "cooldown",
+      ),
     });
   }
   return { ok: true, cleared: Boolean(body.cleared) };
