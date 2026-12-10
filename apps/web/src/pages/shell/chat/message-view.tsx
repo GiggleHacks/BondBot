@@ -146,6 +146,7 @@ export const MessageView = memo(function MessageView({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
   showToolActivity,
   onReply,
@@ -204,6 +205,7 @@ export const MessageView = memo(function MessageView({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
@@ -844,6 +846,7 @@ export const MessageView = memo(function MessageView({
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
+                    onOpenApprovalSettings={onOpenApprovalSettings}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}

@@ -905,10 +905,16 @@ export function mountVoiceNoteRoutes(
         }
         // Validate and persist companions before queuing so processing never races or ships without them.
         await saveVoiceNoteCompanions(deps, actor, row, c.req.raw);
-        await deps.prisma.voiceNote.update({
-          where: { id: row.id },
+        // Conditional, so a second "complete" that raced this one cannot pull a note that is
+        // already transcribing (or done) back to queued and have it processed twice.
+        const { count } = await deps.prisma.voiceNote.updateMany({
+          where: { id: row.id, status: "uploading" },
           data: { status: "queued", error: null },
         });
+        if (count === 0) {
+          const now = await find(actor, clientIdOf(c));
+          return c.json({ id: now.id, status: now.status }, 202);
+        }
         await changed(actor.spaceId);
       }
       if (row.status !== "done") {

@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type {
   AgentHomeStore,
   ArtifactStore,
@@ -18,7 +19,12 @@ import {
   FleetInboxResolveRequestSchema,
   RunCompiledSkillInputSchema,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, fallbackProfilesAfterSwitch, isApprovalAskBlock } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  fallbackProfilesAfterSwitch,
+  isApprovalAskBlock,
+} from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerToolQuestion,
@@ -47,6 +53,19 @@ import type { RouterDeps } from "../router.js";
 import { listCompiledSkills, runCompiledSkill, saveCompiledSkill } from "./fleet-skills.js";
 import { requestBodyLimit } from "./request-body-limit.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "./rpc-route.js";
+
+/**
+ * The reason shown for an inbox item that could not be resolved. This route's own refusals are
+ * plain Errors and client errors; anything else (database, network) is logged, not shown.
+ */
+export function fleetResolveError(error: unknown): string {
+  if (error instanceof ClientError) return error.message;
+  if (error instanceof ORPCError && error.status < 500) return error.message;
+  if (error instanceof Error && Object.getPrototypeOf(error) === Error.prototype)
+    return error.message;
+  getLogger().warn("fleet inbox item failed", { error: String(error) });
+  return "Could not resolve this item. Try again.";
+}
 
 const PREVIEW_CACHE_TTL_MS = 900;
 const PREVIEW_CACHE_MAX_ENTRIES = 128;
@@ -691,10 +710,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           resolved += 1;
         }
       } catch (error) {
-        failed.push({
-          id: itemId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+        failed.push({ id: itemId, error: fleetResolveError(error) });
       }
     }
 

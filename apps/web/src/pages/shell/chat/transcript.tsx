@@ -130,6 +130,7 @@ export const Transcript = memo(function Transcript({
   onOpenImportSetup,
   onOpenAgentImport,
   onConnectModel,
+  onOpenApprovalSettings,
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -193,6 +194,7 @@ export const Transcript = memo(function Transcript({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   onOpenAgentImport?: () => void;
   onConnectModel?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
@@ -910,6 +912,7 @@ export const Transcript = memo(function Transcript({
                         onReleaseComputer={onReleaseComputer}
                         onOpenImportSetup={onOpenImportSetup}
                         onOpenAgentImport={onOpenAgentImport}
+                        onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
                         onReply={onReply}

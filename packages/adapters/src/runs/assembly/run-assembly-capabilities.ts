@@ -99,6 +99,7 @@ import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import { runBrowserRouting } from "./run-browser-routing.js";
 import { lazyRunComputer } from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
@@ -110,7 +111,7 @@ export async function startTurnModel(
   parts: { saved: SavedTurn; records: RunRecords },
 ) {
   const { deps, run, runId, workerId, fence, attempt, secrets: runSecrets } = hold;
-  const { pinnedComputerFailure, pinnedComputerModels } = parts.saved;
+  const { pinnedTurnFailure, pinnedTurnModels } = parts.saved;
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
@@ -123,7 +124,7 @@ export async function startTurnModel(
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
-    !pinnedComputerModels &&
+    !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     !(
       (await modelCreditBillingEnabled(deps)) &&
@@ -134,14 +135,14 @@ export async function startTurnModel(
     )
       ? pinnedModelCredentialError(modelChoice, overrideCredential)
       : undefined;
-  const selected = pinnedComputerModels
+  const selected = pinnedTurnModels
     ? {
-        provider: pinnedComputerModels.main.provider,
-        id: pinnedComputerModels.main.id,
-        thinkingLevel: pinnedComputerModels.main.thinkingLevel,
+        provider: pinnedTurnModels.main.provider,
+        id: pinnedTurnModels.main.id,
+        thinkingLevel: pinnedTurnModels.main.thinkingLevel,
         credential: null,
-        connectionId: pinnedComputerModels.main.connectionId,
-        fixedPersonalConnection: pinnedComputerModels.main.fixedPersonalConnection,
+        connectionId: pinnedTurnModels.main.connectionId,
+        fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
       }
     : selectConfiguredModel({
         override: modelChoice,
@@ -174,8 +175,8 @@ export async function startTurnModel(
       });
     }
   };
-  if (pinnedComputerFailure || lockedTurnError) {
-    await failRunBeforeModel((pinnedComputerFailure ?? lockedTurnError)!, !lockedTurnError);
+  if (pinnedTurnFailure || lockedTurnError) {
+    await failRunBeforeModel((pinnedTurnFailure ?? lockedTurnError)!, !lockedTurnError);
     return;
   }
   if (pinError) {
@@ -183,7 +184,7 @@ export async function startTurnModel(
     return;
   }
   if (
-    !pinnedComputerModels &&
+    !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     (selected.provider !== modelChoice.modelProvider || selected.id !== modelChoice.modelId)
   ) {
@@ -214,7 +215,7 @@ export async function startTurnModel(
       adminSettings: settings,
       thinkingLevel: selected.thinkingLevel,
     },
-    pinnedComputerModels,
+    pinnedTurnModels,
     backups,
     registerRunSecrets,
   );
@@ -253,6 +254,7 @@ export async function prepareRunComputer(
   if (!bot.computer) throw new Error("Bot has no computer");
   const storedComputer = bot.computer;
   const computerMode = parseComputerMode(storedComputer.scope);
+  const prepareBrowserRouting = runBrowserRouting(hold, parts.records, context, computerMode);
   const artifacts = deps.artifacts;
   const recentFilesInput = {
     context,
@@ -290,6 +292,7 @@ export async function prepareRunComputer(
         storedComputer.id,
         run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
       );
+      await prepareBrowserRouting(computer);
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
       if (artifacts) {
@@ -457,12 +460,8 @@ export async function resolveRunCapabilities(
 ) {
   const { browser } = services;
   const { deps, run, runId } = hold;
-  const {
-    checkpointModelResolver,
-    pinnedComputerModels,
-    resolveCheckpointModel,
-    storedTurnCheckpoint,
-  } = parts.saved;
+  const { pinnedTurnModels, savedComputerMode, resolveCheckpointModel, storedTurnCheckpoint } =
+    parts.saved;
   const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
     parts.records;
   const { cloudAgentPromise } = parts.connected;
@@ -472,7 +471,7 @@ export async function resolveRunCapabilities(
   const { computerAvailable, graphical, modelSeesImages } = parts.computer;
   const paymentWallet = deps.paymentWallet;
   const chatMember = parts.records.privateMemberUserId;
-  const mainRunModel: AgentRunRequest["model"] = pinnedComputerModels?.main ?? {
+  const mainRunModel: AgentRunRequest["model"] = pinnedTurnModels?.main ?? {
     provider: runModelProvider,
     id: runModelId,
     ...(credential ? { connectionId: credential.id } : {}),
@@ -515,8 +514,8 @@ export async function resolveRunCapabilities(
           select: { status: true, checkpoint: true },
         })
       : Promise.resolve(null),
-    pinnedComputerModels?.computer !== undefined
-      ? Promise.resolve(pinnedComputerModels.computer)
+    pinnedTurnModels?.computer !== undefined
+      ? Promise.resolve(pinnedTurnModels.computer)
       : scripted || storedTurnCheckpoint || !graphical
         ? Promise.resolve(undefined)
         : resolveComputerRunModel(
@@ -601,7 +600,7 @@ export async function resolveRunCapabilities(
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
     modelSeesImages ||
-    Boolean(computerModel || checkpointModelResolver);
+    Boolean(computerModel || savedComputerMode);
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
   const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);

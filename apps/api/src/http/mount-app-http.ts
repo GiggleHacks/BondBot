@@ -29,6 +29,7 @@ import type { scimDirectory } from "../auth/directory-route.js";
 import { preventSessionResponseCaching, requestSessions } from "../auth/request-session.js";
 import { createAuthResponseAudit } from "../auth/security-audit.js";
 import { isTrustedOrigin } from "../auth/trusted-origins.js";
+import type { DeviceStore } from "../auth/user-devices.js";
 import { mountUserDeviceRoutes } from "../auth/user-devices.js";
 import { mountBillingRoutes } from "../billing/billing-webhook.js";
 import type { prepareMcpAuthorization } from "../bot-access/public-api-routes.js";
@@ -98,7 +99,7 @@ export interface MountAppHttpParams {
   billingProvider?: BillingProvider;
   directory: Awaited<ReturnType<typeof scimDirectory>>;
   pushTokens: RouterDeps["pushTokens"];
-  deviceSessions: { prisma: PrismaClient; devices: UserDevices };
+  deviceSessions: DeviceStore;
   meetings: MeetingServices["meetings"];
   meetingProvider: MeetingServices["provider"];
   meetingMedia?: { mount(app: Hono): void };
@@ -106,6 +107,7 @@ export interface MountAppHttpParams {
   userDeviceHub?: UserDeviceHub;
   userDevices?: UserDevices;
   userDeviceSecret: string;
+  browserEgressEnabled: boolean;
   messaging?: MessagingSurface;
   messagingInstallations?: RouterDeps["messagingInstallations"];
   messagingDelivery?: RouterDeps["messagingDelivery"];
@@ -146,6 +148,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     userDeviceHub,
     userDevices,
     userDeviceSecret,
+    browserEgressEnabled,
     messaging,
     messagingInstallations,
     messagingDelivery,
@@ -248,6 +251,8 @@ export async function mountAppHttp(params: MountAppHttpParams) {
       hub: userDeviceHub,
       devices: userDevices,
       forwardSecret: userDeviceSecret,
+      browserEgressEnabled,
+      publishSpaceChange: events.publishSpaceChange,
       pairingSecret: createHmac("sha256", env.encryptionKey)
         .update("rakazo:user-device-pair:v1")
         .digest("hex"),

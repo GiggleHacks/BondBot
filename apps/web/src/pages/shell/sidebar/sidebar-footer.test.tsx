@@ -140,7 +140,7 @@ it("keeps the account actions and links, with no apps pill beside them", async (
     "Mail",
     "Calendar",
     "Board",
-    "Collections",
+    "CRM",
     "Download Windows app",
     "Docs",
     "Changelog",

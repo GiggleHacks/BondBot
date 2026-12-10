@@ -218,6 +218,14 @@ export async function refreshComputerProvider(sandbox: SandboxProvider) {
 export class ConfiguredSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
   readonly rotateVpn?: SandboxProvider["rotateVpn"];
+  readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]> = async (
+    computer,
+    route,
+    context,
+  ) => {
+    const provider = await this.route(computer);
+    return (await provider.configureBrowserEgress?.(computer, route, context)) ?? false;
+  };
   private selection: ComputerProviderSelection = { provider: "default", settings: null };
   private selectionLoadedAt = 0;
   private selected?: SandboxProvider;

@@ -40,7 +40,7 @@ MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contr
 
 - File: /boot/config/rakazo-vpn-manager.py (host daemon, started from /boot/config/go). Backup: rakazo-vpn-manager.py.bak-20261121 (in /boot/config and here).
 - Why: a single slow/failed `curl` probe (every ~12s) flipped a computer to "blocked" in the UI while the tunnel was fine (seen on YouTuber1 under heavy load, 04:10 UTC).
-- Change: a computer shows "blocked" only after 3 probe failures in a row (FAIL_TOLERANCE); probe curl --max-time 6; each failed probe is logged to /var/log/rakazo-vpn-manager.log with the reason. Tunnel-down and kill switch (iptables) logic untouched; policy changes (set/reconcile) are never smoothed.
+- Change: a computer shows "blocked" only after 3 probe failures in a row (FAIL_TOLERANCE, pinned by a test since 2026-12-10); probe curl --max-time 6; failed probes are logged (first of each streak, then every 25th) to /var/log/rakazo-vpn-manager.log with the reason. Tunnel-down and kill switch (iptables) logic untouched; policy changes (set/reconcile) are never smoothed.
 - Re-apply / test: vpnfix-20261121/patch.py <orig> <new>; test.py <file> (10 checks). Restart: kill -TERM the python3 pid, then run the go-file line.
 - Known, not changed: apply_iptables_policies() flushes then re-adds the KS/MANGLE chains every loop (non-atomic), a millisecond-scale gap. Could be made atomic with iptables-restore.
 
@@ -54,6 +54,17 @@ MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contr
 - Migration applied by copying the migration folder into rakazo-migrate-1 and `docker start -a rakazo-migrate-1`.
 - Deploy used: api dist + changed src into rakazo-api-1, web dist into rakazo-web-1 and rakazo-api-1, routes.ts into rakazo-supervisor-1, restart each, then `docker commit rakazo-api-1 rakazo-voice:local` (tag brand-0.1.20-20261123). Rollback image: rakazo-voice:pre-audit-20261123; VPN manager backup /boot/config/rakazo-vpn-manager.py.bak-20261123 (and /mnt/user/appdata/rakazo/rakazo-vpn-manager.py.deployed-20261123).
 - Known pre-existing test failures (24, identical on the baseline): ArtifactFileCard, SettingsOverlay, SpaceSettingOverrides, bot-panel, bot-settings, chat-header, message-hover-actions, type-scale; api voice.test.ts (ElevenLabs transcribe). Pre-existing type errors: ModelSwitcher.tsx:55, lib/voice-note.ts:21.
+
+## 2026-12-10 sync audit: known issues left open (too risky for an unattended fix)
+
+- Host VPN daemon on cccbox is NOT redeployed by image deploys. /boot/config still runs the 2026-12-06 files (FAIL_TOLERANCE = 2, no profileless-lock reload fix). To update: back up /boot/config/rakazo*vpn*.py, copy infra/vpn-manager/{rakazo-vpn-manager.py,rakazo_vpn_http.py,rakazo_vpn_profiles.py,rakazo_vpn_tunnels.py} there, then restart as described under "2026-11-23 audit fixes" (SIGTERM the exact cmdline, rerun the go-file line). Run the tests on cccbox first: `python3 -m unittest discover -s infra/vpn-manager/test` (91 pass on Linux; 12 fail on Windows only).
+- vpn-manager: PUT /homes while STATE_CORRUPT rebuilds iptables from an empty state, dropping other bots' Kill Switch until reconcile. rotate holds the global LOCK across slow tunnel bring-up.
+- API: VPN changes for one computer are not serialised (the monitor can act on a stale vpnLocked; setVpn/rotate change the host before the database without a per-computer lock). removeVpnProfile can race a set that picks the same profile.
+- Adapters: the batch coordinator re-runs sibling side effects after checkpoint/resume, and coordinator siblings skip validateToolArguments / message ordering.
+- Auth: a PIN lockout survives a password reset.
+- Desktop: Host Bridge `runCommand` spawns a bare command name, which Windows resolves in the workspace folder first (a repo can plant git.exe); npm/pnpm .cmd shims fail with shell:false. Removing a saved server leaves its encrypted login in the persistent vault. The installer sync has no checksum.
+- Web: about 139 BondBot-only strings still use the Lingui macros (MultiviewTile/Workspace, bulk dialogs, bot-panel, create-bot-dialog...). Builds that run extract-template show English; a hot-patch that skips it shows message ids.
+- The bot computer image (rakazo-computer-sudo:local) was not rebuilt, so upstream's rakazo-browser-egress helper is not in it yet; per-bot browser egress needs that rebuild.
 
 ## Desktop default server comes from the build (2026-11-27)
 

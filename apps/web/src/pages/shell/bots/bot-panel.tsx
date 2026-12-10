@@ -54,6 +54,7 @@ import {
   SwitchRow,
   ToolsGroup,
 } from "./bot-settings-sections";
+import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InlineProfileField } from "./InlineProfileField";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
@@ -931,6 +932,7 @@ export function BotSettings({
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
+              {settingsOpen ? <BrowserRoutingSetting key={bot.id} botId={bot.id} /> : null}
               {changed.dailyCheckIns ? (
                 <SwitchRow
                   id={`${ids}-daily-check-ins`}

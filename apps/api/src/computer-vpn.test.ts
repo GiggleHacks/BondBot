@@ -6,6 +6,8 @@ import {
   endpointHost,
   fetchSupervisorVpnStatus,
   reconcileAllComputerVpns,
+  setSupervisorHomeVpn,
+  supervisorVpnMessage,
   visibleVpnProfiles,
 } from "./computer-vpn.js";
 
@@ -144,4 +146,46 @@ it("explains missing Docker computers in setup diagnostics when sandboxProvider 
   expect(status.setup?.dockerComputers).toBe(false);
   expect(status.setup?.canAutoInstall).toBe(false);
   expect(status.setup?.reason).toContain("SANDBOX_PROVIDER=docker");
+});
+
+describe("supervisor VPN errors", () => {
+  it("shows a supervisor refusal but hides raw failure output", () => {
+    expect(
+      supervisorVpnMessage(400, "Unknown VPN profile", "Supervisor VPN update failed", "update"),
+    ).toBe("Unknown VPN profile");
+    expect(
+      supervisorVpnMessage(
+        502,
+        "iptables-restore: line 4 failed in /boot/config/rakazo-vpn-manager.py",
+        "Supervisor VPN update failed",
+        "update",
+      ),
+    ).toBe("Supervisor VPN update failed (502)");
+    expect(supervisorVpnMessage(500, undefined, "VPN cooldown clear failed", "cooldown")).toBe(
+      "VPN cooldown clear failed (500)",
+    );
+  });
+
+  it("does not pass a 502 body from the supervisor to the member", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { error: "OSError: [Errno 2] /var/run/rakazo-vpn/vpn.sock" },
+          { status: 502 },
+        ),
+      ),
+    );
+    await expect(
+      setSupervisorHomeVpn(
+        {
+          sandboxProvider: "docker",
+          sandboxSupervisorUrl: "http://supervisor:7070",
+          sandboxSupervisorToken: "t",
+        },
+        "home-1",
+        { profile: "p1", locked: true },
+      ),
+    ).rejects.toThrow("Supervisor VPN update failed (502)");
+  });
 });

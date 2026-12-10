@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -51,7 +53,15 @@ describe("voice note button", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    act(() => root?.render(<Harness />));
+    i18n.load("en", {});
+    i18n.activate("en");
+    act(() =>
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          <Harness />
+        </I18nProvider>,
+      ),
+    );
   });
 
   afterEach(() => {
@@ -109,5 +119,14 @@ describe("voice note button", () => {
     act(() => vi.advanceTimersByTime(STRAY_TAP_MS + 100));
     act(() => talkRef!.release(TAP_MS + 500));
     expect(voiceNotes.stop).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends a key hold just past the tap threshold instead of leaving the mic on", () => {
+    expect(TAP_MS + 50).toBeLessThan(STRAY_TAP_MS);
+    act(() => talkRef!.startHeld());
+    act(() => vi.advanceTimersByTime(TAP_MS + 50));
+    act(() => talkRef!.release(TAP_MS + 50));
+    expect(voiceNotes.stop).toHaveBeenCalledWith(true);
+    expect(talkRef!.recording).toBeNull();
   });
 });

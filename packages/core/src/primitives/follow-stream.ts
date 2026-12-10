@@ -1,5 +1,20 @@
-import { isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
-import { connectionMonitor } from "../connection-status";
+import { isRetryableError, reconnectDelayMs, retryDelayMs } from "./retry-policy.js";
+
+/** Notified when any followed stream opens or closes, e.g. to show live connection health. */
+export interface StreamLifecycleObserver {
+  streamOpened(): void;
+  streamClosed(): void;
+}
+
+let streamObserver: StreamLifecycleObserver | undefined;
+
+/** Sets the one observer told about followed streams; returns a function that removes it. */
+export function observeFollowedStreams(observer: StreamLifecycleObserver): () => void {
+  streamObserver = observer;
+  return () => {
+    if (streamObserver === observer) streamObserver = undefined;
+  };
+}
 
 /** The first wait between failed stream opens, doubling per consecutive failure. */
 const OPEN_RETRY_BASE_MS = 1_000;
@@ -10,7 +25,7 @@ const OPEN_RETRY_MAX_MS = 30_000;
  * The wait before another stream open after `consecutiveFailures` opens failed in a row: the wait
  * the server asked for when it did, otherwise the jittered backoff.
  */
-export function streamOpenRetryMs(error: unknown, consecutiveFailures: number): number {
+function streamOpenRetryMs(error: unknown, consecutiveFailures: number): number {
   return retryDelayMs(
     error,
     Math.min(OPEN_RETRY_BASE_MS * 2 ** consecutiveFailures, OPEN_RETRY_MAX_MS),
@@ -38,7 +53,7 @@ export function followStream<T>(
       try {
         const stream = await open(controller.signal);
         opened = true;
-        connectionMonitor.streamOpened();
+        streamObserver?.streamOpened();
         for await (const frame of stream) {
           if (!active) return;
           onFrame(frame);
@@ -46,7 +61,7 @@ export function followStream<T>(
       } catch (cause) {
         failure = cause;
       } finally {
-        if (opened) connectionMonitor.streamClosed();
+        if (opened) streamObserver?.streamClosed();
         controller.abort();
       }
       if (!active) return;

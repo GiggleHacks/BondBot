@@ -1,6 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed } from "@rakazo/core";
+import { chatSnoozed, followStream } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { chatIsWatched } from "../../lib/chat/watched-chats";
@@ -13,7 +13,6 @@ import {
 } from "../../lib/platform/browser-notifications";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
-import { followStream } from "../../lib/query/follow-stream";
 import type { RpcClient } from "../../lib/query/rpc";
 import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
 import { chatSoundForAlert } from "../../lib/sounds/chat-sound-events";
@@ -180,6 +179,7 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          void spaceChanged("browserRouting");
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
           void organizationsChanged();

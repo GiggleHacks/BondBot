@@ -95,14 +95,19 @@ export function useHoldToTalk({
     [clear, showNotice],
   );
 
-  const submit = useCallback(() => {
+  const send = useCallback(() => {
     if (!recordingRef.current) return;
-    // A double tap's second half lands on the stop button; that is not "stop".
-    if (Date.now() - recordingRef.current.startedAt < STRAY_TAP_MS) return;
     clear();
     beforeStop.current?.(true);
     void voiceNotes.stop(true);
   }, [clear]);
+
+  const submit = useCallback(() => {
+    if (!recordingRef.current) return;
+    // A double tap's second half lands on the stop button; that is not "stop".
+    if (Date.now() - recordingRef.current.startedAt < STRAY_TAP_MS) return;
+    send();
+  }, [send]);
 
   const cancel = useCallback(() => {
     if (!recordingRef.current) return;
@@ -134,10 +139,12 @@ export function useHoldToTalk({
   const release = useCallback(
     (heldMs: number) => {
       if (!recordingRef.current || recordingRef.current.locked) return;
+      // A held key is never a stray tap: sending must not wait for STRAY_TAP_MS, or a hold
+      // between TAP_MS and STRAY_TAP_MS would leave the mic recording, unlocked, after release.
       if (heldMs < TAP_MS) lock();
-      else submit();
+      else send();
     },
-    [lock, submit],
+    [lock, send],
   );
 
   return {

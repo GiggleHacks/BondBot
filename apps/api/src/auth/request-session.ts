@@ -12,6 +12,14 @@ export function preventSessionResponseCaching(app: Hono) {
       c.header("cache-control", "no-store");
     });
   }
+  // BondBot's own per-member HTTP routes (fleet overview/inbox/skills, voice notes). A route that
+  // chose its own private caching (the 1s fleet screen preview) keeps it.
+  for (const path of ["/api/fleet/*", "/api/voice-notes", "/api/voice-notes/*"]) {
+    app.use(path, async (c, next) => {
+      await next();
+      if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store");
+    });
+  }
 }
 
 /**

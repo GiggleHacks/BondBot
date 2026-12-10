@@ -5,12 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type {
-  DesktopLocalStackState,
-  DesktopReachability,
-  DesktopSetup,
-  RakazoDesktopDevice,
-} from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -37,10 +32,10 @@ import { registerPersistentLoginIpc } from "./auth/persistent-login-ipc.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
-import { registerHostBridgeIpc } from "./host-bridge.js";
+import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
+import { registerHostBridgeIpc, revokeHostBridgeOnOriginChange } from "./host-bridge.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
-import type { IpcCaller } from "./ipc/ipc.js";
-import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { persistentProfileDir } from "./setup/persistent-profile.js";
 import { readServerFaces } from "./setup/server-faces.js";
@@ -171,6 +166,7 @@ import {
   emitServerListChanged,
   registerServerSwitcherIpc,
   revealSwitchedWindow,
+  safeUrlOrigin,
   takeWarmServerWindow,
 } from "./windows/server-switch.js";
 import { repairInstalledWindowsShortcuts } from "./windows/win-shortcut-repair.js";
@@ -484,7 +480,11 @@ function syncHostComputerAccess() {
 function commitPendingAppSwitch() {
   syncHostComputerAccess();
   commitServerSwitchWindow();
+  const target = desktop.mainWindow ? appWindowTargets.get(desktop.mainWindow) : undefined;
+  hostBridgeServerChanged?.(target ? safeUrlOrigin(target) : null);
 }
+/** Set once the Host Bridge is registered; revokes its grants when the app shows another server. */
+let hostBridgeServerChanged: ((origin: string | null) => void) | undefined;
 /**
  * Undo an open that could not be persisted. When a prior session exists, restore
  * it. On first run keep the connected window so the user can retry save.
@@ -645,6 +645,7 @@ app.whenReady().then(async () => {
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    confirmBrowserEgress,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
@@ -825,19 +826,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
-  const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
-    const state = origin === null ? null : desktop.userDevices?.state(origin);
-    return state ? { ...state, name: await deviceName() } : null;
-  };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
-  handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
-    if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
-  });
+  registerUserDeviceIpc();
   handleIpc(
     "desktop.locale.set",
     createLocaleHandler(
@@ -868,6 +857,7 @@ app.whenReady().then(async () => {
   registerPhoneAccessIpc(userStackDir);
   registerPageApps(userDataDir);
   const hostBridge = registerHostBridgeIpc(userDataDir);
+  hostBridgeServerChanged = revokeHostBridgeOnOriginChange(() => hostBridge.revoke());
   app.on("before-quit", () => {
     hostBridge.revoke();
   });
