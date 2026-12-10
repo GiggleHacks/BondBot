@@ -3,6 +3,15 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.27.2 / 1.29.2 (2026-12-10)  Upstream Rakazo 0.24 Sync & Audit Fixes
+
+- **Upstream Rakazo sync**: merged upstream Rakazo `main` up to `c7d372a1e` (desktop 0.24.0, 240 commits past the previous base), including per-bot browser egress routing, organization allowed domains, approval-period tracking for host computer access, and moving the followed-stream helper into `@rakazo/core`. BondBot's model/thinking controls, reasoning capture, VPN Kill Switch and plain-string UI rules are kept.
+- **Bots**: the per-call wrap-up guard that stops a turn at its tool-call budget works again (parallel calls could overshoot it).
+- **VPN**: a Kill Switch lock set without a profile now survives a VPN manager restart; a tunnel is marked blocked only after 3 failed checks in a row again; a changed tunnel no longer reuses its old probe result; supervisor `/vpn/*` request bodies are size-capped.
+- **Permissions & privacy**: only people who can change a bot's settings can switch, rotate or unlock its VPN; VPN switch prompts are claimed before the host changes; raw supervisor and database errors are no longer shown to members; fleet and voice-note responses are not cached; **Stop all** no longer fails when another member has a private chat running.
+- **Voice notes**: finishing the same upload twice no longer transcribes it twice; a keyboard push-to-talk hold of 350-499 ms no longer leaves the microphone recording.
+- **Desktop**: Local Host Bridge folder grants are cleared when the app switches to another server.
+
 ## v0.27.0 / 1.29.0 (2026-12-08)  Bots Finish the Job, Live Updates & Finish Check
 
 - **Bots keep going**: bots now finish the whole request instead of stopping partway to ask "shall I continue?", try a genuinely different approach when a step fails, and put predictable steps into one `browser_act`, `computer_act` or shell call. A bot that keeps repeating a call that does not fail gets a nudge to change course before the loop guard stops it.
