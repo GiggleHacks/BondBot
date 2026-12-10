@@ -622,6 +622,19 @@ async function nativeConfirm(prompt: HostBridgeConfirmPrompt): Promise<HostBridg
   return "deny";
 }
 
+/**
+ * Host Bridge grants belong to the server page that asked for them. Returns a function to call
+ * with the app window's origin after every server open: a different origin revokes everything,
+ * so server B cannot read folders that were granted to server A.
+ */
+export function revokeHostBridgeOnOriginChange(revoke: () => void) {
+  let current: string | null | undefined;
+  return (origin: string | null) => {
+    if (current !== undefined && origin !== current) revoke();
+    current = origin;
+  };
+}
+
 export function registerHostBridgeIpc(userDataDir: string) {
   const bridge = createLocalHostBridge({
     userDataDir,

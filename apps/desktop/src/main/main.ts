@@ -33,7 +33,7 @@ import { installSessionPermissions } from "./auth/session-permissions.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createUserDeviceAccess, deviceName } from "./devices/user-device.js";
 import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
-import { registerHostBridgeIpc } from "./host-bridge.js";
+import { registerHostBridgeIpc, revokeHostBridgeOnOriginChange } from "./host-bridge.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
@@ -166,6 +166,7 @@ import {
   emitServerListChanged,
   registerServerSwitcherIpc,
   revealSwitchedWindow,
+  safeUrlOrigin,
   takeWarmServerWindow,
 } from "./windows/server-switch.js";
 import { repairInstalledWindowsShortcuts } from "./windows/win-shortcut-repair.js";
@@ -479,7 +480,11 @@ function syncHostComputerAccess() {
 function commitPendingAppSwitch() {
   syncHostComputerAccess();
   commitServerSwitchWindow();
+  const target = desktop.mainWindow ? appWindowTargets.get(desktop.mainWindow) : undefined;
+  hostBridgeServerChanged?.(target ? safeUrlOrigin(target) : null);
 }
+/** Set once the Host Bridge is registered; revokes its grants when the app shows another server. */
+let hostBridgeServerChanged: ((origin: string | null) => void) | undefined;
 /**
  * Undo an open that could not be persisted. When a prior session exists, restore
  * it. On first run keep the connected window so the user can retry save.
@@ -852,6 +857,7 @@ app.whenReady().then(async () => {
   registerPhoneAccessIpc(userStackDir);
   registerPageApps(userDataDir);
   const hostBridge = registerHostBridgeIpc(userDataDir);
+  hostBridgeServerChanged = revokeHostBridgeOnOriginChange(() => hostBridge.revoke());
   app.on("before-quit", () => {
     hostBridge.revoke();
   });
