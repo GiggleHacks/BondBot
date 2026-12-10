@@ -6,6 +6,7 @@ import type {
   WorkspaceAppId,
 } from "@rakazo/contracts";
 import { CHANGELOG_URL } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
   Button,
@@ -336,15 +337,7 @@ export function SidebarFooter({
                         ) : (
                           <Table2 className="text-muted-foreground" strokeWidth={1.75} />
                         )}
-                        {id === "mail" ? (
-                          <Trans>Mail</Trans>
-                        ) : id === "calendar" ? (
-                          <Trans>Calendar</Trans>
-                        ) : id === "board" ? (
-                          <Trans>Board</Trans>
-                        ) : (
-                          <Trans>Collections</Trans>
-                        )}
+                        {workspaceAppLabel(id)}
                       </Button>
                     );
                   })

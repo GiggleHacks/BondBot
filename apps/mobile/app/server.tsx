@@ -3,7 +3,7 @@ import type { ModelHeaderRow } from "@rakazo/contracts";
 import { serverHeadersFromRows } from "@rakazo/contracts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HeaderRowsEditor } from "../components/integrations/header-rows-editor";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -250,65 +250,76 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
-          <SettingsGroup>
-            <SettingsRow
-              accessibilityRole="button"
-              title={t`Pair with computer`}
-              disabled={pending}
-              dimmed={pending}
-              chevron="right"
-              onPress={() => router.push("/pair")}
-            />
-          </SettingsGroup>
-          {activeProfile ? (
-            <SettingsGroup label="Active server">
+          <View style={{ marginTop: 28, gap: 28 }}>
+            <SettingsGroup>
               <SettingsRow
-                title={activeProfile.displayName}
-                detail={profileDetail(activeProfile)}
-                value={activeProfile.isDefault ? "Default" : "Active"}
+                accessibilityRole="button"
+                title={t`Pair with computer`}
+                disabled={pending}
+                dimmed={pending}
+                chevron="right"
+                onPress={() => router.push("/pair")}
               />
             </SettingsGroup>
-          ) : null}
-          <SettingsGroup
-            label="Quick switch servers"
-            footer="Sessions and custom headers are saved per server origin so switching back keeps you signed in."
-          >
-            {switchableProfiles.map((entry) =>
-              entry.isDefault ? (
+            {activeProfile ? (
+              <SettingsGroup label="Active server">
                 <SettingsRow
-                  key={entry.apiBase}
-                  accessibilityRole="button"
-                  title={entry.displayName}
-                  detail={profileDetail(entry)}
-                  value="Default"
-                  disabled={pending}
-                  dimmed={pending}
-                  onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
+                  title={activeProfile.displayName}
+                  detail={profileDetail(activeProfile)}
+                  value={activeProfile.isDefault ? "Default" : "Active"}
                 />
-              ) : (
-                <LongPressMenu
-                  key={entry.apiBase}
-                  colorScheme={colorScheme}
-                  title={displaySavedServer(entry.apiBase)}
-                  actions={[{ id: "remove", title: t`Remove`, attributes: { destructive: true } }]}
-                  onPressAction={() => void forget(entry.apiBase)}
-                >
-                  {(onLongPress) => (
-                    <SettingsRow
-                      accessibilityRole="button"
-                      title={entry.displayName}
-                      detail={profileDetail(entry)}
-                      value={entry.hasSavedSession ? "Switch" : undefined}
-                      disabled={pending}
-                      dimmed={pending}
-                      onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
-                      onLongPress={onLongPress}
-                    />
-                  )}
-                </LongPressMenu>
-              ),
-            )}
-          </SettingsGroup>
+              </SettingsGroup>
+            ) : null}
+            <SettingsGroup
+              label="Quick switch servers"
+              footer="Sessions and custom headers are saved per server origin so switching back keeps you signed in."
+            >
+              {switchableProfiles.map((entry) =>
+                entry.isDefault ? (
+                  <SettingsRow
+                    key={entry.apiBase}
+                    accessibilityRole="button"
+                    title={entry.displayName}
+                    detail={profileDetail(entry)}
+                    value="Default"
+                    disabled={pending}
+                    dimmed={pending}
+                    onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
+                  />
+                ) : (
+                  <LongPressMenu
+                    key={entry.apiBase}
+                    colorScheme={colorScheme}
+                    title={displaySavedServer(entry.apiBase)}
+                    actions={[
+                      {
+                        id: "remove",
+                        title: t`Remove`,
+                        image: "trash",
+                        attributes: { destructive: true },
+                      },
+                    ]}
+                    onPressAction={() => void forget(entry.apiBase)}
+                  >
+                    {(onLongPress) => (
+                      <SettingsRow
+                        accessibilityRole="button"
+                        title={entry.displayName}
+                        detail={profileDetail(entry)}
+                        value={entry.hasSavedSession ? "Switch" : undefined}
+                        disabled={pending}
+                        dimmed={pending}
+                        onPress={() =>
+                          void save({ apiBase: entry.apiBase, headers: entry.headers })
+                        }
+                        onLongPress={onLongPress}
+                      />
+                    )}
+                  </LongPressMenu>
+                ),
+              )}
+            </SettingsGroup>
+          </View>
           {usesCustomApiBase(current) || draft.trim() !== current ? (
             <NativeActionButton
               disabled={pending}

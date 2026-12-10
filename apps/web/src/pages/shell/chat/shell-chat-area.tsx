@@ -90,6 +90,7 @@ export function ShellChatArea({
   speakMessage,
   callHoldsSpeaker,
   openImportSetup,
+  openApprovalSettings,
   openAgentImport,
   recordingSkill,
   composerMentionTargets,
@@ -155,6 +156,7 @@ export function ShellChatArea({
   speakMessage: TranscriptProps["onSpeak"];
   callHoldsSpeaker: TranscriptProps["callHoldsSpeaker"];
   openImportSetup: TranscriptProps["onOpenImportSetup"];
+  openApprovalSettings: TranscriptProps["onOpenApprovalSettings"];
   openAgentImport: TranscriptProps["onOpenAgentImport"];
   recordingSkill: unknown;
   composerMentionTargets: Composer["mentionTargets"];
@@ -389,6 +391,7 @@ export function ShellChatArea({
                 onOpenComputer={computerControls.onOpenComputer}
                 onReleaseComputer={computerControls.onReleaseComputer}
                 onOpenImportSetup={openImportSetup}
+                onOpenApprovalSettings={openApprovalSettings}
                 onOpenAgentImport={openAgentImport}
                 onConnectModel={() => openSettings("models")}
                 rpc={rpc}

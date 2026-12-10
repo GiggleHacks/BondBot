@@ -1,6 +1,7 @@
 // Local addition (BondBot, 2026-11-22): is the app really connected? A light check every few seconds
 // (a tiny public request to the server), plus the live streams and the browser's own online flag,
 // boiled down to one level the signal bars show.
+import { observeFollowedStreams } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { timeoutSignal } from "./timeout-signal";
 
@@ -259,3 +260,5 @@ export class ConnectionMonitor {
 }
 
 export const connectionMonitor = new ConnectionMonitor();
+// Every followed server stream feeds the live connection indicator.
+observeFollowedStreams(connectionMonitor);

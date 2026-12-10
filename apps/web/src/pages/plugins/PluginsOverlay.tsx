@@ -17,6 +17,7 @@ import {
   installedPluginSelection,
   managedAppFor,
   organizationOfSpace,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import {
   Button,
@@ -469,7 +470,7 @@ export function PluginsOverlay({
           </Button>
         ) : null}
         <AddMenu
-          presets={sourcePresets}
+          presets={presetsOutsideCatalog(sourcePresets, catalog)}
           onGithub={() => openAddView("github")}
           onSource={beginSource}
           onBrowseMcp={() => openAddView("browseMcp")}

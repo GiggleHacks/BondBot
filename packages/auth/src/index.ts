@@ -70,6 +70,7 @@ import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } f
 import { EXACT_SIGN_IN_CODE_PREFIX, exactSignIn } from "./exact-sign-in.js";
 import { hasRecentIdentityConfirmation, identityConfirmation } from "./identity-confirmation.js";
 import type { mcpOAuthPlugins } from "./mcp-oauth.js";
+import { MOBILE_PASSKEY_CODE_PREFIX, mobilePasskeySignIn } from "./mobile-passkey.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
@@ -87,6 +88,7 @@ import { socialCallbackProtection } from "./social-callback-protection.js";
 import type { TokenKey } from "./token-storage.js";
 import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-storage.js";
 
+export { hashPassword, verifyPassword } from "better-auth/crypto";
 export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
@@ -102,6 +104,7 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
+export { MOBILE_PASSKEY_SIGN_IN_PATH } from "./mobile-passkey.js";
 export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
@@ -254,6 +257,8 @@ export function authRateLimitOptions(
       "/passkey/verify-registration": rule,
       // Sign-in pages request a challenge on load for passkey autofill.
       "/passkey/generate-authenticate-options": { window: 60, max: 30 },
+      "/mobile-passkey/start": { window: 60, max: 30 },
+      "/mobile-passkey/exchange": rule,
       "/phone-pairing/create": { window: 600, max: 10 },
       "/phone-pairing/exchange": rule,
     },
@@ -356,6 +361,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
           [BOTS_EXPORT_TOKEN_PREFIX]: "hashed",
           [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
+          [MOBILE_PASSKEY_CODE_PREFIX]: "hashed",
           [PHONE_PAIRING_CODE_PREFIX]: "hashed",
         },
       },
@@ -598,6 +604,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               rpName: "BondBot",
               origin: relyingParty.origins,
             }) as BetterAuthPlugin,
+            mobilePasskeySignIn(env.webOrigin),
           ]
         : []),
       apiKeys(env.apiKeyRequestsPerMinute),

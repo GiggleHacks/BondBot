@@ -103,6 +103,8 @@ export const ipcChannels = {
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),
   "desktop.device.setAllowed": appPage<Desktop["device"]["setAllowed"]>(null),
+  "desktop.device.setBrowserEgress":
+    appPage<NonNullable<Desktop["device"]["setBrowserEgress"]>>(null),
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
   "desktop.hostBridge.auditLog": appPage<HostBridgeApi["auditLog"]>([]),
   "desktop.hostBridge.authorizePath": appPage<HostBridgeApi["authorizePath"]>({

@@ -48,6 +48,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "control.py",
   "xcapture.c",
   "rakazo-browser",
+  "rakazo-browser-egress",
   "rakazo-focus-or-launch",
   "rakazo-page-browser",
   "rakazo-fetch-stealth",
