@@ -40,7 +40,7 @@ MODEL SWITCH (2026-11-21): patch19.mjs in ui-modelswitch-20261121/ touches contr
 
 - File: /boot/config/rakazo-vpn-manager.py (host daemon, started from /boot/config/go). Backup: rakazo-vpn-manager.py.bak-20261121 (in /boot/config and here).
 - Why: a single slow/failed `curl` probe (every ~12s) flipped a computer to "blocked" in the UI while the tunnel was fine (seen on YouTuber1 under heavy load, 04:10 UTC).
-- Change: a computer shows "blocked" only after 3 probe failures in a row (FAIL_TOLERANCE); probe curl --max-time 6; each failed probe is logged to /var/log/rakazo-vpn-manager.log with the reason. Tunnel-down and kill switch (iptables) logic untouched; policy changes (set/reconcile) are never smoothed.
+- Change: a computer shows "blocked" only after 3 probe failures in a row (FAIL_TOLERANCE, pinned by a test since 2026-12-10); probe curl --max-time 6; failed probes are logged (first of each streak, then every 25th) to /var/log/rakazo-vpn-manager.log with the reason. Tunnel-down and kill switch (iptables) logic untouched; policy changes (set/reconcile) are never smoothed.
 - Re-apply / test: vpnfix-20261121/patch.py <orig> <new>; test.py <file> (10 checks). Restart: kill -TERM the python3 pid, then run the go-file line.
 - Known, not changed: apply_iptables_policies() flushes then re-adds the KS/MANGLE chains every loop (non-atomic), a millisecond-scale gap. Could be made atomic with iptables-restore.
 

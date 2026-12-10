@@ -144,7 +144,8 @@ PROBE_FAILS: dict[str, int] = {}
 LAST_GOOD: dict[str, dict] = {}
 LAST_RUNNING: dict[str, str] = {}
 TUNNEL_PROBE_CACHE: dict[str, dict] = {}
-FAIL_TOLERANCE = 2
+# Owner rule (LOCAL-PATCHES.md, 2026-11-21): three failed checks in a row, not two.
+FAIL_TOLERANCE = 3
 LAST_GOOD_MAX_AGE = 120
 # A bot whose last check passed is checked again this often; a new or failing one on every pass.
 PROBE_EVERY = 60
@@ -201,7 +202,8 @@ def read_state_file(path: str) -> dict[str, dict]:
         if not BRIDGE_RE.fullmatch(bridge) or not isinstance(cfg, dict):
             continue
         profile = cfg.get("profile")
-        locked = bool(cfg.get("locked", False)) and bool(profile)
+        # A lock with no profile is how reconcile stores "fail closed"; it must survive a restart.
+        locked = bool(cfg.get("locked", False))
         clean[bridge] = {
             "profile": str(profile) if profile else None,
             "locked": locked,
@@ -942,6 +944,9 @@ def reconcile_bridges(desired: dict[str, dict]) -> dict:
     with LOCK:
         LAST_GOOD.clear()
         PROBE_FAILS.clear()
+        # A bridge whose VPN changed must be probed again, not shown with the old exit country.
+        for bridge in changed_bridges:
+            PROBE_CACHE.pop(bridge, None)
         events.invalidate_snapshot()
     probe_bridges(None)
     snap = get_snapshot(force=True)

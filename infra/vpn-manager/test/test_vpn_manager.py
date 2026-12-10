@@ -439,6 +439,28 @@ class StateTests(Base):
             mgr.reconcile_bridges({BR_A: {"profile": None, "locked": False}})
             self.assertNotIn(BR_A, mgr.STATE["bridges"])
 
+    def test_profileless_lock_survives_reload(self):
+        # reconcile stores a lock whose profile is unknown as fail-closed {"profile": None, "locked": True}
+        mgr.STATE = {"bridges": {BR_A: {"profile": None, "locked": True}}}
+        mgr.save_state()
+        loaded = mgr.load_state()
+        self.assertEqual(loaded["bridges"][BR_A], {"profile": None, "locked": True})
+
+    def test_reconcile_drops_probe_cache_for_changed_bridges(self):
+        mgr.PROFILES = {"p1": profile("p1", 0x7101), "p2": profile("p2", 0x7102)}
+        mgr.STATE = {"bridges": {
+            BR_A: {"profile": "p1", "locked": False},
+            BR_B: {"profile": "p2", "locked": False},
+        }}
+        for b in (BR_A, BR_B):
+            mgr.PROBE_CACHE[b] = {"containerName": "c", "exitIp": "1.1.1.1", "exitCountry": "SG",
+                                  "reachable": True, "probedAt": int(time.time())}
+        with mock.patch.object(mgr, "probe_bridges"), mock.patch.object(mgr, "build_snapshot", return_value={}):
+            mgr.reconcile_bridges({BR_A: {"profile": "p2", "locked": False},
+                                   BR_B: {"profile": "p2", "locked": False}})
+        self.assertNotIn(BR_A, mgr.PROBE_CACHE)  # VPN changed: old exit country is stale
+        self.assertIn(BR_B, mgr.PROBE_CACHE)     # unchanged: keep the recent result
+
     def test_reconcile_failure_keeps_old_state(self):
         mgr.PROFILES = {"p1": profile("p1", 0x7101)}
         mgr.STATE = {"bridges": {BR_A: {"profile": "p1", "locked": True}}}
@@ -774,6 +796,19 @@ class ProbeTests(Base):
             mgr.remove_orphan_tunnels()
         deleted = [args[3] for args, _ in self.host.calls if args[:3] == ["ip", "link", "del"]]
         self.assertEqual(deleted, ["wgrk_0dead0"])
+
+    def test_blocked_only_after_three_failed_checks_in_a_row(self):
+        self.assertEqual(mgr.FAIL_TOLERANCE, 3)
+        now = int(time.time())
+        good = (BR_A, {"containerName": "rakazo-bot-a", "exitIp": "1.1.1.2", "exitCountry": "SG", "reachable": True, "probedAt": now})
+        bad = (BR_A, {"containerName": "rakazo-bot-a", "exitIp": None, "exitCountry": None, "reachable": False, "probedAt": now, "failReason": "x"})
+        with mock.patch.object(mgr, "list_bot_containers_checked", return_value=(True, {BR_A: "rakazo-bot-a"})),              mock.patch.object(mgr, "probe_one_container", return_value=good):
+            mgr.probe_bridges(None)
+        with mock.patch.object(mgr, "list_bot_containers_checked", return_value=(True, {BR_A: "rakazo-bot-a"})),              mock.patch.object(mgr, "probe_one_container", return_value=bad):
+            for expected in (True, True, False):
+                mgr.PROBE_CACHE[BR_A]["probedAt"] -= mgr.PROBE_EVERY
+                mgr.probe_bridges(None)
+                self.assertEqual(mgr.PROBE_CACHE[BR_A]["reachable"], expected)
 
     def test_healthy_bot_is_checked_once_a_minute_and_a_failing_one_every_pass(self):
         good = lambda at: (BR_A, {"containerName": "rakazo-bot-a", "exitIp": "1.1.1.2", "exitCountry": "SG", "reachable": True, "probedAt": at})
