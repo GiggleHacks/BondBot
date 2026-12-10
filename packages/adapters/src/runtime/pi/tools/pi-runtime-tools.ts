@@ -426,6 +426,13 @@ function toAgentTool(
         if (host.pausePending) return { content: [], details: { skipped: true }, terminate: true };
         await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
         if (host.pausePending) return { content: [], details: { skipped: true }, terminate: true };
+        // Checked right before the count goes up, so calls running together cannot all pass.
+        const wrapUpAfter = host.request.wrapUpAfterToolCalls;
+        if (wrapUpAfter && host.toolCallBudget.count >= wrapUpAfter)
+          return {
+            content: [{ type: "text", text: WRAP_UP_SKIPPED_TOOL_RESULT }],
+            details: { skipped: true },
+          };
         if (!beginToolCall(host)) {
           const text = host.toolCallBudget.exceeded
             ? TOOL_CALL_BUDGET_SKIPPED
