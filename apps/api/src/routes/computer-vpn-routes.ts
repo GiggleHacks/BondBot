@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { switchBotComputer } from "@rakazo/adapters";
 import { fallbackProfilesAfterSwitch, normalizeFallbackProfiles } from "@rakazo/core";
 import {
+  assertCanChangeBot,
   IsolationError,
   listPendingVpnSwitchPrompts,
   readVpnFallbackProfiles,
@@ -96,6 +97,8 @@ export function computerVpnRoutes(ctx: RouterContext) {
     setVpn: authed.computer.setVpn.handler(async ({ context, input }) => {
       let bot = await repos.getBot(context.actor, input.botId);
       if (!bot.computer) throw new IsolationError();
+      // VPN and Kill Switch are bot settings: a private bot's are its creator's or an owner's.
+      await assertCanChangeBot(deps.prisma, context.actor, bot);
 
       if (input.locked && !input.profile) {
         throw new ORPCError("BAD_REQUEST", {
@@ -226,11 +229,8 @@ export function computerVpnRoutes(ctx: RouterContext) {
         }
         await assertVpnProfilesVisible(deps.env, context.actor.spaceId, [targetProfile]);
 
-        await setSupervisorHomeVpn(deps.env, prompt.computer.homeKey, {
-          profile: targetProfile,
-          locked: prompt.computer.vpnLocked,
-        });
-
+        // Claim before touching the host, so a concurrent decline or switch cannot leave the host
+        // on a VPN the database does not record (the fleet inbox resolves prompts the same way).
         const claimed = await resolveVpnSwitchPromptAtomic(deps.prisma, {
           promptId: prompt.id,
           spaceId: context.actor.spaceId,
@@ -239,6 +239,25 @@ export function computerVpnRoutes(ctx: RouterContext) {
           resolvedProfile: targetProfile,
         });
         if (claimed) {
+          try {
+            await setSupervisorHomeVpn(deps.env, prompt.computer.homeKey, {
+              profile: targetProfile,
+              locked: prompt.computer.vpnLocked,
+            });
+          } catch (error) {
+            await deps.prisma.vpnSwitchPrompt
+              .update({
+                where: { id: prompt.id },
+                data: {
+                  status: "pending",
+                  resolvedAt: null,
+                  resolvedByUserId: null,
+                  resolvedProfile: null,
+                },
+              })
+              .catch(() => undefined);
+            throw error;
+          }
           const currentFallbacks = readVpnFallbackProfiles(
             prompt.computer.id,
             prompt.computer.vpnFallbackProfiles,
@@ -264,6 +283,7 @@ export function computerVpnRoutes(ctx: RouterContext) {
     rotateVpn: authed.computer.rotateVpn.handler(async ({ context, input }) => {
       const bot = await repos.getBot(context.actor, input.botId);
       if (!bot.computer) throw new IsolationError();
+      await assertCanChangeBot(deps.prisma, context.actor, bot);
       return rotateBotComputerVpn(
         deps.prisma,
         deps.env,
