@@ -20,6 +20,7 @@ import {
   conversationRunsWhere,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
+  memberVisibleWhere,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
@@ -76,7 +77,13 @@ export async function stopSpaceRuns(deps: Parameters<typeof stopThreadRuns>[0], 
     select: { id: true, group: { select: { members: { select: { botId: true } } } } },
   } as const;
   const runs = await deps.prisma.run.findMany({
-    where: { spaceId: actor.spaceId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+    where: {
+      spaceId: actor.spaceId,
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+      // Another member's private chat is not this member's to stop, and row security hides its
+      // thread, which would make the required relation below come back empty and fail the query.
+      thread: memberVisibleWhere(actor.userId),
+    },
     select: {
       botId: true,
       trigger: true,
