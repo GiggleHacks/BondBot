@@ -148,6 +148,8 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE }));
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
+// Registered before the VPN routes so their bodies are capped too (Hono runs middleware in order).
+app.use("/vpn/*", limitSupervisorRequestBody);
 registerVpnRoutes(app);
 
 app.use("/computers", limitSupervisorRequestBody);

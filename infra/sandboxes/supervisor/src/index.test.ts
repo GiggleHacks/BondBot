@@ -240,6 +240,17 @@ describe("sandbox supervisor HTTP boundary", () => {
     }
   });
 
+  it("bounds VPN request bodies too", async () => {
+    for (const path of ["/vpn/profiles", "/vpn/reconcile"]) {
+      const response = await supervisorApp.request(path, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ padding: "x".repeat(MAX_SUPERVISOR_REQUEST_BYTES) }),
+      });
+      expect(response.status, path).toBe(413);
+    }
+  });
+
   it("allows configured uploads through both the file schema and body guard", () => {
     const limit = 25 * 1024 * 1024;
     const content = Buffer.alloc(20 * 1024 * 1024).toString("base64");
