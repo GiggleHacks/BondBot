@@ -635,11 +635,7 @@ async function fetchUpstreamRakazoStatus(
         effectiveBaseVersion = latestVersion;
       }
 
-      const significant = isRakazoUpdateSignificant({
-        baseVersion: effectiveBaseVersion,
-        latestVersion,
-        aheadBy: effectiveAheadBy,
-      });
+      const significant = isRakazoUpdateSignificant({ aheadBy: effectiveAheadBy });
 
       const value: BondbotUpstreamUpdate = {
         repoUrl: RAKAZO_REPO_URL,

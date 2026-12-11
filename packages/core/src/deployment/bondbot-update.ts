@@ -12,7 +12,8 @@ export const RAKAZO_GITHUB_BRANCH = "main";
 export const RAKAZO_REPO_URL = `https://github.com/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}`;
 export const RAKAZO_BASE_COMMIT = "c7d372a1eecb8a2ae468d109695ff21eb3648fab";
 export const RAKAZO_BASE_VERSION = "0.24.0";
-export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 200;
+/** Upstream moves fast, so only a few weeks of unmerged work is worth telling the admin about. */
+export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 1000;
 
 const VERSION_EXPORT = /BONDBOT(?:_API)?_VERSION\s*=\s*["']([^"']+)["']/;
 const SEMVER_PARTS = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;
@@ -34,17 +35,8 @@ export function rakazoCompareUrl(
 }
 
 /** Whether upstream Rakazo has moved significantly ahead of BondBot's synced base. */
-export function isRakazoUpdateSignificant(input: {
-  baseVersion?: string | null;
-  latestVersion: string | null;
-  aheadBy: number;
-}): boolean {
-  if (input.aheadBy >= RAKAZO_SIGNIFICANT_AHEAD_COMMITS) return true;
-  const baseVersion = normalizeSemverTag(input.baseVersion ?? RAKAZO_BASE_VERSION);
-  const latestVersion = normalizeSemverTag(input.latestVersion);
-  return Boolean(
-    baseVersion && latestVersion && compareBondbotSemver(latestVersion, baseVersion) > 0,
-  );
+export function isRakazoUpdateSignificant(input: { aheadBy: number }): boolean {
+  return input.aheadBy >= RAKAZO_SIGNIFICANT_AHEAD_COMMITS;
 }
 
 /** Extract `BONDBOT_VERSION` or `BONDBOT_API_VERSION` from a version module source string. */

@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.28.2 / 1.30.2 (2026-12-11)  VPN Prompt Buttons & Quieter Upstream Notice
+
+- **VPN prompt**: the choice between giving one bot its own computer and applying to the whole Team Computer no longer spills text out of its buttons. The labels are shorter and wrap when a bot name is long.
+- **Rakazo base notice**: it now appears only when upstream is 1,000 or more commits ahead. A new upstream version number on its own no longer raises it, and a dismissed notice returns only after another 1,000 commits.
+
 ## v0.28.1 / 1.30.1 (2026-12-11)  Fewer Sidebar Buttons
 
 - **Sidebar**: removed the bell (Approvals Inbox) button from the top of the sidebar. Approval requests still appear in each bot's chat, and Mission Control still shows which bots need you.

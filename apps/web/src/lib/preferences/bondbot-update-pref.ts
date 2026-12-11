@@ -1,5 +1,5 @@
 import type { BondbotUpstreamUpdate } from "@rakazo/contracts";
-import { compareBondbotSemver, RAKAZO_SIGNIFICANT_AHEAD_COMMITS } from "@rakazo/core";
+import { RAKAZO_SIGNIFICANT_AHEAD_COMMITS } from "@rakazo/core";
 import { createStoredPreference } from "./stored-preference";
 
 export const BONDBOT_SKIPPED_VERSION_KEY = "rakazo.bondbotSkippedVersion";
@@ -48,8 +48,8 @@ export const rakazoUpstreamDismissedPreference =
   });
 
 /**
- * Returns true when the admin already dismissed this upstream Rakazo milestone and neither a
- * newer tagged release nor another significant batch of commits has landed since.
+ * Returns true when the admin already dismissed this upstream Rakazo milestone and another
+ * significant batch of commits has not landed since.
  */
 export function isUpstreamNoticeDismissed(
   upstream: BondbotUpstreamUpdate | null | undefined,
@@ -57,11 +57,5 @@ export function isUpstreamNoticeDismissed(
 ): boolean {
   if (!upstream || !dismissed) return false;
   if (dismissed.baseCommit !== upstream.baseCommit) return false;
-  if (upstream.aheadBy >= dismissed.aheadBy + RAKAZO_SIGNIFICANT_AHEAD_COMMITS) return false;
-  const latest = normalizeVersion(upstream.latestVersion);
-  const dismissedVer = normalizeVersion(dismissed.latestVersion);
-  if (latest && (!dismissedVer || compareBondbotSemver(latest, dismissedVer) > 0)) {
-    return false;
-  }
-  return true;
+  return upstream.aheadBy < dismissed.aheadBy + RAKAZO_SIGNIFICANT_AHEAD_COMMITS;
 }
