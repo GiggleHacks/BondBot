@@ -145,8 +145,6 @@ export function ShellSidebar({
   hasSelectableBots?: boolean;
   fleetShell?: {
     setMissionOpen: (open: boolean) => void;
-    setInboxOpen: (open: boolean) => void;
-    inbox: { items: readonly unknown[] };
   };
 }) {
   const { t } = useLingui();
@@ -219,8 +217,6 @@ export function ShellSidebar({
           openAgentImport={openAgentImport}
           setCreateBotOpen={setCreateBotOpen}
           onOpenMissionControl={fleetShell ? () => fleetShell.setMissionOpen(true) : undefined}
-          onOpenInbox={fleetShell ? () => fleetShell.setInboxOpen(true) : undefined}
-          inboxCount={fleetShell?.inbox.items.length ?? 0}
         />
         {mini || !(searchOpen || query) ? null : (
           <InputGroup

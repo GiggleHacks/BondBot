@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.28.1 / 1.30.1 (2026-12-11)  Fewer Sidebar Buttons
+
+- **Sidebar**: removed the bell (Approvals Inbox) button from the top of the sidebar. Approval requests still appear in each bot's chat, and Mission Control still shows which bots need you.
+
 ## v0.28.0 / 1.30.0 (2026-12-11)  Smoother Streaming & Default Working Habits
 
 - **Streaming draws far less**: a reply streaming in no longer redraws every message in the chat for each chunk. In the nightly benchmark, work per streamed chunk drops from about 42 ms to 15 ms and long stalls while streaming go from 37 to none.
