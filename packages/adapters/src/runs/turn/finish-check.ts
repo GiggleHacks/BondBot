@@ -3,7 +3,7 @@ import type { ReplyMode } from "@rakazo/contracts";
 import type { FinishCheckVerdict } from "./finish-check.prompt.js";
 
 export const FINISH_CHECK_DEFAULT_MAX_CONTINUATIONS = 3;
-export const FINISH_CHECK_DEFAULT_TIMEOUT_MS = 20_000;
+export const FINISH_CHECK_DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_CONTINUATIONS_LIMIT = 10;
 const TIMEOUT_MS_RANGE = [1_000, 120_000] as const;
 

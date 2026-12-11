@@ -148,6 +148,31 @@ describe("consumeRunEvents and Stop", () => {
     expect(JSON.stringify(appended.mock.calls)).not.toContain("next_tool");
   });
 
+  it("sends text held back by batching once the model pauses", async () => {
+    const { ctx } = await context({ status: "running" });
+    (ctx as { scripted: boolean }).scripted = false;
+    const appended = ctx.deps.events.append as ReturnType<typeof vi.fn>;
+    const live = () =>
+      appended.mock.calls.flatMap(([event]) => {
+        const { text, delta } = (event.payload ?? {}) as { text?: string; delta?: string };
+        return event.type === "thread.progress" ? [text ?? delta] : [];
+      });
+    async function* runtime(): AsyncIterable<AgentRuntimeEvent> {
+      yield { type: "text", text: "Checking the " };
+      yield { type: "text", text: "arrivals board." };
+      await quietCall(ctx, 60_000);
+      yield { type: "done", text: "Checking the arrivals board." };
+    }
+    const consumed = consumeRunEvents(ctx, runtime());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(live()).toEqual(["Checking the "]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(live()).toEqual(["Checking the ", "arrivals board."]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(consumed).resolves.toBe(false);
+    expect(live()).toEqual(["Checking the ", "arrivals board."]);
+  });
+
   it("reads the run once on start and then only when signalled", async () => {
     const { ctx, findUnique, signal } = await context({ status: "running" });
     let outcome: string | undefined;
