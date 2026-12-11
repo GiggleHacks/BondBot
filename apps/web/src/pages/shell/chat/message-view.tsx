@@ -267,8 +267,11 @@ export const MessageView = memo(function MessageView({
       ))}
     </div>
   ) : null;
-  const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
-  const replyAt = visibleReplyStamp(message, { previousAt, separated });
+  const visibleBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const replyAt = visibleReplyStamp(
+    { ...message, blocks: visibleBlocks },
+    { previousAt, separated },
+  );
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -388,13 +391,13 @@ export const MessageView = memo(function MessageView({
     </>
   );
   if (isNarration) {
-    if (visibleNarrationBlocks.length === 0) return null;
+    if (visibleBlocks.length === 0) return null;
     if (isToolOnlyNarration(message.blocks, showToolActivity)) {
       return (
         <>
           {messageContext}
           <div className="relative">
-            <ToolOnlyNarration blocks={visibleNarrationBlocks} live={isLive} />
+            <ToolOnlyNarration blocks={visibleBlocks} live={isLive} />
             {hoverActions}
           </div>
         </>
@@ -410,7 +413,7 @@ export const MessageView = memo(function MessageView({
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
-              {visibleNarrationBlocks.map((block, i) => {
+              {visibleBlocks.map((block, i) => {
                 if (block.kind === "steps") {
                   return (
                     <ToolActivityDisclosure
@@ -892,6 +895,9 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
+        {replyAt ? (
+          <StampTime at={replyAt} label={t`Replied at`} className="self-start text-label" />
+        ) : null}
         {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
       </div>
       {pageCards}

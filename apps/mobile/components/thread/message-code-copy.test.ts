@@ -15,6 +15,8 @@ vi.mock("react-native", () => ({
   ActionSheetIOS: {},
   Alert: { alert: vi.fn() },
   Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
+  Text: ({ children, testID }: { children: string; testID?: string }) =>
+    createElement("span", { "data-testid": testID }, children),
   View: "div",
 }));
 vi.mock("react-native-reanimated", () => ({
@@ -52,7 +54,12 @@ import { MessageRow } from "./message-row";
 
 type RowProps = ComponentProps<typeof MessageRow>;
 
-function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = false) {
+function messageMenu(
+  role: "bot" | "user",
+  blocks: string[],
+  markedUnread = false,
+  overrides: Partial<RowProps> = {},
+) {
   const text = blocks.map((code) => `\`\`\`\n${code}\n\`\`\``).join("\n\n");
   mocks.markdownCodeBlocks.mockReturnValue(blocks);
   mocks.actionProps = undefined;
@@ -82,8 +89,9 @@ function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = fals
     columnWidth: 400,
     enableJump: false,
     index: 0,
+    ...overrides,
   } as unknown as RowProps;
-  renderToStaticMarkup(createElement(MessageRow, props));
+  const markup = renderToStaticMarkup(createElement(MessageRow, props));
   const actionProps = mocks.actionProps as MessageActionProps | undefined;
   if (!actionProps?.accessibilityActions || !actionProps.onAccessibilityAction) {
     throw new Error("MessageRow did not pass accessibility actions to its bubble");
@@ -91,6 +99,7 @@ function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = fals
   const { accessibilityActions, onAccessibilityAction } = actionProps;
   return {
     accessibilityActions,
+    markup,
     run: (actionName: string) =>
       onAccessibilityAction({ nativeEvent: { actionName } } as Parameters<
         typeof onAccessibilityAction
@@ -136,4 +145,32 @@ it("hides the completed unread action while preserving code copy", () => {
   const completed = messageMenu("bot", ["example"], true);
   expect(completed.accessibilityActions.some((action) => action.name === "unread")).toBe(false);
   expect(completed.accessibilityActions).toContainEqual({ name: "copyCode", label: "Copy code" });
+});
+
+it("shows a delayed reply clock when native does not render the tool steps", () => {
+  const previousAt = "2026-12-11T13:00:00.000Z";
+  const row = messageMenu("bot", [], false, {
+    previousAt,
+    message: {
+      id: "message-1",
+      threadId: "thread-1",
+      seq: 2,
+      role: "bot",
+      createdAt: "2026-12-11T13:05:20.000Z",
+      blocks: [
+        {
+          kind: "steps",
+          steps: [
+            {
+              label: "Web fetch",
+              count: 1,
+              callTimes: [{ startedAt: previousAt, finishedAt: "2026-12-11T13:05:00.000Z" }],
+            },
+          ],
+        },
+        { kind: "text", text: "Done." },
+      ],
+    },
+  });
+  expect(row.markup).toContain('data-testid="reply-stamp"');
 });

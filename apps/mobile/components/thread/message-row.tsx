@@ -498,7 +498,10 @@ export const MessageRow = memo(function MessageRow({
         : message,
     [message],
   );
-  const replyAt = visibleReplyStamp(message, { previousAt, separated: separator });
+  const replyAt = visibleReplyStamp(
+    { ...message, blocks: message.blocks.filter((block) => block.kind !== "steps") },
+    { previousAt, separated: separator },
+  );
   const quotesOnly = ownMessage !== message && ownMessage.blocks.length === 0;
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
