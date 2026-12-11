@@ -219,7 +219,7 @@ describe("BondBotMark update indicator", () => {
     cleanup();
   });
 
-  it("resurfaces dismissed upstream notice only after another significant wave or release", () => {
+  it("resurfaces a dismissed upstream notice only after another significant wave", () => {
     const base = {
       repoUrl: "https://github.com/elie222/rakazo",
       baseCommit: "e8a71010c396d78b17800c92a72e3da616d08487",
@@ -250,7 +250,7 @@ describe("BondBotMark update indicator", () => {
         dismissed,
       ),
     ).toBe(false);
-    expect(isUpstreamNoticeDismissed({ ...base, latestVersion: "0.21.0" }, dismissed)).toBe(false);
+    expect(isUpstreamNoticeDismissed({ ...base, latestVersion: "0.21.0" }, dismissed)).toBe(true);
     expect(isUpstreamNoticeDismissed({ ...base, baseCommit: "newbase123" }, dismissed)).toBe(false);
   });
 });

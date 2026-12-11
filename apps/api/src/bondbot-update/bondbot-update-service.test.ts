@@ -79,7 +79,7 @@ describe("bondbot-update-service", () => {
       if (target.includes("elie222/rakazo/compare/")) {
         return new Response(
           JSON.stringify({
-            ahead_by: 220,
+            ahead_by: 1220,
             html_url: "https://github.com/elie222/rakazo/compare/abc...main",
           }),
           { status: 200 },
@@ -112,7 +112,7 @@ describe("bondbot-update-service", () => {
     expect(first.latestUiVersion).toBe("99.0.0");
     expect(first.changelogSummary).toBe("- Test note");
     expect(first.upstream).toMatchObject({
-      aheadBy: 220,
+      aheadBy: 1220,
       latestVersion: "0.20.0",
       significant: true,
       compareUrl: "https://github.com/elie222/rakazo/compare/abc...main",
@@ -144,7 +144,7 @@ describe("bondbot-update-service", () => {
       if (target.includes("elie222/rakazo/commits?per_page=100&page=1")) {
         return new Response(JSON.stringify(upstreamCommits), { status: 200 });
       }
-      if (target.includes("elie222/rakazo/commits/v0.21.0")) {
+      if (target.includes("elie222/rakazo/commits/v99.0.0")) {
         return new Response(JSON.stringify({ sha: "upstreams040" }), { status: 200 });
       }
       if (target.includes("elie222/rakazo/compare/upstreams037...main")) {
@@ -159,14 +159,14 @@ describe("bondbot-update-service", () => {
       if (target.includes("elie222/rakazo/compare/")) {
         return new Response(
           JSON.stringify({
-            ahead_by: 242,
+            ahead_by: 1242,
             html_url: "https://github.com/elie222/rakazo/compare/stale...main",
           }),
           { status: 200 },
         );
       }
       if (target.includes("elie222/rakazo/releases/latest")) {
-        return new Response(JSON.stringify({ tag_name: "v0.21.0" }), { status: 200 });
+        return new Response(JSON.stringify({ tag_name: "v99.0.0" }), { status: 200 });
       }
       const match = /repos\/GiggleHacks\/BondBot\/compare\/(upstreams\d+)\.\.\./.exec(target);
       if (match) {
@@ -185,8 +185,8 @@ describe("bondbot-update-service", () => {
     );
     expect(result.upstream).toMatchObject({
       baseCommit: "upstreams037",
-      baseVersion: "0.21.0",
-      latestVersion: "0.21.0",
+      baseVersion: "99.0.0",
+      latestVersion: "99.0.0",
       aheadBy: 37,
       significant: false,
       compareUrl: "https://github.com/elie222/rakazo/compare/upstreams037...main",

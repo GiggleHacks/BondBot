@@ -502,10 +502,11 @@ export function ComputerVpnPopover({
         {teamConfirm ? (
           <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2.5">
             <p className="text-label text-foreground">
-              {`${botName} currently shares the Team Computer. Separate it or update everyone on it?`}
+              {`${botName} shares the Team Computer. Use ${teamConfirm.label} for just ${botName}, or for everyone on it?`}
             </p>
             <Button
               size="sm"
+              className="h-auto min-h-7 py-1 whitespace-normal wrap-anywhere"
               disabled={busy}
               onClick={() =>
                 void applySelection(
@@ -516,11 +517,12 @@ export function ComputerVpnPopover({
                 )
               }
             >
-              {`Switch ${botName} to Own computer (${teamConfirm.label})`}
+              {`Only ${botName} (own computer)`}
             </Button>
             <Button
               size="sm"
               variant="outline"
+              className="h-auto min-h-7 py-1 whitespace-normal wrap-anywhere"
               disabled={busy}
               onClick={() =>
                 void applySelection(
@@ -531,7 +533,7 @@ export function ComputerVpnPopover({
                 )
               }
             >
-              Apply to whole Team Computer
+              Everyone on the Team Computer
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTeamConfirm(null)}>
               {t`Cancel`}
@@ -853,15 +855,24 @@ export function TeamComputerVpnDialog({
         <DialogHeader>
           <DialogTitle>{`Separate computer for ${choice?.botName ?? ""}?`}</DialogTitle>
           <DialogDescription>
-            {`${choice?.botName ?? "This bot"} currently shares the Team Computer with your other bots. To give only this bot ${choice?.label ?? "a VPN"}, switch it to Own computer.`}
+            {`${choice?.botName ?? "This bot"} shares the Team Computer with your other bots. Use ${choice?.label ?? "this VPN"} for just this bot, or for everyone on it?`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex-col gap-2 sm:flex-col">
-          <Button disabled={busy} onClick={() => onConfirm(true)}>
-            {`Switch ${choice?.botName ?? ""} to Own computer & use ${choice?.label ?? ""}`}
+          <Button
+            className="h-auto min-h-8 py-1.5 whitespace-normal wrap-anywhere"
+            disabled={busy}
+            onClick={() => onConfirm(true)}
+          >
+            {`Only ${choice?.botName ?? "this bot"} (own computer)`}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={() => onConfirm(false)}>
-            {`Apply ${choice?.label ?? ""} to whole Team Computer`}
+          <Button
+            variant="outline"
+            className="h-auto min-h-8 py-1.5 whitespace-normal wrap-anywhere"
+            disabled={busy}
+            onClick={() => onConfirm(false)}
+          >
+            Everyone on the Team Computer
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             {t`Cancel`}
