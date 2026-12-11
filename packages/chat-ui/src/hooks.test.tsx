@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout, useTypedText } from "./hooks";
+import { nextTypedCount, useNow, useTimeout, useTypedText } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -98,6 +98,15 @@ it("stops ticking after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(seen).toHaveLength(renders);
   root = createRoot(container);
+});
+
+it("shows a streamed chunk in one step once text is on screen", () => {
+  const start = "The first part of a reply that is already on screen. ";
+  const chunk = "Then a chunk streams in.";
+  expect(nextTypedCount(start + chunk, start.length)).toBe(start.length + chunk.length);
+  const long = "word ".repeat(40);
+  expect(nextTypedCount(start + long, start.length)).toBeLessThan(start.length + long.length);
+  expect(nextTypedCount(chunk, 0)).toBeLessThan(chunk.length);
 });
 
 function Typed(props: { text: string; enabled: boolean; seen: string[] }) {
