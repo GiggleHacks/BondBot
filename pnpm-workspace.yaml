@@ -110,6 +110,8 @@ allowBuilds:
 permissions:
   "@insforge/instabox-sdk":
     skills: false
+  '@ui-sdk/core':
+    skills: true
   dotenv:
     skills: [dotenv]
 skills:
