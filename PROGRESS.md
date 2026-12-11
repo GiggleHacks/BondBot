@@ -36,3 +36,8 @@
 
 - Below the `md` breakpoint the transcript pads 1rem, so a card frame leaves 144px beside it, and a rail with the clock and three actions needs 146px. That rail made the chat scroll 2px sideways at 720px. Card rails with three or more actions now hide the clock below `md`; the exact time stays in More. Bubbles and two-action rails keep their clock.
 - Reproduced on `main` at `d54478ee`. Chromium `transcript-width.spec.ts` passes against a local gallery build. At 720px, the secret and product card rails show three actions with no clock. The MCP approval rail keeps its clock. At 1024 and 1440px every rail shows its clock, with no overflow. 36 focused unit tests, changed-file Biome, and `git diff --check` passed. The web typecheck reports the same Markdown dependency errors as clean `main`. Nothing was pushed or deployed.
+
+## 2026-12-11 — Single tool call duplicate clock
+
+- An expanded single tool call no longer repeats the header clock on its row when both show the same time. Distinct row clocks, multicall clocks, the three-minute threshold, collapse/expand, and reply clocks are unchanged.
+- Reproduced on `main` at `d54478ee`. Seeded Chromium before/after screenshots covered live, reload, pause/resume, collapsed, and expanded states. 72 focused tests across six suites, changed-file Biome, and `git diff --check` passed. The web typecheck reports the same two Markdown dependency errors in unchanged `markdown-math.ts` as clean `main`. Browser E2E suite and native were not run; nothing was pushed or deployed.

@@ -62,11 +62,7 @@ const step = (label: string, failed = false) => ({
 });
 
 function dots(live: boolean, steps: ReturnType<typeof step>[]) {
-  const container = mount(
-    <ToolActivityDisclosure live={live} stepCount={steps.length} steps={steps}>
-      <span />
-    </ToolActivityDisclosure>,
-  );
+  const container = mount(<ToolActivityDisclosure live={live} steps={steps} />);
   return [...container.querySelectorAll("[data-tool-dot]")].map((dot) =>
     dot.getAttribute("data-tool-dot"),
   );

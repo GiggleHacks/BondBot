@@ -11,6 +11,10 @@ export function fullStampLabel(at: string, locale: string): string {
   }
 }
 
+export function stampClockText(at: string): string {
+  return formatStampTime(at, i18n.locale || "en");
+}
+
 /** A muted wall-clock stamp; `label` says what happened then (e.g. "Finished at"). */
 export function StampTime({
   at,
@@ -22,7 +26,7 @@ export function StampTime({
   className?: string;
 }) {
   const locale = i18n.locale || "en";
-  const text = formatStampTime(at, locale);
+  const text = stampClockText(at);
   if (!text) return null;
   const full = fullStampLabel(at, locale);
   return (
