@@ -13,10 +13,11 @@ function chunk(delta: Record<string, unknown>, finishReason: string | null = nul
 }
 
 const say = (text: string) => chunk({ role: "assistant", content: text }, "stop");
-const shell = (command: string) =>
+const shell = (command: string, narration?: string) =>
   chunk(
     {
       role: "assistant",
+      ...(narration ? { content: narration } : {}),
       tool_calls: [
         {
           index: 0,
@@ -119,7 +120,7 @@ it("continues a request the agent stopped partway, then ends when the check says
         : n === 2
           ? say("Renamed the first file. Shall I continue with the rest?")
           : n === 3
-            ? shell("mv c d && mv e f && mv g h")
+            ? shell("mv c d && mv e f && mv g h", "**Renaming the remaining files**")
             : say("Renamed all four files."),
     (n) =>
       n === 1
@@ -134,7 +135,7 @@ it("continues a request the agent stopped partway, then ends when the check says
     expect(fixture.agentRequests).toHaveLength(4);
     expect(fixture.agentRequests[2]).toContain("Rename the other three files.");
     expect(fixture.agentRequests[2]).toContain("Automatic continuation 1 of 3.");
-    expect(texts.join("")).toContain("Renamed all four files.");
+    expect(texts.join("")).toBe("**Renaming the remaining files**Renamed all four files.");
   } finally {
     await fixture.close();
   }
@@ -152,6 +153,25 @@ it("stops after the most continuations allowed", async () => {
     expect(fixture.checkerRequests).toHaveLength(2);
     // The first answer, then one more tool call and answer for each continuation.
     expect(fixture.agentRequests).toHaveLength(6);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it("only publishes one final answer when every finish check requests a retry", async () => {
+  const fixture = await modelFixture(
+    (n) =>
+      n === 1
+        ? shell("step-one")
+        : n === 2
+          ? shell("step-two", "**Second step**")
+          : say("Demo finished."),
+    () => say('{"verdict":"continue","missing":"Check the work again."}'),
+  );
+  try {
+    const texts = await run(fixture.port);
+    expect(fixture.checkerRequests).toHaveLength(3);
+    expect(texts.join("")).toBe("**Second step**Demo finished.");
   } finally {
     await fixture.close();
   }

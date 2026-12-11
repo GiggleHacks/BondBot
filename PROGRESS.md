@@ -9,3 +9,8 @@
 
 - Rechecked the deployment diff: 443 tests across the disclosure, executor, message events, and snapshot replay suites passed; Biome passed for all 13 changed source files, and `git diff --check` was clean.
 - No schema, migration, Compose, or theme changes. Deploy by building the shared app image from this branch and verifying the running API, web, worker, and supervisor use it.
+
+## 2026-12-11 — Timeline 03 local merge
+
+- Included the finish-check fix so repeated retry verdicts publish only one final reply. Kept the macOS RAM patch separate for batch testing.
+- Biome, staged diff checks, and 453 focused tests passed on the tested checkout. The full suite and browser E2E were not run; nothing was deployed.

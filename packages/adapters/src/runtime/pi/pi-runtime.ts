@@ -961,6 +961,16 @@ export class PiAgentRuntime implements AgentRuntime {
         let toolWorkPendingFinal = false;
         // Automatic continuations after a finish check found the request unfinished.
         let finishContinuations = 0;
+        const finishCheck = request.finishCheck;
+        // A text-only candidate is not the reply until the finish check accepts it or stops retrying.
+        let pendingFinishAnswer: string | undefined;
+        const publishFinishAnswer = () => {
+          const text = pendingFinishAnswer;
+          pendingFinishAnswer = undefined;
+          if (!text) return;
+          streamed += text;
+          queue.push({ type: "text", text });
+        };
         // This run's messages start here; a restored turn's earlier steps count too.
         const runMessagesStart = restored ? 0 : history.length;
         // Text streamed before this point is tool-turn narration. Only text after
@@ -1023,6 +1033,16 @@ export class PiAgentRuntime implements AgentRuntime {
           if (event.type === "message_start" && event.message.role === "assistant") {
             host.modelResponses = (host.modelResponses ?? 0) + 1;
             currentMessageStreamed = "";
+            if (
+              finishCheck &&
+              mode === "main" &&
+              finishContinuations < finishCheck.maxContinuations &&
+              toolCalls > 0 &&
+              !joinCutReply &&
+              !outputCutFailed
+            ) {
+              pendingFinishAnswer = "";
+            }
             // A later assistant turn supersedes a terminating result's carried reply,
             // except the empty aborted message of a turn the result itself ended.
             if (event.message.stopReason !== "aborted") terminatedReply = undefined;
@@ -1030,6 +1050,12 @@ export class PiAgentRuntime implements AgentRuntime {
             // A later message (after a finished shell or steering, not only a tool call)
             // must not run its text straight on from the previous one.
             if (streamed && !joinCutReply) queue.push({ type: "turn" });
+          }
+          if (
+            event.type === "message_update" &&
+            event.assistantMessageEvent.type === "toolcall_start"
+          ) {
+            publishFinishAnswer();
           }
           if (
             event.type === "message_update" &&
@@ -1043,7 +1069,9 @@ export class PiAgentRuntime implements AgentRuntime {
                 queue.push({ type: "progress", text: "", activity: true });
               }
               currentMessageStreamed += delta;
-              if (joinCutReply) {
+              if (pendingFinishAnswer !== undefined) {
+                pendingFinishAnswer += delta;
+              } else if (joinCutReply) {
                 joinCutReply.held += delta;
                 const decidable =
                   Math.min(joinCutReply.tail.length, MAX_CONTINUATION_OVERLAP) +
@@ -1068,13 +1096,15 @@ export class PiAgentRuntime implements AgentRuntime {
               silentToolContinuations = 0;
               streamedBeforePendingFinal = streamed.length;
             } else if (toolWorkPendingFinal && !hasToolCalls && !hasToolResults) {
-              const streamedFinal = streamed.slice(streamedBeforePendingFinal).trim();
+              const streamedFinal = (
+                pendingFinishAnswer ?? streamed.slice(streamedBeforePendingFinal)
+              ).trim();
               if (messageText.trim() || streamedFinal) {
                 toolWorkPendingFinal = false;
                 silentToolContinuations = 0;
                 // A provider can put the answer only on the completed message after
                 // narration already filled `streamed`, so message_end will not emit it.
-                if (messageText.trim() && !streamedFinal) {
+                if (messageText.trim() && !streamedFinal && pendingFinishAnswer === undefined) {
                   streamed += messageText;
                   queue.push({ type: "text", text: messageText });
                 }
@@ -1096,7 +1126,6 @@ export class PiAgentRuntime implements AgentRuntime {
               }
             }
           }
-          const finishCheck = request.finishCheck;
           if (
             finishCheck &&
             event.type === "turn_end" &&
@@ -1149,6 +1178,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 !host.pausePending
               ) {
                 finishContinuations += 1;
+                pendingFinishAnswer = undefined;
                 agent.followUp({
                   role: "user",
                   content: finishCheckContinuationPrompt(
@@ -1161,6 +1191,7 @@ export class PiAgentRuntime implements AgentRuntime {
               }
             }
           }
+          if (event.type === "turn_end") publishFinishAnswer();
           if (event.type === "message_end" && event.message.role === "assistant") {
             const assistantToolCalls = event.message.content.flatMap((part) =>
               part.type === "toolCall"
@@ -1189,14 +1220,19 @@ export class PiAgentRuntime implements AgentRuntime {
             const alreadyEmitted =
               !continued &&
               (streamedThisMessage.includes(text) || sincePendingFinal.endsWith(text));
-            if (textToEmit && !messageHasToolCall(event.message) && !alreadyEmitted) {
+            let cutBy = fallbackState.cutReplies?.get(event.message.content);
+            if (pendingFinishAnswer !== undefined) {
+              if (!assistantToolCalls.length && text) pendingFinishAnswer = text;
+              if (assistantToolCalls.length || event.message.stopReason !== "stop" || cutBy) {
+                publishFinishAnswer();
+              }
+            } else if (textToEmit && !assistantToolCalls.length && !alreadyEmitted) {
               streamed += textToEmit;
               queue.push({ type: "text", text: textToEmit });
             } else if (text && !streamed) {
               streamed = text;
               queue.push({ type: "text", text });
             }
-            let cutBy = fallbackState.cutReplies?.get(event.message.content);
             let tail = text;
             // A normal stop only finishes the cut reply if the join added new text.
             if (
@@ -1447,6 +1483,7 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         // A continuation that failed or stopped early still hands over what it wrote.
         releaseJoin();
+        publishFinishAnswer();
         if (yielded) return;
 
         // Budget abort stops the agent underneath the model, which leaves
