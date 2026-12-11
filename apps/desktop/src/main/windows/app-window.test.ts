@@ -3,10 +3,12 @@ import type { PathLike } from "node:fs";
 import path from "node:path";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import type { ClientRequest } from "electron";
+import { net } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desktop } from "../desktop-state.js";
 import { sessionPartitionForServerUrl } from "../setup/setup-config.js";
-import { PROBE_TIMEOUT_MS, resolveSessionForTarget } from "./app-window.js";
+import { PROBE_TIMEOUT_MS, probeDocument, resolveSessionForTarget } from "./app-window.js";
 
 /** A hidden probe window whose navigation never finishes. */
 type ProbeWindow = EventEmitter & {
@@ -73,7 +75,7 @@ vi.mock("electron", () => ({
     return probe;
   }),
   Menu: { buildFromTemplate: vi.fn() },
-  net: { fetch: vi.fn() },
+  net: { fetch: vi.fn(), request: vi.fn() },
   screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 800, height: 600 } }) },
   session: {
     defaultSession: state.defaultSession,
@@ -308,5 +310,59 @@ describe("legacy session probe", () => {
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("protected app documents", () => {
+  function documentRequest(status: number, authorization?: string) {
+    const request = Object.assign(new EventEmitter(), {
+      setHeader: vi.fn(),
+      abort: vi.fn(),
+      end: () => {
+        if (status === 302) {
+          request.emit("redirect", status, "GET", "https://identity.example/login", {
+            "www-authenticate": authorization ? [authorization] : [],
+          });
+        } else request.emit("response", { statusCode: status });
+      },
+    });
+    vi.mocked(net.request).mockReturnValueOnce(request as unknown as ClientRequest);
+    return request;
+  }
+
+  const challenge = () => documentRequest(302, "Cloudflare-Access resource_metadata=fixture");
+
+  it("authenticates in the browser and retries the protected document without following redirects", async () => {
+    const first = challenge();
+    const retry = documentRequest(200);
+    const signIn = vi.fn(async () => "fake.application.token");
+    const useToken = vi.fn();
+    expect(await probeDocument(TARGET, { signIn, useToken })).toBeNull();
+    expect(signIn).toHaveBeenCalledExactlyOnceWith(ORIGIN);
+    expect(net.request).toHaveBeenLastCalledWith({
+      url: TARGET,
+      redirect: "manual",
+      credentials: "omit",
+    });
+    expect(first.setHeader).not.toHaveBeenCalledWith("Cf-Access-Token", expect.anything());
+    expect(retry.setHeader).toHaveBeenCalledWith("Cf-Access-Token", "fake.application.token");
+    expect(useToken).toHaveBeenCalledExactlyOnceWith("fake.application.token");
+  });
+
+  it("does not send the token into another Access redirect or install it", async () => {
+    challenge();
+    challenge();
+    const signIn = vi.fn(async () => "fake.application.token");
+    const useToken = vi.fn();
+    expect(await probeDocument(TARGET, { signIn, useToken })).not.toBeNull();
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(useToken).not.toHaveBeenCalled();
+  });
+
+  it("does not invoke Cloudflare sign-in for ordinary redirects", async () => {
+    documentRequest(302);
+    const signIn = vi.fn();
+    expect(await probeDocument(TARGET, { signIn, useToken: vi.fn() })).toBeNull();
+    expect(signIn).not.toHaveBeenCalled();
   });
 });

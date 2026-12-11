@@ -22,6 +22,7 @@ import {
   systemPreferences,
 } from "electron";
 import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
+import { signInToCloudflareAccess } from "./auth/cloudflare-access.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import {
@@ -53,12 +54,10 @@ import {
   serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
-  clearSetup,
   readSavedSetup,
   readUiLocale,
   rollbackSetupFile,
   savedStartupTarget,
-  writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
 import {
@@ -375,8 +374,15 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     reportsErrors,
   });
 }
+const accessTokens = new WeakMap<Session, { origin: string; token: string }>();
 function configureHeaderSession(value: Session | undefined) {
-  syncSessionServerHeaders(value, desktop.currentSetup, () => desktop.mainWindow?.webContents.id);
+  const setup = desktop.currentSetup;
+  const access = value ? accessTokens.get(value) : undefined;
+  const config =
+    setup && access && new URL(setup.serverUrl).origin === access.origin
+      ? { ...setup, headers: { ...setup.headers, "Cf-Access-Token": access.token } }
+      : setup;
+  syncSessionServerHeaders(value, config, () => desktop.mainWindow?.webContents.id);
 }
 async function allowLocalSignupIn(value: Session, managedLocal: boolean) {
   const token = managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null;
@@ -407,7 +413,18 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     if (warm) {
       win = activateWarmServerWindow(warm, previous);
     } else {
-      const documentError = await probeDocument(targetUrl);
+      const documentError = await probeDocument(
+        targetUrl,
+        desktop.currentSetup?.mode === "existing"
+          ? {
+              signIn: signInToCloudflareAccess,
+              useToken: (token) => {
+                accessTokens.set(target.value, { origin: new URL(targetUrl).origin, token });
+                configureHeaderSession(target.value);
+              },
+            }
+          : undefined,
+      );
       if (documentError !== null) throw documentError;
       await installBundledRenderer(
         targetUrl,
@@ -932,7 +949,6 @@ app.whenReady().then(async () => {
       }
       await openInitialServer(target.url);
     } else {
-      // Unconfigured first launch lands calmly in Setup without a red error.
       showSetupWindow(
         target.source === "saved"
           ? t("Could not reconnect to the saved server. {detail}", {

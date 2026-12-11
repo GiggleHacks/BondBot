@@ -153,6 +153,8 @@ export const PL_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "Pod tym adresem nie działa jeszcze żadna usługa.",
   "That host could not be found.": "Nie znaleziono tego hosta.",
   "The server's HTTPS certificate was rejected.": "Odrzucono certyfikat HTTPS serwera.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Nie udało się zalogować do Cloudflare Access. Zainstaluj lub zaktualizuj cloudflared, a następnie spróbuj ponownie w przeglądarce.",
   "Could not reach that address.": "Nie udało się połączyć z tym adresem.",
   "A connection attempt is already running.": "Próba połączenia już trwa.",
   "Could not open that server. {detail}": "Nie udało się otworzyć tego serwera. {detail}",

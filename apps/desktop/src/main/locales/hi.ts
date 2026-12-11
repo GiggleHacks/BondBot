@@ -136,6 +136,8 @@ export const HI_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "उस पते पर अभी कुछ भी सुन नहीं रहा है।",
   "That host could not be found.": "वह होस्ट नहीं मिला।",
   "The server's HTTPS certificate was rejected.": "सर्वर का HTTPS सर्टिफ़िकेट अस्वीकार कर दिया गया।",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Cloudflare Access में साइन इन नहीं हो सका। cloudflared इंस्टॉल या अपडेट करें, फिर अपने ब्राउज़र में दोबारा कोशिश करें।",
   "Could not reach that address.": "उस पते तक नहीं पहुँच सके।",
   "A connection attempt is already running.": "कनेक्शन की एक कोशिश पहले से चल रही है।",
   "Could not open that server. {detail}": "वह सर्वर नहीं खुल सका। {detail}",

@@ -132,6 +132,8 @@ export const TH_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "ยังไม่มีบริการรอการเชื่อมต่อที่ที่อยู่นั้น",
   "That host could not be found.": "ไม่พบโฮสต์นั้น",
   "The server's HTTPS certificate was rejected.": "ใบรับรอง HTTPS ของเซิร์ฟเวอร์ถูกปฏิเสธ",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "ลงชื่อเข้าใช้ Cloudflare Access ไม่สำเร็จ ติดตั้งหรืออัปเดต cloudflared แล้วลองอีกครั้งในเบราว์เซอร์",
   "Could not reach that address.": "เข้าถึงที่อยู่นั้นไม่สำเร็จ",
   "A connection attempt is already running.": "มีการพยายามเชื่อมต่ออยู่แล้ว",
   "Could not open that server. {detail}": "เปิดเซิร์ฟเวอร์นั้นไม่สำเร็จ {detail}",

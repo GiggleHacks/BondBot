@@ -144,6 +144,8 @@ export const JA_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "そのアドレスではまだ何も待ち受けていません。",
   "That host could not be found.": "そのホストが見つかりませんでした。",
   "The server's HTTPS certificate was rejected.": "サーバのHTTPS証明書が拒否されました。",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Cloudflare Access へのサインインに失敗しました。cloudflared をインストールまたは更新してから、ブラウザーで再試行してください。",
   "Could not reach that address.": "そのアドレスに接続できませんでした。",
   "A connection attempt is already running.": "接続の試行がすでに進行中です。",
   "Could not open that server. {detail}": "そのサーバを開けませんでした。{detail}",

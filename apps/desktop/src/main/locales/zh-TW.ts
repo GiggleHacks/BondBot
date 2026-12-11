@@ -130,6 +130,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "該位址目前沒有任何服務在監聽。",
   "That host could not be found.": "找不到該主機。",
   "The server's HTTPS certificate was rejected.": "伺服器的 HTTPS 憑證遭拒。",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "無法登入 Cloudflare Access。請安裝或更新 cloudflared，然後在瀏覽器中重試。",
   "Could not reach that address.": "無法連線到該位址。",
   "A connection attempt is already running.": "已有連線嘗試正在進行。",
   "Could not open that server. {detail}": "無法開啟該伺服器。{detail}",

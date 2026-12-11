@@ -73,6 +73,17 @@ writes a certificate and key for that name. If browsers or the desktop app also 
 address for the same install, list it in
 [`RAKAZO_EXTRA_AUTH_ORIGINS`](./self-host-configuration.md#reaching-rakazo-from-a-second-address).
 
+## Connect the desktop app through Cloudflare Access
+
+The desktop app supports Cloudflare Access in front of the web UI when its startup probe,
+`POST /rpc/health`, reaches BondBot without a Cloudflare sign-in. A policy that challenges
+all paths, including the probe, is not supported. BondBot still enforces its own authentication.
+
+Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
+on the computer running the desktop app. In **Existing instance**, enter your server’s HTTPS
+origin and select **Continue**. When Cloudflare Access challenges the web page, sign in through
+your default browser, then return to the desktop app.
+
 ## Desktop "This computer" servers
 
 The server the desktop app runs under **This computer** is loopback-only by default

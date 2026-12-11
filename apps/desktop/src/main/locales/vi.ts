@@ -137,6 +137,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "Chưa có dịch vụ nào chạy ở địa chỉ đó.",
   "That host could not be found.": "Không tìm thấy máy chủ đó.",
   "The server's HTTPS certificate was rejected.": "Chứng chỉ HTTPS của máy chủ bị từ chối.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Không đăng nhập được vào Cloudflare Access. Hãy cài đặt hoặc cập nhật cloudflared, rồi thử lại trong trình duyệt.",
   "Could not reach that address.": "Không kết nối được địa chỉ đó.",
   "A connection attempt is already running.": "Đang có một lượt kết nối chạy.",
   "Could not open that server. {detail}": "Không mở được máy chủ đó. {detail}",

@@ -143,6 +143,8 @@ export const RU_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "По этому адресу пока ничего не отвечает.",
   "That host could not be found.": "Не удалось найти этот хост.",
   "The server's HTTPS certificate was rejected.": "HTTPS-сертификат сервера отклонён.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Не удалось войти в Cloudflare Access. Установите или обновите cloudflared и повторите попытку в браузере.",
   "Could not reach that address.": "Не удалось связаться с этим адресом.",
   "A connection attempt is already running.": "Попытка подключения уже выполняется.",
   "Could not open that server. {detail}": "Не удалось открыть этот сервер. {detail}",

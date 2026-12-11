@@ -148,6 +148,8 @@ export const AR_MESSAGES: Record<string, string> = {
   "The server's HTTPS certificate was rejected.": "رُفضت شهادة HTTPS الخاصة بالخادم.",
   "Could not reach that address.": "تعذّر الوصول إلى هذا العنوان.",
   "A connection attempt is already running.": "توجد محاولة اتصال قيد التشغيل بالفعل.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "تعذّر تسجيل الدخول إلى Cloudflare Access. ثبّت cloudflared أو حدّثه، ثم أعد المحاولة في متصفحك.",
   "Could not open that server. {detail}": "تعذّر فتح هذا الخادم. {detail}",
   "Could not reconnect to the saved server. {detail}":
     "تعذّرت إعادة الاتصال بالخادم المحفوظ. {detail}",

@@ -138,6 +138,8 @@ export const KO_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "해당 주소에서 아직 수신 대기 중인 것이 없습니다.",
   "That host could not be found.": "해당 호스트를 찾을 수 없습니다.",
   "The server's HTTPS certificate was rejected.": "서버의 HTTPS 인증서가 거부되었습니다.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Cloudflare Access 로그인에 실패했습니다. cloudflared를 설치하거나 업데이트한 다음 브라우저에서 다시 시도하세요.",
   "Could not reach that address.": "해당 주소에 연결할 수 없습니다.",
   "A connection attempt is already running.": "이미 연결 시도가 진행 중입니다.",
   "Could not open that server. {detail}": "해당 서버를 열 수 없습니다. {detail}",

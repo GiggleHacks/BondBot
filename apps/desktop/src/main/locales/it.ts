@@ -156,6 +156,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "Il certificato HTTPS del server è stato rifiutato.",
   "Could not reach that address.": "Impossibile raggiungere questo indirizzo.",
   "A connection attempt is already running.": "Un tentativo di connessione è già in corso.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Accesso a Cloudflare Access non riuscito. Installa o aggiorna cloudflared, poi riprova nel browser.",
   "Could not open that server. {detail}": "Impossibile aprire questo server. {detail}",
   "Could not reconnect to the saved server. {detail}":
     "Impossibile riconnettersi al server salvato. {detail}",

@@ -152,6 +152,8 @@ export const ID_MESSAGES: Record<string, string> = {
   "The server's HTTPS certificate was rejected.": "Sertifikat HTTPS server ditolak.",
   "Could not reach that address.": "Tidak dapat menjangkau alamat tersebut.",
   "A connection attempt is already running.": "Upaya koneksi sudah berjalan.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Gagal masuk ke Cloudflare Access. Instal atau perbarui cloudflared, lalu coba lagi di browser Anda.",
   "Could not open that server. {detail}": "Tidak dapat membuka server tersebut. {detail}",
   "Could not reconnect to the saved server. {detail}":
     "Tidak dapat menyambung ulang ke server tersimpan. {detail}",
