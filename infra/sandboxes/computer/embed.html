@@ -13,43 +13,98 @@
         background: #0e0e10;
         overflow: hidden;
       }
-      #mobile-controls {
+      /*
+        Touch chrome sits in one drawer on the bottom edge, above the app's
+        "You're in control" pill and the in-frame fps badge. Zoom, scroll and
+        the extra keys stay closed until More controls is tapped, so the
+        desktop is clear to touch. Colors are explicit: the frame's color-scheme
+        would otherwise paint Canvas as solid white.
+      */
+      #mobile-chrome {
+        --chrome-clearance: calc(48px + env(safe-area-inset-bottom));
         position: fixed;
-        right: max(12px, env(safe-area-inset-right));
-        top: calc(
-          var(--mobile-visual-top, 0px) + var(--mobile-visual-height, 100dvh) - 60px -
-            env(safe-area-inset-bottom)
-        );
         z-index: 2;
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+        bottom: calc(
+          100dvh - var(--mobile-visual-top, 0px) - var(--mobile-visual-height, 100dvh) +
+            var(--chrome-clearance)
+        );
         display: flex;
-        gap: 8px;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        pointer-events: none;
       }
+      .mobile-keyboard-open #mobile-chrome {
+        --chrome-clearance: 8px;
+      }
+      #mobile-extras {
+        display: none;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        width: 100%;
+      }
+      html.mobile-extras-open #mobile-extras {
+        display: flex;
+      }
+      #mobile-controls {
+        display: flex;
+        gap: 6px;
+      }
+      #mobile-chrome button {
+        touch-action: manipulation;
+        box-sizing: border-box;
+        margin: 0;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 8px;
+        background: rgba(9, 9, 11, 0.72);
+        color: #e4e4e7;
+        box-shadow: none;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        -webkit-tap-highlight-color: transparent;
+        pointer-events: auto;
+      }
+      #mobile-chrome button:active {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      #mobile-extras-toggle,
       #mobile-paste,
       #mobile-keyboard,
       #mobile-trackpad,
       #mobile-view-controls button {
-        touch-action: manipulation;
-        box-sizing: border-box;
-        width: 48px;
-        height: 48px;
-        padding: 11px;
-        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-        border-radius: 12px;
-        background: Canvas;
-        color: CanvasText;
-        box-shadow: 0 2px 10px color-mix(in srgb, CanvasText 25%, transparent);
+        width: 32px;
+        height: 32px;
+        padding: 6px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #mobile-extras-toggle svg {
+          transition: transform 120ms ease;
+        }
       }
       #mobile-keyboard.active,
-      #mobile-trackpad.active {
-        outline: 3px solid Highlight;
-        outline-offset: 1px;
+      #mobile-trackpad.active,
+      #mobile-extras-toggle[aria-expanded="true"],
+      #mobile-key-bar button.active {
+        background: rgba(16, 185, 129, 0.28);
+        border-color: rgba(52, 211, 153, 0.75);
+        color: #ecfdf5;
+        outline: none;
       }
+      #mobile-extras-toggle svg,
       #mobile-paste svg,
       #mobile-keyboard svg,
       #mobile-trackpad svg,
       #mobile-view-controls svg {
+        display: block;
         width: 100%;
         height: 100%;
+        pointer-events: none;
+      }
+      html.mobile-extras-open #mobile-extras-toggle svg {
+        transform: rotate(180deg);
       }
       #screen.trackpad-active {
         touch-action: none;
@@ -64,66 +119,31 @@
         height: 42px;
         pointer-events: none;
         will-change: transform;
-        filter: drop-shadow(0 1px 2px color-mix(in srgb, CanvasText 50%, transparent));
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
       }
       #mobile-pointer[hidden] {
         display: none;
       }
-      /* Zoom and scroll buttons, on the right edge, centered in the visible area. */
-      #mobile-view-controls {
-        position: fixed;
-        right: calc(48px + env(safe-area-inset-right));
-        top: calc(var(--mobile-visual-top, 0px) + var(--mobile-visual-height, 100dvh) / 2);
-        transform: translateY(-50%);
-        display: grid;
-        grid-template-columns: repeat(2, 60px);
-        gap: 10px;
-      }
-      .mobile-keyboard-open #mobile-view-controls,
-      #mobile-view-controls[hidden] {
+      #mobile-view-controls,
+      #mobile-key-bar {
         display: none;
       }
-      #mobile-view-controls svg {
-        pointer-events: none;
-      }
-      /* Bigger than the corner buttons: they are pressed often, mid-gesture. */
-      #mobile-view-controls button {
-        touch-action: manipulation;
-        width: 60px;
-        height: 60px;
-        padding: 14px;
-        border-radius: 16px;
-      }
-      #mobile-key-bar {
-        position: fixed;
-        left: max(8px, env(safe-area-inset-left));
-        right: max(8px, env(safe-area-inset-right));
-        top: calc(
-          var(--mobile-visual-top, 0px) + var(--mobile-visual-height, 100dvh) - 108px -
-            env(safe-area-inset-bottom)
-        );
-        z-index: 2;
-        display: flex;
+      html.mobile-extras-open:not(.mobile-keyboard-open) #mobile-view-controls:not([hidden]) {
+        display: grid;
+        grid-template-columns: repeat(4, 32px);
         gap: 6px;
       }
-      #mobile-key-bar[hidden] {
-        display: none;
+      html.mobile-extras-open #mobile-key-bar:not([hidden]) {
+        display: flex;
+        gap: 4px;
+        width: 100%;
       }
       #mobile-key-bar button {
         flex: 1;
         min-width: 0;
-        height: 40px;
-        padding: 0 4px;
-        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-        border-radius: 10px;
-        background: Canvas;
-        color: CanvasText;
-        font: 600 13px/1 system-ui, sans-serif;
-        box-shadow: 0 2px 10px color-mix(in srgb, CanvasText 25%, transparent);
-      }
-      #mobile-key-bar button.active {
-        outline: 3px solid Highlight;
-        outline-offset: 1px;
+        height: 32px;
+        padding: 0 2px;
+        font: 600 12px/1 system-ui, sans-serif;
       }
       #mobile-keyboard-input {
         position: fixed;
@@ -222,6 +242,34 @@
           pointer: document.getElementById("mobile-pointer"),
           viewControls: document.getElementById("mobile-view-controls"),
         });
+        const extrasToggle = document.getElementById("mobile-extras-toggle");
+        let extrasTouchAt = 0;
+        const setExtrasOpen = (open) => {
+          document.documentElement.classList.toggle("mobile-extras-open", open);
+          const label = open ? "Fewer controls" : "More controls";
+          extrasToggle.setAttribute("aria-expanded", String(open));
+          extrasToggle.setAttribute("aria-label", label);
+          extrasToggle.setAttribute("title", label);
+        };
+        const toggleExtras = () => setExtrasOpen(extrasToggle.getAttribute("aria-expanded") !== "true");
+        // A tap must not blur the keyboard, or the extra keys close before they can be used.
+        extrasToggle.addEventListener("pointerdown", (event) => {
+          if (document.activeElement === keyboardInput) event.preventDefault();
+        });
+        extrasToggle.addEventListener(
+          "touchend",
+          (event) => {
+            extrasTouchAt = Date.now();
+            if (event.cancelable) event.preventDefault();
+            toggleExtras();
+          },
+          { passive: false },
+        );
+        extrasToggle.addEventListener("click", () => {
+          if (Date.now() - extrasTouchAt < 700) return;
+          toggleExtras();
+        });
+        extrasToggle.hidden = false;
       }
     </script>
   </head>
@@ -230,30 +278,44 @@
     <svg id="mobile-pointer" aria-hidden="true" viewBox="0 0 28 28" hidden>
       <path d="M1 1v22l6-6 4 9 4-2-4-9h8z" fill="Canvas" stroke="CanvasText" stroke-width="1.5" stroke-linejoin="round" />
     </svg>
-    <div id="mobile-key-bar" hidden>
-      <button type="button" data-key="Escape" aria-label="Escape">Esc</button>
-      <button type="button" data-key="Tab" aria-label="Tab">Tab</button>
-      <button type="button" data-key="Control" aria-label="Ctrl" aria-pressed="false">Ctrl</button>
-      <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
-      <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
-      <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
-      <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
-    </div>
-    <div id="mobile-controls">
-      <div id="mobile-view-controls" hidden>
-        <button type="button" data-view="zoom-in" aria-label="Zoom in" title="Zoom in">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
-        <button type="button" data-view="zoom-out" aria-label="Zoom out" title="Zoom out">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /></svg>
-        </button>
-        <button type="button" data-view="scroll-up" aria-label="Scroll up" title="Scroll up">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" /></svg>
-        </button>
-        <button type="button" data-view="scroll-down" aria-label="Scroll down" title="Scroll down">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
-        </button>
+    <div id="mobile-chrome">
+      <div id="mobile-extras">
+        <div id="mobile-view-controls" hidden>
+          <button type="button" data-view="zoom-in" aria-label="Zoom in" title="Zoom in">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+          <button type="button" data-view="zoom-out" aria-label="Zoom out" title="Zoom out">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /></svg>
+          </button>
+          <button type="button" data-view="scroll-up" aria-label="Scroll up" title="Scroll up">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6" /></svg>
+          </button>
+          <button type="button" data-view="scroll-down" aria-label="Scroll down" title="Scroll down">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        </div>
+        <div id="mobile-key-bar" hidden>
+          <button type="button" data-key="Escape" aria-label="Escape">Esc</button>
+          <button type="button" data-key="Tab" aria-label="Tab">Tab</button>
+          <button type="button" data-key="Control" aria-label="Ctrl" aria-pressed="false">Ctrl</button>
+          <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
+          <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
+          <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
+          <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+        </div>
       </div>
+      <div id="mobile-controls">
+      <button
+        id="mobile-extras-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="mobile-extras"
+        aria-label="More controls"
+        title="More controls"
+        hidden
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6" /></svg>
+      </button>
       <button id="mobile-paste" type="button" aria-label="Paste" title="Paste" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="8" y="2" width="8" height="4" rx="1" />
@@ -287,6 +349,7 @@
           <path d="M17 10V6a2 2 0 0 1 4 0v7c0 5-3 8-8 8h-1c-3 0-5-1-7-4l-2-3a2 2 0 0 1 3-2l3 2" />
         </svg>
       </button>
+      </div>
     </div>
     <textarea
       id="mobile-keyboard-input"
