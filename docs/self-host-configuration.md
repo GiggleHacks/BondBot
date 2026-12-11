@@ -53,7 +53,7 @@ MAX_TOOL_CALLS_PER_TURN=  # Pi turn tool-call budget; unset = 100, 0 = unlimited
 RAKAZO_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
 RAKAZO_FINISH_CHECK=true # after a tool-using turn in a chat a person started, one short call to the same model checks the request is finished and continues it if not; false = off
 RAKAZO_FINISH_CHECK_MAX_CONTINUATIONS=3 # automatic continuations per run, 1-10
-RAKAZO_FINISH_CHECK_TIMEOUT_MS=20000 # a slower or failed check counts as finished; 1000-120000
+RAKAZO_FINISH_CHECK_TIMEOUT_MS=8000 # a slower or failed check counts as finished; 1000-120000
 RAKAZO_LIVE_COMMENTARY=true # a bot's opening line and milestone notes post as chat messages as it works (max 8 per run); conversational chats only; each account can also turn it off under Settings; false = only on turns over a minute, max 3
 RAKAZO_BOT_MEMORY_MAX_KB=4 # what a bot may save in its MEMORY.md; each turn carries up to 32 KB of memory, or 4x this when larger
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b

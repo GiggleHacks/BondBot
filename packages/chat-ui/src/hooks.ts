@@ -73,9 +73,14 @@ function typedWordEnd(text: string, at: number): number {
   return skipSpace(text, end);
 }
 
+/** A backlog this short behind text already shown is a streamed chunk: it lands in one step, so
+ * live text does not trail the stream. */
+const CHUNK_AT_ONCE = 48;
+
 export function nextTypedCount(text: string, count: number): number {
   const length = text.length;
   if (count >= length) return length;
+  if (count > 0 && length - count <= CHUNK_AT_ONCE) return length;
   const step = Math.max(8, Math.ceil((length - count) * 0.36));
   const target = Math.min(length, count + step);
   let next = count;

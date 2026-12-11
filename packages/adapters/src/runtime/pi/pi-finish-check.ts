@@ -78,6 +78,7 @@ export async function checkFinish(
 ): Promise<{ verdict: FinishCheckVerdict; missing?: string } | null> {
   const { timeoutMs, signal, runId } = options;
   const checkSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  const startedAt = Date.now();
   try {
     const result: AssistantMessage = await stream(
       {
@@ -97,6 +98,7 @@ export async function checkFinish(
         verdict?.verdict ??
         (signal.aborted ? "aborted" : checkSignal.aborted ? "timeout" : "unreadable"),
       continuations: input.continuations,
+      durationMs: Date.now() - startedAt,
     });
     return verdict;
   } catch (error) {

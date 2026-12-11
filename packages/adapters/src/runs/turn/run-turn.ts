@@ -42,6 +42,9 @@ import { pauseForAnswer, pauseForTakeover } from "./run-turn-pause.js";
 import { onToolCalled } from "./run-turn-tools.js";
 import { takeoverCheckpointOf } from "./takeover-resume.js";
 
+/** Streamed text reaches the chat in batches at least this far apart. */
+const PROGRESS_FLUSH_MS = 100;
+
 export type RuntimeEvent<T extends AgentRuntimeEvent["type"]> = Extract<
   AgentRuntimeEvent,
   { type: T }
@@ -124,6 +127,26 @@ export async function consumeRunEvents(
     clearInterval(reasoningTimer);
     reasoningTimer = null;
   };
+  // Text held back by the batching goes out once the model pauses, so the end of a sentence
+  // does not wait for the model's next event. The timer only runs while the loop waits for an
+  // event, and the loop waits for a flush in flight before it handles the next one.
+  let tailTimer: ReturnType<typeof setTimeout> | null = null;
+  let tailFlush: Promise<unknown> = Promise.resolve();
+  const armTailFlush = () => {
+    if (tailTimer || ctx.scripted || !reply.pendingProgress) return;
+    tailTimer = setTimeout(() => {
+      tailTimer = null;
+      tailFlush = bestEffort("publish live text tail", flushProgress(ctx));
+    }, PROGRESS_FLUSH_MS);
+    tailTimer.unref?.();
+  };
+  const settleTailFlush = () => {
+    if (tailTimer) {
+      clearTimeout(tailTimer);
+      tailTimer = null;
+    }
+    return tailFlush;
+  };
   // A quiet model call or a long tool streams no events, so Stop would otherwise go unseen
   // until the next event or heartbeat.
   let watching = true;
@@ -131,6 +154,7 @@ export async function consumeRunEvents(
   let finishedNormally = false;
   try {
     for await (const event of withRuntimeCleanup(events, ctx.abortController)) {
+      await settleTailFlush();
       if (ctx.state.approval.pausePending) return true;
       if (!ctx.state.lease.valid) return true;
 
@@ -169,6 +193,7 @@ export async function consumeRunEvents(
       }
       if (event.type === "text") {
         await streamText(ctx, event, heldTurn);
+        armTailFlush();
       } else if (event.type === "turn") {
         settleHeldTurn(ctx, heldTurn, true);
         resetHeldTurn(reply, heldTurn);
@@ -226,6 +251,7 @@ export async function consumeRunEvents(
   } finally {
     watching = false;
     await watch.stop();
+    await settleTailFlush();
     stopReasoningTimer();
     await reasoningChain;
     if (!finishedNormally) clearReasoningBuffer(runId);
@@ -404,7 +430,7 @@ async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: He
     reply.pendingProgress += reply.redactor.push(event.text);
   }
   const now = Date.now();
-  if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 100) {
+  if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= PROGRESS_FLUSH_MS) {
     await flushProgress(ctx);
   }
 }

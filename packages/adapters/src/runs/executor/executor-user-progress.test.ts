@@ -2934,7 +2934,7 @@ describe("finish check", () => {
 
   it("checks the answer of a run a person started in chat", async () => {
     const turn = await runTurn("Done.", false);
-    expect(finishCheck(turn)).toMatchObject({ maxContinuations: 3, timeoutMs: 20_000 });
+    expect(finishCheck(turn)).toMatchObject({ maxContinuations: 3, timeoutMs: 8_000 });
     expect(finishCheck(turn)?.request).toEqual(expect.any(String));
   });
 
