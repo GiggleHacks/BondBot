@@ -14,3 +14,8 @@
 
 - Included the finish-check fix so repeated retry verdicts publish only one final reply. Kept the macOS RAM patch separate for batch testing.
 - Biome, staged diff checks, and 453 focused tests passed on the tested checkout. The full suite and browser E2E were not run; nothing was deployed.
+
+## 2026-12-11 — BondBot minor version bump
+
+- Bumped web and desktop to 0.29.0 and the API to 1.31.0. Added release notes for the run timeline, duplicate-reply fix, and macOS RAM meter.
+- Biome and a version consistency check passed. No builds, tags, or deploys ran.

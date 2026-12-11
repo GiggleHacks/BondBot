@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.29.0 / 1.31.0 (2026-12-11)  Run Timeline & macOS Memory
+
+- **Run timeline**: progress milestones appear next to the tool actions they describe, both during a run and when you reopen the chat. They no longer repeat in Reasoning.
+- **Replies**: repeated finish checks no longer publish the same final reply twice.
+- **macOS RAM meter**: reclaimable file cache no longer counts as used memory.
+
 ## v0.28.2 / 1.30.2 (2026-12-11)  VPN Prompt Buttons & Quieter Upstream Notice
 
 - **VPN prompt**: the choice between giving one bot its own computer and applying to the whole Team Computer no longer spills text out of its buttons. The labels are shorter and wrap when a bot name is long.
