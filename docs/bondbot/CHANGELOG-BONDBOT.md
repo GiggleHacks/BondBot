@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.28.0 / 1.30.0 (2026-12-11)  Smoother Streaming & Default Working Habits
+
+- **Streaming draws far less**: a reply streaming in no longer redraws every message in the chat for each chunk. In the nightly benchmark, work per streamed chunk drops from about 42 ms to 15 ms and long stalls while streaming go from 37 to none.
+- **No stalled sentence ends**: text held back by batching is sent as soon as the model pauses, so the end of a sentence no longer waits for the next tool call. The last word reaches the screen in about half the time.
+- **Typing effect keeps up**: a streamed chunk now appears in one step instead of trailing behind the stream. A reply that arrives all at once still types in.
+- **Shorter finish check**: the check after a turn waits at most 8 seconds instead of 20 (`RAKAZO_FINISH_CHECK_TIMEOUT_MS` still overrides it), and its log line records how long it took.
+- **Default working habits**: every bot now gets a short built-in paragraph: try before saying it cannot, do the task rather than describe it, look up independent things together, reach unlisted tools through `find_tool`, match effort to the request, and mention what the user will care about. Bots also say they run on BondBot.
+
 ## v0.27.2 / 1.29.2 (2026-12-10)  Upstream Rakazo 0.24 Sync & Audit Fixes
 
 - **Upstream Rakazo sync**: merged upstream Rakazo `main` up to `c7d372a1e` (desktop 0.24.0, 240 commits past the previous base), including per-bot browser egress routing, organization allowed domains, approval-period tracking for host computer access, and moving the followed-stream helper into `@rakazo/core`. BondBot's model/thinking controls, reasoning capture, VPN Kill Switch and plain-string UI rules are kept.
