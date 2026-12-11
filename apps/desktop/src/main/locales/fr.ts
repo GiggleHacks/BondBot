@@ -142,6 +142,8 @@ export const FR_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "Rien n’écoute encore à cette adresse.",
   "That host could not be found.": "Cet hôte est introuvable.",
   "The server's HTTPS certificate was rejected.": "Le certificat HTTPS du serveur a été refusé.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "La connexion à Cloudflare Access a échoué. Installez ou mettez à jour cloudflared, puis réessayez dans votre navigateur.",
   "Could not reach that address.": "Impossible de joindre cette adresse.",
   "A connection attempt is already running.": "Une tentative de connexion est déjà en cours.",
   "Could not open that server. {detail}": "Impossible d’ouvrir ce serveur. {detail}",

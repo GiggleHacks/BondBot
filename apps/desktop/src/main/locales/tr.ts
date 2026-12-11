@@ -139,6 +139,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "Bu adreste henüz dinleyen bir şey yok.",
   "That host could not be found.": "Bu ana bilgisayar bulunamadı.",
   "The server's HTTPS certificate was rejected.": "Sunucunun HTTPS sertifikası reddedildi.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Cloudflare Access oturumu açılamadı. cloudflared uygulamasını yükleyin veya güncelleyin, ardından tarayıcınızda yeniden deneyin.",
   "Could not reach that address.": "Bu adrese ulaşılamadı.",
   "A connection attempt is already running.": "Zaten devam eden bir bağlantı denemesi var.",
   "Could not open that server. {detail}": "Bu sunucu açılamadı. {detail}",

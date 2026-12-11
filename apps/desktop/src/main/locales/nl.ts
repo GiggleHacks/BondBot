@@ -143,6 +143,8 @@ export const NL_MESSAGES: Record<string, string> = {
   "That host could not be found.": "Die host is niet gevonden.",
   "The server's HTTPS certificate was rejected.":
     "Het HTTPS-certificaat van de server is geweigerd.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Aanmelden bij Cloudflare Access is mislukt. Installeer of werk cloudflared bij en probeer het opnieuw in je browser.",
   "Could not reach that address.": "Dat adres is niet bereikbaar.",
   "A connection attempt is already running.": "Er loopt al een verbindingspoging.",
   "Could not open that server. {detail}": "Die server kon niet worden geopend. {detail}",

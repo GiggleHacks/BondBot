@@ -128,6 +128,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "该地址上暂时没有任何服务在监听。",
   "That host could not be found.": "找不到该主机。",
   "The server's HTTPS certificate was rejected.": "服务器的 HTTPS 证书被拒绝。",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "登录 Cloudflare Access 失败。请安装或更新 cloudflared，然后在浏览器中重试。",
   "Could not reach that address.": "无法连接该地址。",
   "A connection attempt is already running.": "已有连接尝试正在进行。",
   "Could not open that server. {detail}": "无法打开该服务器。{detail}",

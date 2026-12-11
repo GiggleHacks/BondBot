@@ -7,6 +7,7 @@ import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
+import { isCloudflareAccessChallenge } from "../auth/cloudflare-access.js";
 import {
   mcpLoopbackRefusalFrom,
   mcpOAuthCallbackFrom,
@@ -562,20 +563,63 @@ export function createWindow(url: string, partition: string | null, options?: { 
   }
   return { loaded, win };
 }
-export async function probeDocument(url: string): Promise<ServerUnavailable | null> {
+type AccessSignIn = {
+  previousToken?: string;
+  signIn: (origin: string) => Promise<string>;
+  useToken: (token: string) => void;
+};
+
+function requestDocument(url: string, token?: string) {
+  return new Promise<{ status: number; challenged: boolean }>((resolve, reject) => {
+    const headers = serverHeadersFor(url, desktop.currentSetup);
+    const request = net.request({ url, redirect: "manual", credentials: "omit" });
+    for (const [name, value] of Object.entries(headers)) request.setHeader(name, value);
+    request.setHeader("Cache-Control", "no-store");
+    if (token) request.setHeader("Cf-Access-Token", token);
+    const timeout = setTimeout(() => {
+      reject(new DOMException("Document probe timed out", "TimeoutError"));
+      request.abort();
+    }, PROBE_TIMEOUT_MS);
+    const finish = (status: number, challenged: boolean) => {
+      clearTimeout(timeout);
+      resolve({ status, challenged });
+      request.abort();
+    };
+    request.once("redirect", (status, _method, _destination, responseHeaders) => {
+      finish(status, isCloudflareAccessChallenge(responseHeaders));
+    });
+    request.once("response", (response) =>
+      finish(response.statusCode, isCloudflareAccessChallenge(response.headers)),
+    );
+    request.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    request.end();
+  });
+}
+
+export async function probeDocument(
+  url: string,
+  access?: AccessSignIn,
+): Promise<ServerUnavailable | null> {
   // Test/dev harnesses may load data: or file: documents; only probe real servers.
   if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
   try {
-    const response = await net.fetch(url, {
-      method: "GET",
-      ...(desktop.currentSetup?.headers
-        ? { headers: serverHeadersFor(url, desktop.currentSetup) }
-        : {}),
-      redirect: "manual",
-      cache: "no-store",
-      credentials: "omit",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
+    let response = await requestDocument(url, access?.previousToken);
+    if (access && url.startsWith("https://") && response.challenged) {
+      try {
+        const token = await access.signIn(new URL(url).origin);
+        response = await requestDocument(url, token);
+        if (response.challenged || response.status >= 400) throw new Error("Access denied");
+        access.useToken(token);
+      } catch {
+        const detail = t(
+          "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.",
+        );
+        return withDetail(new ServerUnavailable("Cloudflare Access sign-in failed."), detail);
+      }
+    }
     // Allow 3xx (e.g. / → /login); reject hard HTTP errors before opening a window.
     if (response.status >= 400) {
       return withDetail(

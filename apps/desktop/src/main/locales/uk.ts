@@ -143,6 +143,8 @@ export const UK_MESSAGES: Record<string, string> = {
   "The server's HTTPS certificate was rejected.": "Сертифікат HTTPS сервера відхилено.",
   "Could not reach that address.": "Не вдалося зв'язатися з цією адресою.",
   "A connection attempt is already running.": "Уже триває спроба з'єднання.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Не вдалося ввійти в Cloudflare Access. Установіть або оновіть cloudflared, а потім повторіть спробу в браузері.",
   "Could not open that server. {detail}": "Не вдалося відкрити цей сервер. {detail}",
   "Could not reconnect to the saved server. {detail}":
     "Не вдалося повторно з'єднатися зі збереженим сервером. {detail}",

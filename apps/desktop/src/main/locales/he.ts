@@ -136,6 +136,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "Nothing is listening at that address yet.": "עדיין אין שום דבר שמאזין בכתובת הזו.",
   "That host could not be found.": "המארח הזה לא נמצא.",
   "The server's HTTPS certificate was rejected.": "אישור ה-HTTPS של השרת נדחה.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "הכניסה ל-Cloudflare Access נכשלה. יש להתקין או לעדכן את cloudflared ולנסות שוב בדפדפן.",
   "Could not reach that address.": "לא ניתן היה להגיע לכתובת הזו.",
   "A connection attempt is already running.": "כבר מתבצע ניסיון חיבור.",
   "Could not open that server. {detail}": "לא ניתן היה לפתוח את השרת הזה. {detail}",

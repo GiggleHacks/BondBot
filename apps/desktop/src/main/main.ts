@@ -22,6 +22,7 @@ import {
   systemPreferences,
 } from "electron";
 import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
+import { isCloudflareAccessChallenge, signInToCloudflareAccess } from "./auth/cloudflare-access.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import {
@@ -53,12 +54,10 @@ import {
   serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
-  clearSetup,
   readSavedSetup,
   readUiLocale,
   rollbackSetupFile,
   savedStartupTarget,
-  writeSetup,
   writeUiLocale,
 } from "./setup/setup-store.js";
 import {
@@ -375,8 +374,74 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     reportsErrors,
   });
 }
+const accessTokens = new WeakMap<Session, Map<string, string>>();
+const accessRefreshes = new WeakSet<BrowserWindow>();
 function configureHeaderSession(value: Session | undefined) {
-  syncSessionServerHeaders(value, desktop.currentSetup, () => desktop.mainWindow?.webContents.id);
+  const setup = desktop.currentSetup;
+  const origin = setup && safeUrlOrigin(setup.serverUrl);
+  const token = value && origin ? accessTokens.get(value)?.get(origin) : undefined;
+  const config =
+    setup && token ? { ...setup, headers: { ...setup.headers, "Cf-Access-Token": token } } : setup;
+  syncSessionServerHeaders(value, config, () => desktop.mainWindow?.webContents.id);
+}
+function probeAccessDocument(url: string, value: Session, reuseToken = true) {
+  const origin = safeUrlOrigin(url);
+  if (desktop.currentSetup?.mode !== "existing" || !origin?.startsWith("https://")) {
+    return probeDocument(url);
+  }
+  return probeDocument(url, {
+    previousToken: reuseToken ? accessTokens.get(value)?.get(origin) : undefined,
+    signIn: signInToCloudflareAccess,
+    useToken: (token) => {
+      const tokens = accessTokens.get(value) ?? new Map<string, string>();
+      tokens.set(origin, token);
+      accessTokens.set(value, tokens);
+      if (safeUrlOrigin(desktop.currentSetup?.serverUrl ?? "") === origin) {
+        configureHeaderSession(value);
+      }
+    },
+  });
+}
+function watchAccessNavigation(value: Session) {
+  value.webRequest.onHeadersReceived((details, callback) => {
+    const win = desktop.mainWindow;
+    const target = win && appWindowTargets.get(win);
+    if (
+      !win ||
+      win.isDestroyed() ||
+      !target ||
+      desktop.currentSetup?.mode !== "existing" ||
+      safeUrlOrigin(desktop.currentSetup.serverUrl) !== safeUrlOrigin(target) ||
+      win.webContents.session !== value ||
+      win.webContents.id !== details.webContentsId ||
+      details.resourceType !== "mainFrame" ||
+      details.method !== "GET" ||
+      !details.url.startsWith("https://") ||
+      safeUrlOrigin(details.url) !== safeUrlOrigin(target) ||
+      !isCloudflareAccessChallenge(details.responseHeaders)
+    ) {
+      callback({});
+      return;
+    }
+    callback({ cancel: true });
+    if (accessRefreshes.has(win)) return;
+    accessRefreshes.add(win);
+    const refresh = async () => {
+      try {
+        const error = await probeAccessDocument(details.url, value, false);
+        if (error) throw error;
+        if (
+          desktop.mainWindow === win &&
+          !win.isDestroyed() &&
+          safeUrlOrigin(desktop.currentSetup?.serverUrl ?? "") === safeUrlOrigin(details.url)
+        )
+          await win.loadURL(details.url);
+      } finally {
+        accessRefreshes.delete(win);
+      }
+    };
+    void bestEffort("renew Cloudflare Access sign-in", refresh());
+  });
 }
 async function allowLocalSignupIn(value: Session, managedLocal: boolean) {
   const token = managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null;
@@ -396,19 +461,28 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
   desktop.hostComputer?.activate(managedLocal);
   const target = await resolveSessionForTarget(targetUrl);
   configureHeaderSession(target.value);
+  watchAccessNavigation(target.value);
   // A failed switch must leave telemetry with the window that remains selected.
   if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
   const previous = desktop.mainWindow;
-  const warm = switching ? takeWarmServerWindow(targetUrl) : undefined;
   const transition = switching ? await buildSwitchTransition(previous, targetUrl) : null;
   let win: BrowserWindow | null = null;
   try {
     await allowLocalSignupIn(target.value, managedLocal);
+    const origin = safeUrlOrigin(targetUrl);
+    const hasAccessToken = origin !== null && accessTokens.get(target.value)?.has(origin);
+    if (hasAccessToken) {
+      const documentError = await probeAccessDocument(targetUrl, target.value);
+      if (documentError !== null) throw documentError;
+    }
+    const warm = switching ? takeWarmServerWindow(targetUrl) : undefined;
     if (warm) {
       win = activateWarmServerWindow(warm, previous);
     } else {
-      const documentError = await probeDocument(targetUrl);
-      if (documentError !== null) throw documentError;
+      if (!hasAccessToken) {
+        const documentError = await probeAccessDocument(targetUrl, target.value);
+        if (documentError !== null) throw documentError;
+      }
       await installBundledRenderer(
         targetUrl,
         target.value,
@@ -932,7 +1006,6 @@ app.whenReady().then(async () => {
       }
       await openInitialServer(target.url);
     } else {
-      // Unconfigured first launch lands calmly in Setup without a red error.
       showSetupWindow(
         target.source === "saved"
           ? t("Could not reconnect to the saved server. {detail}", {

@@ -145,6 +145,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "That host could not be found.": "Dieser Host wurde nicht gefunden.",
   "The server's HTTPS certificate was rejected.":
     "Das HTTPS-Zertifikat des Servers wurde abgelehnt.",
+  "Cloudflare Access sign-in failed. Install or update cloudflared, then try again in your browser.":
+    "Die Anmeldung bei Cloudflare Access ist fehlgeschlagen. Installiere oder aktualisiere cloudflared und versuche es erneut im Browser.",
   "Could not reach that address.": "Diese Adresse ist nicht erreichbar.",
   "A connection attempt is already running.": "Ein Verbindungsversuch läuft bereits.",
   "Could not open that server. {detail}": "Dieser Server konnte nicht geöffnet werden. {detail}",
