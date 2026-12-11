@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { Activity, Bell, LayoutGrid, Plus, Search } from "lucide-react";
+import { Activity, LayoutGrid, Plus, Search } from "lucide-react";
 import type { ComponentProps } from "react";
 import { BondBotMark } from "../../../components/BondBotMark";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -32,8 +32,6 @@ export function SidebarHeader({
   openAgentImport,
   setCreateBotOpen,
   onOpenMissionControl,
-  onOpenInbox,
-  inboxCount = 0,
 }: {
   mini?: boolean;
   createMenuOpen: boolean;
@@ -50,8 +48,6 @@ export function SidebarHeader({
   openAgentImport: () => void;
   setCreateBotOpen: (open: boolean) => void;
   onOpenMissionControl?: () => void;
-  onOpenInbox?: () => void;
-  inboxCount?: number;
 }) {
   const { t } = useLingui();
   const chromeKind = windowChromeKind(desktopBridge());
@@ -114,28 +110,6 @@ export function SidebarHeader({
               className="app-no-drag max-md:hidden"
             >
               <Activity className={ICON} strokeWidth={STROKE} aria-hidden="true" />
-            </Button>
-          </IconTooltip>
-        ) : null}
-        {onOpenInbox && !mini ? (
-          <IconTooltip label="Approvals Inbox" side={labelSide}>
-            <Button
-              variant="floating"
-              size="icon"
-              aria-label="Approvals Inbox"
-              data-testid="open-approvals-inbox-btn"
-              onClick={onOpenInbox}
-              className="app-no-drag relative max-md:hidden"
-            >
-              <Bell className={ICON} strokeWidth={STROKE} aria-hidden="true" />
-              {inboxCount > 0 ? (
-                <span
-                  data-testid="fleet-inbox-badge"
-                  className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-caption font-bold leading-4 text-zinc-950 tabular-nums"
-                >
-                  {inboxCount}
-                </span>
-              ) : null}
             </Button>
           </IconTooltip>
         ) : null}
