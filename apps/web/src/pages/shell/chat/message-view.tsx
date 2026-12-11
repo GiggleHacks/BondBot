@@ -44,11 +44,9 @@ import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCar
 import { StampTime } from "../../../components/messages/StampTime";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
-  LIVE_TOOL_STEP_WINDOW,
   StandaloneToolActivity,
   ToolActivityDisclosure,
   ToolOnlyNarration,
-  ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
@@ -59,7 +57,6 @@ import {
   isToolOnlyNarration,
   renderableMessageBlocks,
   shouldRenderToolCard,
-  toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -419,17 +416,10 @@ export const MessageView = memo(function MessageView({
                     <ToolActivityDisclosure
                       key={i}
                       live={isLive}
-                      stepCount={toolStepCount(block.steps)}
                       durationMs={block.durationMs}
                       steps={block.steps}
                       timing={stepsBlockTiming(block, isLive)}
-                    >
-                      <ToolSteps
-                        steps={block.steps}
-                        currentIndex={isLive ? block.steps.length - 1 : undefined}
-                        limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
-                      />
-                    </ToolActivityDisclosure>
+                    />
                   );
                 }
                 if (block.kind === "text" || block.kind === "progress") {
@@ -475,7 +465,6 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 live={isLive}
                 steps={block.steps}
-                stepCount={toolStepCount(block.steps)}
                 durationMs={block.durationMs}
                 timing={stepsBlockTiming(block, isLive)}
               />

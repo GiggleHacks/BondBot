@@ -31,3 +31,8 @@
 - Call events include any finish already recorded when emitted; both live and replay preserve it even if completion arrived before the call event.
 - Reproduced all five regression assertions before fixing them; 408 focused tests, changed-file Biome, diff checks, and core and mobile typechecks passed. Full lint and repository checks still report baseline issues. Direct adapter and web typechecks report errors in unchanged Stripe and Markdown code. Browser and native E2E were not rerun; the separate single-call duplicate clock is unchanged.
 - Bumped web and desktop to 0.30.0 and API to 1.32.0; added release notes. No deployment.
+
+## 2026-12-11 — Single tool call duplicate clock
+
+- An expanded single tool call no longer repeats the header clock on its row when both show the same time. Distinct row clocks, multicall clocks, the three-minute threshold, collapse/expand, and reply clocks are unchanged.
+- Reproduced on `main` at `d54478ee`. Seeded Chromium before/after screenshots covered live, reload, pause/resume, collapsed, and expanded states. 72 focused tests across six suites, changed-file Biome, and `git diff --check` passed. The web typecheck reports the same two Markdown dependency errors in unchanged `markdown-math.ts` as clean `main`. Browser E2E suite and native were not run; nothing was pushed or deployed.

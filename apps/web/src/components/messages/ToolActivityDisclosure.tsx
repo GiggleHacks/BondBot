@@ -15,11 +15,10 @@ import {
   CollapsibleTrigger,
 } from "@rakazo/ui-web/components/ui/collapsible";
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
 import { Fragment } from "react";
 import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import { toolKind } from "../../lib/chat/tool-kind";
-import { StampTime } from "./StampTime";
+import { StampTime, stampClockText } from "./StampTime";
 import { ToolKindDots } from "./ToolKindDots";
 
 type ToolStep = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>["steps"][number];
@@ -31,7 +30,15 @@ export const LIVE_TOOL_STEP_WINDOW = 6;
 const LIVE_STAMP_TICK_MS = 15_000;
 
 /** Clocks for this step's own slow calls; a repeat row never gets one for its combined time. */
-function SlowCallStamps({ step, now }: { step: ToolStep; now: number }) {
+function SlowCallStamps({
+  step,
+  now,
+  headerClock,
+}: {
+  step: ToolStep;
+  now: number;
+  headerClock?: string;
+}) {
   const { t } = useLingui();
   const calls = step.callTimes ?? [];
   const stamps = calls.flatMap((call, index) => {
@@ -58,7 +65,9 @@ function SlowCallStamps({ step, now }: { step: ToolStep; now: number }) {
             </span>
           ) : null}
           {duration ? <span>{duration}</span> : null}
-          <StampTime at={at} label={running ? t`Started at` : t`Finished at`} />
+          {headerClock && stampClockText(at) === headerClock ? null : (
+            <StampTime at={at} label={running ? t`Started at` : t`Finished at`} />
+          )}
         </div>
       ))}
     </div>
@@ -69,9 +78,11 @@ export function ToolSteps({
   steps,
   currentIndex,
   limit,
+  headerClock,
 }: {
   steps: readonly ToolStep[];
   currentIndex?: number;
+  headerClock?: string;
   /** Show only the last `limit` steps, with a count of the earlier ones above them. */
   limit?: number;
 }) {
@@ -133,7 +144,7 @@ export function ToolSteps({
                 {step.count > 1 ? ` ×${step.count}` : ""}
               </span>
             </div>
-            <SlowCallStamps step={step} now={now} />
+            <SlowCallStamps step={step} now={now} headerClock={headerClock} />
           </Fragment>
         );
       })}
@@ -147,24 +158,21 @@ export function ToolSteps({
  */
 export function ToolActivityDisclosure({
   live,
-  stepCount,
   durationMs,
   steps,
   timing,
-  children,
 }: {
   live: boolean;
-  stepCount: number;
   durationMs?: number;
-  steps?: readonly ToolStep[];
+  steps: readonly ToolStep[];
   /** The group's lifecycle; without it (older records) the header shows no clock. */
   timing?: ToolActivityTiming;
-  children: ReactNode;
 }) {
   const { t } = useLingui();
   const stamp = timing ? toolActivityStamp(timing) : null;
   const duration = formatCompactDuration(durationMs);
-  const toolCount = stepCount;
+  const toolCount = toolStepCount(steps);
+  const headerClock = toolCount === 1 && stamp ? stampClockText(stamp.at) : undefined;
   return (
     <Collapsible
       key={live ? "working" : "actions"}
@@ -202,12 +210,17 @@ export function ToolActivityDisclosure({
               }
             />
           ) : null}
-          {!live && steps ? <ToolKindDots steps={steps} /> : null}
+          {!live ? <ToolKindDots steps={steps} /> : null}
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent hiddenUntilFound>
         <div className="ms-[7px] mt-0.5 border-s border-border ps-3" data-tool-rail>
-          {children}
+          <ToolSteps
+            steps={steps}
+            currentIndex={live ? steps.length - 1 : undefined}
+            limit={live ? LIVE_TOOL_STEP_WINDOW : undefined}
+            headerClock={headerClock}
+          />
         </div>
       </CollapsibleContent>
     </Collapsible>
@@ -220,32 +233,18 @@ export function ToolActivityDisclosure({
 export function StandaloneToolActivity({
   live,
   steps,
-  stepCount,
   durationMs,
   timing,
 }: {
   live: boolean;
   steps: readonly ToolStep[];
-  stepCount: number;
   durationMs?: number;
   timing?: ToolActivityTiming;
 }) {
   return (
     <div className="flex justify-start" dir="ltr" data-testid="tool-activity-line">
       <div className="max-w-full min-w-0 ps-1">
-        <ToolActivityDisclosure
-          live={live}
-          stepCount={stepCount}
-          durationMs={durationMs}
-          steps={steps}
-          timing={timing}
-        >
-          <ToolSteps
-            steps={steps}
-            currentIndex={live ? steps.length - 1 : undefined}
-            limit={live ? LIVE_TOOL_STEP_WINDOW : undefined}
-          />
-        </ToolActivityDisclosure>
+        <ToolActivityDisclosure live={live} durationMs={durationMs} steps={steps} timing={timing} />
       </div>
     </div>
   );
@@ -267,7 +266,6 @@ export function ToolOnlyNarration({
             key={i}
             live={live}
             steps={block.steps}
-            stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
             timing={stepsBlockTiming(block, live)}
           />
