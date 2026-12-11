@@ -62,3 +62,25 @@ it("refuses non-http(s) URLs and non-admins", async () => {
   );
   await expect(getSignedOutAccess(nonAdmin, "u")).rejects.toThrow("Admins only");
 });
+
+it("refuses a redirect address that carries credentials", async () => {
+  const { d, upsert } = deps();
+  await expect(
+    updateSignedOutAccess(d, "u", { signedOutRedirectUrl: "https://user:pass@example.test/" }),
+  ).rejects.toThrow("credentials");
+  expect(upsert).not.toHaveBeenCalled();
+});
+
+it("clears a saved redirect address, and refuses to clear it while sign-in is hidden", async () => {
+  const { d } = deps({
+    signUpPage: true,
+    hideSignIn: false,
+    signedOutRedirectUrl: "https://example.test/",
+  });
+  expect(await updateSignedOutAccess(d, "u", { signedOutRedirectUrl: "" })).toMatchObject({
+    signedOutRedirectUrl: null,
+  });
+  await expect(
+    updateSignedOutAccess(d, "u", { hideSignIn: true, signedOutRedirectUrl: null }),
+  ).rejects.toThrow("redirect address");
+});

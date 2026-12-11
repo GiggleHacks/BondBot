@@ -58,6 +58,7 @@ import {
   saveApprovalRule,
   saveAutoReviewPreference,
   selectVoicePreference,
+  signedOutAccessChangesScope,
   vaultChangesScope,
   voicePreferenceTarget,
   withTransactionRetry,
@@ -110,9 +111,11 @@ export function accountRoutes(ctx: RouterContext) {
       get: authed.signedOutAccess.get.handler(({ context }) =>
         getSignedOutAccess(deps, context.actor.userId),
       ),
-      update: authed.signedOutAccess.update.handler(({ context, input }) =>
-        updateSignedOutAccess(deps, context.actor.userId, input),
-      ),
+      update: authed.signedOutAccess.update.handler(async ({ context, input }) => {
+        const saved = await updateSignedOutAccess(deps, context.actor.userId, input);
+        void deps.events.publishSpaceChange?.(signedOutAccessChangesScope, "signedOutAccess");
+        return saved;
+      }),
     },
     releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
       await requireAdmin(deps, context.actor.userId);
@@ -528,6 +531,7 @@ export function accountRoutes(ctx: RouterContext) {
             | "deviceWork"
             | "pages"
             | "deploymentModel"
+            | "signedOutAccess"
             | "preferences"
             | "vault",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
@@ -545,6 +549,8 @@ export function accountRoutes(ctx: RouterContext) {
             scope = pageChangesScope(userId);
           } else if (special === "deploymentModel") {
             scope = deploymentModelChangesScope;
+          } else if (special === "signedOutAccess") {
+            scope = signedOutAccessChangesScope;
           } else if (special === "preferences") {
             scope = accountPreferencesChangesScope(userId);
           } else if (special === "vault") {
@@ -564,6 +570,7 @@ export function accountRoutes(ctx: RouterContext) {
                     spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
+                    spaceChange !== "signedOutAccess" &&
                     spaceChange !== "preferences" &&
                     spaceChange !== "vault"
               )
@@ -597,6 +604,7 @@ export function accountRoutes(ctx: RouterContext) {
             ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
+            spaceChanges(signal, "signedOutAccess"),
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
