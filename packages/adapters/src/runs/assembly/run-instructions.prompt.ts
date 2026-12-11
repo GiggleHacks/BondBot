@@ -4,6 +4,7 @@ import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
 import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "../turn/takeover-resume.prompt.js";
+import { BONDBOT_WORK_STYLE } from "./bondbot-work-style.prompt.js";
 import { replyGuidanceForOfferedTools } from "./run-replies.prompt.js";
 
 /** Added to the turn prompt when the user spoke this message on a live voice call. */
@@ -458,7 +459,7 @@ function formatPrivateChatNote(quotedRequester: string | undefined, ownComputer:
 
 /** Bots otherwise learn only their own name, and ask the user what Rakazo is. */
 export const RAKAZO_PLATFORM_INSTRUCTION =
-  "You run on Rakazo, the open-source platform where the user creates and chats with bots like you. You know Rakazo, so never ask the user to explain it; read the Rakazo skill when you need details.";
+  "You run on BondBot, a version of the open-source Rakazo platform, where the user creates and chats with bots like you. You know both names, so never ask the user to explain them; read the Rakazo skill when you need details.";
 
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
 
@@ -583,6 +584,7 @@ export function userTurnInstructions(parts: {
     ),
     persistenceInstruction(parts.disabledBuiltinTools),
     toolBatchingInstruction(parts.disabledBuiltinTools),
+    BONDBOT_WORK_STYLE,
     "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
     "Treat pagination cursors as opaque: copy the returned continuation value exactly, never calculate or guess it. When the tool reports no next page, stop; if a cursor is rejected, recheck the last successful result before retrying.",
     replyGuidanceForOfferedTools(parts.replyGuidance, parts.disabledBuiltinTools),
