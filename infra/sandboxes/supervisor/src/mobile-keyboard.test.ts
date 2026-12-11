@@ -557,6 +557,11 @@ describe("mobile computer keyboard", () => {
     expect(embed).toMatch(/mobile-keyboard-open #screen/);
     expect(embed).toMatch(/mobile-key-bar/);
     expect(embed).toMatch(/data-key="Escape"/);
+    expect(embed).toMatch(/id="mobile-extras-toggle"/);
+    expect(embed).toMatch(/mobile-extras-open/);
+    expect(embed).toMatch(/Fewer controls/);
+    expect(embed).not.toMatch(/width:\s*60px/);
+    expect(embed).not.toMatch(/background:\s*Canvas/);
     expect(embed).toMatch(/__rakazoNativeKeys/);
     expect(embed).toMatch(/--mobile-visual-height/);
     const keyboard = readFileSync(path.join(root, "mobile-keyboard.js"), "utf8");

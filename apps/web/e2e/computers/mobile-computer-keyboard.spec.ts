@@ -96,16 +96,32 @@ test("touch users can open and dismiss the remote computer keyboard", async ({
   await expect(keyboardButton).toBeVisible();
   await expect(trackpadButton).toBeVisible();
   await expect(pasteButton).toBeVisible();
+  await expect(keyboardInput).toHaveCount(0);
+  // Zoom, scroll and the extra keys stay out of the desktop until asked for.
+  await expect(page.getByRole("button", { name: "Escape" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Zoom in" })).toBeHidden();
+  const keyboardBox = await keyboardButton.boundingBox();
+  expect(keyboardBox?.width).toBeLessThanOrEqual(36);
+  expect(keyboardBox?.height).toBeLessThanOrEqual(36);
+  await expect(keyboardButton).toHaveCSS("background-color", /rgba?\(9,\s*9,\s*11/);
+
+  await page.getByRole("button", { name: "More controls" }).click();
+  await expect(page.getByRole("button", { name: "Fewer controls" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Escape" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ctrl" })).toBeVisible();
-  await expect(keyboardInput).toHaveCount(0);
-
-  await expect(page.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  const zoom = page.getByRole("button", { name: "Zoom in" });
+  await expect(zoom).toBeVisible();
+  const zoomBox = await zoom.boundingBox();
+  expect(zoomBox?.width).toBeLessThanOrEqual(36);
+  expect(zoomBox?.height).toBeLessThanOrEqual(36);
+  // Along the bottom edge, not floating over the middle of the desktop.
+  expect(zoomBox?.y).toBeGreaterThan(500);
   await trackpadButton.click();
   await expect(page.getByRole("button", { name: "Use trackpad" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Zoom in" })).toBeHidden();
+  await expect(zoom).toBeHidden();
   await page.getByRole("button", { name: "Use trackpad" }).click();
   await expect(trackpadButton).toBeVisible();
+  await expect(zoom).toBeVisible();
 
   await keyboardButton.click();
   await expect(page.getByRole("button", { name: "Hide keyboard" })).toBeVisible();
@@ -206,13 +222,22 @@ test("desktop embed hides touch computer chrome", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Paste" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Show keyboard" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Use direct touch" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "More controls" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Zoom in" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Escape" })).toHaveCount(0);
 });
 
 test("view-only previews expose no keyboard or touch controls", async ({ page }) => {
   await openComputerEmbed(page, { viewOnly: true });
-  for (const name of ["Show keyboard", "Paste", "Use direct touch", "Zoom in", "Escape", "Ctrl"]) {
+  for (const name of [
+    "Show keyboard",
+    "Paste",
+    "Use direct touch",
+    "More controls",
+    "Zoom in",
+    "Escape",
+    "Ctrl",
+  ]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
   await expect(page.getByRole("textbox", { name: "Remote computer keyboard input" })).toHaveCount(
