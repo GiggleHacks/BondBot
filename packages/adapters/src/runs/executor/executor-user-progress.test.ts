@@ -827,6 +827,27 @@ describe("notes that can't be posted as messages", () => {
     });
   });
 
+  it("includes a tool finish already recorded when its call event is published", async () => {
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtime: async function* (request) {
+        const call = { name: "read_file", executionId: "call-1" };
+        await request.onToolCompleted?.({ ...call, durationMs: 5, result: { content: [] } });
+        yield { type: "tool", ...call, args: {} };
+        yield { type: "text", text: "Done." };
+        yield { type: "done", text: "Done." };
+      },
+    });
+    const events = append.mock.calls.map(([event]) => event);
+    const completedAt = events.findIndex((event) => event.type === "agent.tool.completed");
+    const calledAt = events.findIndex((event) => event.type === "agent.tool.called");
+    expect(completedAt).toBeGreaterThanOrEqual(0);
+    expect(calledAt).toBeGreaterThan(completedAt);
+    expect(events[calledAt]?.payload).toMatchObject({
+      executionId: "call-1",
+      finishedAt: expect.any(String),
+    });
+  });
+
   it("publishes standalone public milestones only as timeline entries", async () => {
     const { finalizeRun, append, messages } = await runTurn("Done.", false, [
       "**Checking migration history**",
@@ -914,6 +935,7 @@ describe("notes that can't be posted as messages", () => {
           note: "The meeting is with Anna.",
           // What the call was made with, for a later turn to replay.
           calls: [{ arguments: "{}" }],
+          callTimes: [{ startedAt: expect.any(String) }],
         },
       ],
     });
@@ -1400,8 +1422,13 @@ describe("messages mode", () => {
         });
       const chat = await turn("chat");
       const messages = await turn("messages");
-      expect(messages.finalizeRun.mock.calls[0]![0].blocks).toEqual(
-        chat.finalizeRun.mock.calls[0]![0].blocks,
+      // The two runs' calls ran at different instants; only their times may differ.
+      const untimed = (blocks: unknown) =>
+        JSON.parse(
+          JSON.stringify(blocks, (key, value) => (key === "callTimes" ? undefined : value)),
+        );
+      expect(untimed(messages.finalizeRun.mock.calls[0]![0].blocks)).toEqual(
+        untimed(chat.finalizeRun.mock.calls[0]![0].blocks),
       );
       expect(sentTexts(messages.messages)).toEqual(sentTexts(chat.messages));
       expect(messages.runtimeRun.mock.calls[0]![0].instructions).not.toContain(

@@ -101,6 +101,54 @@ function renderView(
   );
 }
 
+const delayedReplyAt = "2026-12-11T13:05:20.000Z";
+const previousAt = "2026-12-11T13:00:00.000Z";
+
+function renderDelayedReply(blocks: ThreadMessage["blocks"], showToolActivity = false) {
+  renderView("bot", blocks, {
+    message: {
+      id: "reply",
+      threadId: "thread",
+      seq: 2,
+      role: "bot",
+      createdAt: delayedReplyAt,
+      blocks,
+    },
+    previousAt,
+    showToolActivity,
+  });
+  return [...container.querySelectorAll(`time[datetime="${delayedReplyAt}"]`)].filter((clock) =>
+    clock.textContent?.includes("Replied at"),
+  );
+}
+
+it("shows a single reply clock for text mixed with an image", () => {
+  const clocks = renderDelayedReply([
+    { kind: "text", text: "Here is the image." },
+    { kind: "image", artifactId: "image", mimeType: "image/png", name: "image.png" },
+  ]);
+  expect(clocks).toHaveLength(1);
+  expect(clocks[0]?.textContent).toContain("Replied at");
+});
+
+it("anchors a delayed reply to the previous message when its tools are hidden", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    {
+      kind: "steps",
+      steps: [
+        {
+          label: "Web fetch",
+          count: 1,
+          callTimes: [{ startedAt: previousAt, finishedAt: "2026-12-11T13:05:00.000Z" }],
+        },
+      ],
+    },
+    { kind: "text", text: "Done." },
+  ];
+  expect(renderDelayedReply(blocks, true)).toHaveLength(0);
+  expect(renderDelayedReply(blocks)).toHaveLength(1);
+});
+
 function renderMessage(
   blocks: ThreadMessage["blocks"],
   peerBot: PeerBot,
@@ -316,7 +364,8 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
 it("names someone else's message in a muted bubble", () => {
   const { bubble, row } = renderAuthored(authored);
 
-  expect(container.textContent).toBe("AnaBook the table");
+  // The hover rail after the bubble carries the exact time.
+  expect(container.textContent).toMatch(/^AnaBook the table/);
   expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-muted");
   expect(bubble.className).not.toContain("bg-chat-user");

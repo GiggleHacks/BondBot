@@ -108,8 +108,11 @@ export async function appendToolCompletionAudit(
   target: { spaceId: string; threadId: string; botId: string; runId: string },
   completion: AgentToolCompletion,
   secrets: string[] = [],
+  /** When the call ended, as saved on its reply step, so live views show the same time. */
+  finishedAt?: string,
 ): Promise<void> {
   const payload = toolCompletionAuditPayload(completion, secrets);
+  if (finishedAt) payload.finishedAt = finishedAt;
   getLogger().info("agent.tool.completed", {
     "run.id": target.runId,
     "space.id": target.spaceId,

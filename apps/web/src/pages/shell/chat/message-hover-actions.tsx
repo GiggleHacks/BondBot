@@ -14,7 +14,9 @@ import {
   CopyTextFallback,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
   Popover,
   PopoverContent,
@@ -37,6 +39,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
+import { StampTime } from "../../../components/messages/StampTime";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useSave } from "../../../lib/query/query";
@@ -126,6 +129,9 @@ function MessageActions({
   if (speakerName && when) groupLabel = t`Message actions, ${speakerName}, ${when}`;
   else if (speakerName) groupLabel = t`Message actions, ${speakerName}`;
   else if (when) groupLabel = t`Message actions, ${when}`;
+  // The exact time lives in the details: beside the actions on hover or focus, in More on touch.
+  const exactAt = message.createdAt;
+  const sentLabel = t`Sent at`;
   const messageText = copyableMessageText(message);
   const copied = copiedNow && (copiedText === messageText || copiedText === message.id);
   // A message with nothing to copy (a lone image, say) gets no Copy button.
@@ -157,6 +163,13 @@ function MessageActions({
         aria-label={groupLabel}
         className="flex items-center gap-0.5"
       >
+        {exactAt ? (
+          <StampTime
+            at={exactAt}
+            label={sentLabel}
+            className="px-1 text-label [@media(hover:none)]:hidden"
+          />
+        ) : null}
         {SHOW_REACTION_BUTTON && canReactToThreadMessage(message) ? (
           <Popover open={reactionsOpen} onOpenChange={setReactionsOpen}>
             <PopoverTrigger aria-label={t`React`} className={iconButtonClass}>
@@ -219,6 +232,13 @@ function MessageActions({
             <MoreHorizontal size={15} strokeWidth={1.7} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
+            {exactAt ? (
+              <DropdownMenuGroup>
+                <DropdownMenuLabel data-testid="message-exact-time">
+                  <StampTime at={exactAt} label={sentLabel} />
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
+            ) : null}
             {canMarkMessageUnread(message) && !markedUnread ? (
               <DropdownMenuItem
                 onClick={() => {

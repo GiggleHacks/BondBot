@@ -8,6 +8,7 @@ import {
   memberName,
   messageAuthorName,
   otherAuthor,
+  previousMessageTimes,
   separateAskAnswers,
   timeSeparatorIds,
   unreadDividerMessageId,
@@ -121,6 +122,7 @@ export function useThreadRows({
   const answerableAskIds = useMemo(() => answerableAskMessageIds(snap, userId), [snap, userId]);
   const dismissableAskIds = useMemo(() => dismissableAskMessageIds(snap, userId), [snap, userId]);
   const separatorIds = useMemo(() => timeSeparatorIds(visibleMessages), [visibleMessages]);
+  const previousAtById = useMemo(() => previousMessageTimes(visibleMessages), [visibleMessages]);
   const unreadDividerId = useMemo(
     () => unreadDividerMessageId(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
     [visibleMessages, readSeq, snap?.olderCursor, userId],
@@ -193,6 +195,7 @@ export function useThreadRows({
           canDismiss={dismissableAskIds.has(message.id)}
           highlighted={highlightedMessageId === message.id}
           separator={separatorIds.has(message.id)}
+          previousAt={previousAtById.get(message.id)}
           headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
           unreadDivider={message.id === unreadDividerId}
           markedUnread={message.id === markedUnreadMessageId}
@@ -250,6 +253,7 @@ export function useThreadRows({
       highlightedMessageId,
       selectedIds,
       separatorIds,
+      previousAtById,
       visibleMessages[0]?.id,
       unreadDividerId,
       markedUnreadMessageId,

@@ -1,6 +1,7 @@
 import type {
   HistoryToolStep,
   MessageBlock,
+  StepCallTimes,
   ThreadMessage,
   ToolHistory,
   ToolStepCall,
@@ -17,6 +18,8 @@ import {
   parseModelFallbackFailure,
   providerRejection,
 } from "../runs/run-error.js";
+import type { LiveMessageUpdate } from "./live-tool-events.js";
+import { liveToolCalled, liveToolFinished, withCallFinished } from "./live-tool-events.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
@@ -130,17 +133,19 @@ export function projectMessages(
     if (event.type === "agent.tool.called") {
       if (!showsAsLiveStep(payload.name)) continue;
       const live = liveProjection(event, createdAt);
-      live.blocks = reduceLiveMessageBlocks(live.blocks, {
-        type: "tool",
-        name: String(payload.name ?? ""),
-        milestone: typeof payload.milestone === "string" ? payload.milestone : undefined,
-      });
+      live.blocks = reduceLiveMessageBlocks(live.blocks, liveToolCalled(payload));
       live.meta = {
         ...live.meta,
         seq: event.seq,
         botId: event.botId ?? undefined,
         createdAt,
       };
+      continue;
+    }
+    if (event.type === "agent.tool.completed") {
+      const finished = liveToolFinished(payload);
+      const live = liveById.get(progressMessageId(event));
+      if (finished && live) live.blocks = reduceLiveMessageBlocks(live.blocks, finished);
       continue;
     }
     if (event.type === "thread.cleared") {
@@ -340,14 +345,12 @@ function clampRunFailure(message: string): string {
     : excerpt;
 }
 
-export type LiveMessageUpdate =
-  | { type: "progress"; payload: Record<string, unknown> | undefined }
-  | { type: "tool"; name: string; milestone?: string };
-
 export function reduceLiveMessageBlocks(
   current: readonly MessageBlock[],
   update: LiveMessageUpdate,
 ): MessageBlock[] {
+  if (update.type === "tool_finished")
+    return withCallFinished(current, update.executionId, update.finishedAt);
   // Local addition (BondBot, 2026-11-20): the model's reasoning streams in ahead of everything else and keeps growing.
   if (update.type === "progress" && typeof update.payload?.reasoning === "string") {
     const known = current.find((block) => block.kind === "reasoning");
@@ -365,11 +368,12 @@ export function reduceLiveMessageBlocks(
   if (milestone || (update.type === "progress" && update.payload?.reset === true)) {
     const waiting = current.at(-1);
     blocks = current.filter((block) => block.kind !== "text" && block.kind !== "progress");
-    for (const name of waiting?.kind === "progress" ? (waiting.pendingToolNames ?? []) : []) {
-      blocks = appendToolCallSegment(blocks, name);
-    }
+    if (waiting?.kind === "progress")
+      (waiting.pendingToolNames ?? []).forEach((name, index) => {
+        blocks = appendToolCallSegment(blocks, name, { call: waiting.pendingToolCalls?.[index] });
+      });
     if (update.type === "tool" && milestone) {
-      return appendToolCallSegment(blocks, update.name, milestone);
+      return appendToolCallSegment(blocks, update.name, { milestone, call: update.call });
     }
   }
   const tail = blocks.at(-1);
@@ -383,10 +387,21 @@ export function reduceLiveMessageBlocks(
       : tail?.kind === "progress"
         ? tail.text
         : "";
-  const pendingToolNames = [
-    ...(tail?.kind === "progress" ? (tail.pendingToolNames ?? []) : []),
-    ...(update.type === "tool" ? [update.name] : []),
-  ];
+  const priorNames = tail?.kind === "progress" ? (tail.pendingToolNames ?? []) : [];
+  const pendingToolNames = [...priorNames, ...(update.type === "tool" ? [update.name] : [])];
+  const priorCalls = tail?.kind === "progress" ? tail.pendingToolCalls : undefined;
+  const newCall =
+    update.type === "tool" && update.call && Object.keys(update.call).length > 0
+      ? update.call
+      : undefined;
+  // Aligned with the names; an entry stays empty for a call the server sent no times for.
+  const pendingToolCalls =
+    priorCalls || newCall
+      ? [
+          ...(priorCalls ?? priorNames.map(() => ({}))),
+          ...(update.type === "tool" ? [newCall ?? {}] : []),
+        ]
+      : undefined;
   const activity =
     update.type === "progress"
       ? update.payload?.activity === true
@@ -398,7 +413,9 @@ export function reduceLiveMessageBlocks(
 
   if (pendingToolNames.length > 0 && endsSentence(tailText)) {
     let next = activity ? [...segments] : appendTextSegment(segments, tailText);
-    for (const name of pendingToolNames) next = appendToolCallSegment(next, name);
+    pendingToolNames.forEach((name, index) => {
+      next = appendToolCallSegment(next, name, { call: pendingToolCalls?.[index] });
+    });
     return next;
   }
   if (!tailText) return [...segments];
@@ -410,6 +427,7 @@ export function reduceLiveMessageBlocks(
       ...(activity ? { activity: true as const } : {}),
       ...(shown ? { shown: true as const } : {}),
       ...(pendingToolNames.length > 0 ? { pendingToolNames } : {}),
+      ...(pendingToolNames.length > 0 && pendingToolCalls ? { pendingToolCalls } : {}),
     },
   ];
 }
@@ -460,6 +478,9 @@ export function withToolStepOutcomes(
     /** The tool the call ran, and what it kept, when the call shows as its own step. */
     tool?: string;
     call?: ToolStepCall;
+    /** When the call started and ended (ISO), when recorded. */
+    startedAt?: string;
+    finishedAt?: string;
   }[],
 ): MessageBlock[] {
   let next = 0;
@@ -478,7 +499,17 @@ export function withToolStepOutcomes(
         return [...segments];
       for (const call of own)
         if (call.outcome) outcomes[call.outcome] = (outcomes[call.outcome] ?? 0) + 1;
-      const { outcomes: _previous, tool: _tool, calls: _calls, ...rest } = step;
+      const {
+        outcomes: _previous,
+        tool: _tool,
+        calls: _calls,
+        callTimes: _callTimes,
+        ...rest
+      } = step;
+      const callTimes = own.map(({ startedAt, finishedAt }) => ({
+        ...(startedAt ? { startedAt } : {}),
+        ...(finishedAt ? { finishedAt } : {}),
+      }));
       // Calls are kept for a step only when every one of them was, all of the same tool.
       const tool = own[0]?.tool;
       const kept = own.flatMap((call) => (call.call ? [call.call] : []));
@@ -491,6 +522,7 @@ export function withToolStepOutcomes(
         ...rest,
         ...(replayable ? { tool, calls: kept } : {}),
         ...(Object.keys(outcomes).length > 0 ? { outcomes } : {}),
+        ...(callTimes.some((times) => Object.keys(times).length > 0) ? { callTimes } : {}),
       });
     }
     annotated.push({ ...block, steps });
@@ -544,17 +576,35 @@ export function withToolHistory(
   );
 }
 
+type ToolStepMetadata = { milestone?: string; call?: StepCallTimes };
+
 export function appendToolStep(
   steps: readonly ToolStep[],
   toolName: string,
-  milestone?: string,
+  { milestone, call }: ToolStepMetadata = {},
 ): ToolStep[] {
   const label = humanizeToolName(toolName);
   const last = steps.at(-1);
   if (!milestone && last && last.label === label) {
-    return [...steps.slice(0, -1), { ...last, count: last.count + 1 }];
+    // One entry per call, so a call without times keeps the others in place.
+    const callTimes =
+      last.callTimes || call
+        ? [...(last.callTimes ?? Array.from({ length: last.count }, () => ({}))), call ?? {}]
+        : undefined;
+    return [
+      ...steps.slice(0, -1),
+      { ...last, count: last.count + 1, ...(callTimes ? { callTimes } : {}) },
+    ];
   }
-  return [...steps, { label, count: 1, ...(milestone ? { milestone } : {}) }];
+  return [
+    ...steps,
+    {
+      label,
+      count: 1,
+      ...(milestone ? { milestone } : {}),
+      ...(call ? { callTimes: [call] } : {}),
+    },
+  ];
 }
 
 /** Puts a note on the newest step, splitting it off a run of the same step so it stays in order. */
@@ -564,9 +614,22 @@ export function noteLastToolStep(segments: readonly MessageBlock[], note: string
   const last = block?.kind === "steps" ? block.steps.at(-1) : undefined;
   if (block?.kind !== "steps" || !last) return [...segments];
   const steps = block.steps.slice(0, -1);
-  if (last.count > 1)
-    steps.push({ ...last, count: last.count - 1 }, { label: last.label, count: 1, note });
-  else steps.push({ ...last, note: last.note ? `${last.note}\n\n${note}` : note });
+  if (last.count > 1) {
+    const { callTimes, ...rest } = last;
+    steps.push(
+      {
+        ...rest,
+        count: last.count - 1,
+        ...(callTimes ? { callTimes: callTimes.slice(0, -1) } : {}),
+      },
+      {
+        label: last.label,
+        count: 1,
+        note,
+        ...(callTimes ? { callTimes: callTimes.slice(-1) } : {}),
+      },
+    );
+  } else steps.push({ ...last, note: last.note ? `${last.note}\n\n${note}` : note });
   const next = [...segments];
   next[index] = { ...block, steps };
   return next;
@@ -642,11 +705,14 @@ export function appendTextSegment(segments: readonly MessageBlock[], text: strin
 export function appendToolCallSegment(
   segments: readonly MessageBlock[],
   toolName: string,
-  milestone?: string,
+  { milestone, call }: ToolStepMetadata = {},
 ): MessageBlock[] {
   const last = segments.at(-1);
   const priorSteps = last?.kind === "steps" ? last.steps : [];
-  const steps = appendToolStep(priorSteps, toolName, milestone);
+  const steps = appendToolStep(priorSteps, toolName, {
+    milestone,
+    call: call && Object.keys(call).length > 0 ? call : undefined,
+  });
   if (last?.kind === "steps") {
     return [...segments.slice(0, -1), { kind: "steps", steps }];
   }

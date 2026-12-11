@@ -1,7 +1,14 @@
-import { Plural, Trans } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { useNow } from "@rakazo/chat-ui/hooks";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { formatCompactDuration } from "@rakazo/core";
+import type { ToolActivityTiming } from "@rakazo/core";
+import {
+  formatCompactDuration,
+  stepsBlockTiming,
+  toolActivityStamp,
+  toolCallStamp,
+} from "@rakazo/core";
 import {
   Collapsible,
   CollapsibleContent,
@@ -12,12 +19,51 @@ import type { ReactNode } from "react";
 import { Fragment } from "react";
 import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import { toolKind } from "../../lib/chat/tool-kind";
+import { StampTime } from "./StampTime";
 import { ToolKindDots } from "./ToolKindDots";
 
 type ToolStep = Extract<ThreadMessage["blocks"][number], { kind: "steps" }>["steps"][number];
 
 /** While a run is live, only the most recent steps are listed so a long run does not push the chat down. */
 export const LIVE_TOOL_STEP_WINDOW = 6;
+
+/** How often a live list re-checks whether a running call has crossed the slow-call threshold. */
+const LIVE_STAMP_TICK_MS = 15_000;
+
+/** Clocks for this step's own slow calls; a repeat row never gets one for its combined time. */
+function SlowCallStamps({ step, now }: { step: ToolStep; now: number }) {
+  const { t } = useLingui();
+  const calls = step.callTimes ?? [];
+  const stamps = calls.flatMap((call, index) => {
+    const at = toolCallStamp(call, now);
+    if (!at) return [];
+    const running = !call.finishedAt;
+    const duration = formatCompactDuration(
+      new Date(running ? now : (call.finishedAt as string)).getTime() -
+        new Date(call.startedAt as string).getTime(),
+    );
+    return [{ index, at, running, duration }];
+  });
+  if (stamps.length === 0) return null;
+  return (
+    <div className="ms-5 space-y-0.5" data-testid="tool-call-stamps">
+      {stamps.map(({ index, at, running, duration }) => (
+        <div
+          key={index}
+          className="flex items-center gap-2 text-label leading-5 text-muted-foreground"
+        >
+          {step.count > 1 ? (
+            <span>
+              <Trans>Call {index + 1}</Trans>
+            </span>
+          ) : null}
+          {duration ? <span>{duration}</span> : null}
+          <StampTime at={at} label={running ? t`Started at` : t`Finished at`} />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function ToolSteps({
   steps,
@@ -29,6 +75,7 @@ export function ToolSteps({
   /** Show only the last `limit` steps, with a count of the earlier ones above them. */
   limit?: number;
 }) {
+  const now = useNow(currentIndex !== undefined ? LIVE_STAMP_TICK_MS : null);
   const hidden = limit !== undefined && steps.length > limit ? steps.length - limit : 0;
   const shown = hidden > 0 ? steps.slice(hidden) : steps;
   return (
@@ -86,6 +133,7 @@ export function ToolSteps({
                 {step.count > 1 ? ` ×${step.count}` : ""}
               </span>
             </div>
+            <SlowCallStamps step={step} now={now} />
           </Fragment>
         );
       })}
@@ -102,14 +150,19 @@ export function ToolActivityDisclosure({
   stepCount,
   durationMs,
   steps,
+  timing,
   children,
 }: {
   live: boolean;
   stepCount: number;
   durationMs?: number;
   steps?: readonly ToolStep[];
+  /** The group's lifecycle; without it (older records) the header shows no clock. */
+  timing?: ToolActivityTiming;
   children: ReactNode;
 }) {
+  const { t } = useLingui();
+  const stamp = timing ? toolActivityStamp(timing) : null;
   const duration = formatCompactDuration(durationMs);
   const toolCount = stepCount;
   return (
@@ -137,6 +190,18 @@ export function ToolActivityDisclosure({
             <Plural value={toolCount} one="# tool" other="# tools" />
           </span>
           {!live && duration ? <span>{duration}</span> : null}
+          {stamp ? (
+            <StampTime
+              at={stamp.at}
+              label={
+                stamp.kind === "started"
+                  ? t`Started at`
+                  : stamp.kind === "stopped"
+                    ? t`Stopped at`
+                    : t`Finished at`
+              }
+            />
+          ) : null}
           {!live && steps ? <ToolKindDots steps={steps} /> : null}
         </span>
       </CollapsibleTrigger>
@@ -157,11 +222,13 @@ export function StandaloneToolActivity({
   steps,
   stepCount,
   durationMs,
+  timing,
 }: {
   live: boolean;
   steps: readonly ToolStep[];
   stepCount: number;
   durationMs?: number;
+  timing?: ToolActivityTiming;
 }) {
   return (
     <div className="flex justify-start" dir="ltr" data-testid="tool-activity-line">
@@ -171,6 +238,7 @@ export function StandaloneToolActivity({
           stepCount={stepCount}
           durationMs={durationMs}
           steps={steps}
+          timing={timing}
         >
           <ToolSteps
             steps={steps}
@@ -201,6 +269,7 @@ export function ToolOnlyNarration({
             steps={block.steps}
             stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
+            timing={stepsBlockTiming(block, live)}
           />
         ) : null,
       )}

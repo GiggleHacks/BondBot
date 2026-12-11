@@ -1,4 +1,3 @@
-
 ## 2026-12-10 — Run progress timeline
 
 - Implemented design 03 in the existing web/Electron tool disclosure. Explicit public milestones appear before their associated tool calls live and in saved replies. They do not become chat messages; provider reasoning is not a source for milestones. The tool activity setting still controls the disclosure. Native mobile is unchanged.
@@ -19,3 +18,16 @@
 
 - Bumped web and desktop to 0.29.0 and the API to 1.31.0. Added release notes for the run timeline, duplicate-reply fix, and macOS RAM meter.
 - Biome and a version consistency check passed. No builds, tags, or deploys ran.
+
+## 2026-12-11 — Sparse timestamps integration
+
+- Reconciled progress milestones with tool call timestamps, preserving grouped calls, pending call timing, and finish times in both live updates and replay. The integration regression fails on the main-side reducer and passes with the combined behavior.
+- Installed frozen-lockfile dependencies and generated Prisma types. All 514 focused tests passed across 11 suites, along with changed-file Biome, `git diff --check`, and the contracts, core, adapters, and mobile typechecks.
+- Full lint still flags unchanged workspace YAML formatting. Repository ratchets also fail on main; web typecheck remains blocked by the unchanged Markdown dependency type mismatch. Browser and native screenshots were not run.
+
+## 2026-12-11 — Sparse timestamp review and release bump
+
+- Added one reply clock for mixed-content web replies. Hidden tool steps no longer suppress delayed reply clocks on web or mobile.
+- Call events include any finish already recorded when emitted; both live and replay preserve it even if completion arrived before the call event.
+- Reproduced all five regression assertions before fixing them; 408 focused tests, changed-file Biome, diff checks, and core and mobile typechecks passed. Full lint and repository checks still report baseline issues. Direct adapter and web typechecks report errors in unchanged Stripe and Markdown code. Browser and native E2E were not rerun; the separate single-call duplicate clock is unchanged.
+- Bumped web and desktop to 0.30.0 and API to 1.32.0; added release notes. No deployment.

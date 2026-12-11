@@ -18,6 +18,7 @@ import {
   liveMessageComposing,
   otherAuthor,
   peerExchangeLines,
+  previousMessageTimes,
   projectBotMentions,
   projectMessageReactions,
   separateAskAnswers,
@@ -329,6 +330,7 @@ export const Transcript = memo(function Transcript({
     [visibleReceipts, exchanges],
   );
   const separatorIds = useMemo(() => timeSeparatorIds(shownMessages), [shownMessages]);
+  const previousAtById = useMemo(() => previousMessageTimes(shownMessages), [shownMessages]);
   const unreadDividerId = useMemo(
     () => unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId),
     [shownMessages, unreadAfterSeq, olderCursor, meId],
@@ -904,6 +906,8 @@ export const Transcript = memo(function Transcript({
                         onRefresh={onRefresh}
                         onBotChanged={onBotChanged}
                         onAddRoutine={onAddRoutine}
+                        previousAt={previousAtById.get(message.id)}
+                        separated={separatorIds.has(message.id)}
                         voiceReady={voiceReady}
                         speaking={speakingMessageId === message.id}
                         callHoldsSpeaker={callHoldsSpeaker}

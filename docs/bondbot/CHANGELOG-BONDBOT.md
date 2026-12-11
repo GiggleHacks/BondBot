@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.30.0 / 1.32.0 (2026-12-11)  Sparse Chat Timestamps
+
+- **Chat timestamps**: tool activity shows wall-clock times at useful boundaries, and expanded activity shows start times for long calls. The clocks stay consistent when you reopen the chat.
+- **Reply timestamps**: delayed replies can show when they were posted, even if they include an attachment or tool activity is hidden.
+
 ## v0.29.0 / 1.31.0 (2026-12-11)  Run Timeline & macOS Memory
 
 - **Run timeline**: progress milestones appear next to the tool actions they describe, both during a run and when you reopen the chat. They no longer repeat in Reasoning.

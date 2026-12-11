@@ -53,6 +53,7 @@ describe("tool step outcomes", () => {
         { label: "Shell", executionId: "call-2" },
       ],
       toolOutcomes: new Map([["call-1", "succeeded" as const]]),
+      toolFinishedAt: new Map(),
       toolStepCalls: new Map(),
       keptResultChars: 0,
     } as unknown as ReplyState;
@@ -70,6 +71,39 @@ describe("tool step outcomes", () => {
     ]);
   });
 
+  it("saves each call's own start and end, and ends unfinished calls when stopped", () => {
+    const reply = {
+      messageSegments: appendToolCallSegment(appendToolCallSegment([], "shell"), "shell"),
+      toolCalls: [
+        { label: "Shell", executionId: "call-1", startedAt: "2026-12-07T18:00:00.000Z" },
+        { label: "Shell", executionId: "call-2", startedAt: "2026-12-07T18:00:05.000Z" },
+        { label: "Shell", executionId: "call-3" },
+      ],
+      toolOutcomes: new Map([["call-1", "succeeded" as const]]),
+      toolFinishedAt: new Map([["call-1", "2026-12-07T18:03:00.000Z"]]),
+      toolStepCalls: new Map(),
+      keptResultChars: 0,
+    } as unknown as ReplyState;
+    reply.messageSegments = appendToolCallSegment(reply.messageSegments, "shell");
+    const timesOf = (blocks: ReturnType<typeof withReplyToolOutcomes>) =>
+      blocks[0]?.kind === "steps" ? blocks[0].steps[0]?.callTimes : undefined;
+    expect(timesOf(withReplyToolOutcomes(reply))).toEqual([
+      { startedAt: "2026-12-07T18:00:00.000Z", finishedAt: "2026-12-07T18:03:00.000Z" },
+      { startedAt: "2026-12-07T18:00:05.000Z" },
+      {},
+    ]);
+    vi.useFakeTimers({ now: new Date("2026-12-07T18:04:00.000Z") });
+    try {
+      expect(timesOf(withReplyToolOutcomes(reply, "stopped"))).toEqual([
+        { startedAt: "2026-12-07T18:00:00.000Z", finishedAt: "2026-12-07T18:03:00.000Z" },
+        { startedAt: "2026-12-07T18:00:05.000Z", finishedAt: "2026-12-07T18:04:00.000Z" },
+        {},
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps each call's arguments and the start of its result on its step", () => {
     const reply = {
       messageSegments: appendToolCallSegment(appendToolCallSegment([], "shell"), "shell"),
@@ -81,6 +115,7 @@ describe("tool step outcomes", () => {
         ["call-1", "succeeded" as const],
         ["call-2", "failed" as const],
       ]),
+      toolFinishedAt: new Map(),
       toolStepCalls: new Map([
         ["call-1", { arguments: keptToolArguments({ command: "ls" }, []) }],
         ["call-2", { arguments: keptToolArguments({ command: "npm -v" }, []) }],
@@ -278,6 +313,7 @@ describe("tool step outcomes", () => {
 
   it("marks a call that exited non-zero as failed, like its step's outcome", () => {
     const reply = {
+      toolFinishedAt: new Map(),
       toolStepCalls: new Map([["call-1", { arguments: "{}" }]]),
       keptResultChars: 0,
     } as unknown as ReplyState;
@@ -376,6 +412,7 @@ describe("tool step outcomes", () => {
 
   it("saves the reply's last screenshot as a hidden artifact and points its call at it", async () => {
     const reply = {
+      toolFinishedAt: new Map(),
       toolStepCalls: new Map([
         ["call-1", { arguments: "{}" }],
         ["call-2", { arguments: "{}" }],
@@ -440,6 +477,7 @@ describe("tool step outcomes", () => {
 
   it("discards a screenshot when the bot was deleted during the save", async () => {
     const reply = {
+      toolFinishedAt: new Map(),
       toolStepCalls: new Map([["call-1", { arguments: "{}" }]]),
       latestScreenshot: {
         executionId: "call-1",

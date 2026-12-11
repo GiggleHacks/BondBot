@@ -392,7 +392,9 @@ function modelTurnRequest(
         effects.restoredPending = undefined;
       if (!completion.paused) effects.pendingTurnCheckpoints.delete(completion.executionId);
       const outcome = toolCompletionOutcome(completion);
+      const finishedAt = outcome ? new Date().toISOString() : undefined;
       if (outcome) state.reply.toolOutcomes.set(completion.executionId, outcome);
+      if (finishedAt) state.reply.toolFinishedAt.set(completion.executionId, finishedAt);
       keepToolStepResult(state.reply, completion, runSecrets);
       const audited = appendToolCompletionAudit(
         deps,
@@ -404,6 +406,7 @@ function modelTurnRequest(
         },
         completion,
         runSecrets,
+        finishedAt,
       );
       state.toolResults.set(
         completion.executionId,
