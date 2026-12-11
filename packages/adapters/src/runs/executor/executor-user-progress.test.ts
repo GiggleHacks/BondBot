@@ -827,6 +827,27 @@ describe("notes that can't be posted as messages", () => {
     });
   });
 
+  it("includes a tool finish already recorded when its call event is published", async () => {
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtime: async function* (request) {
+        const call = { name: "read_file", executionId: "call-1" };
+        await request.onToolCompleted?.({ ...call, durationMs: 5, result: { content: [] } });
+        yield { type: "tool", ...call, args: {} };
+        yield { type: "text", text: "Done." };
+        yield { type: "done", text: "Done." };
+      },
+    });
+    const events = append.mock.calls.map(([event]) => event);
+    const completedAt = events.findIndex((event) => event.type === "agent.tool.completed");
+    const calledAt = events.findIndex((event) => event.type === "agent.tool.called");
+    expect(completedAt).toBeGreaterThanOrEqual(0);
+    expect(calledAt).toBeGreaterThan(completedAt);
+    expect(events[calledAt]?.payload).toMatchObject({
+      executionId: "call-1",
+      finishedAt: expect.any(String),
+    });
+  });
+
   it("publishes standalone public milestones only as timeline entries", async () => {
     const { finalizeRun, append, messages } = await runTurn("Done.", false, [
       "**Checking migration history**",

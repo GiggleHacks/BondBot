@@ -76,10 +76,11 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
   );
 }
 
-/** The call's start as its reply step saved it, so live views show the same time. */
-function startedAtPayload(reply: RunContext["state"]["reply"], executionId: string) {
+/** The reply step's timing, including a finish recorded while the call event was waiting. */
+function callTimingPayload(reply: RunContext["state"]["reply"], executionId: string) {
   const startedAt = reply.toolCalls.find((call) => call.executionId === executionId)?.startedAt;
-  return startedAt ? { startedAt } : {};
+  const finishedAt = reply.toolFinishedAt.get(executionId);
+  return { ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}) };
 }
 
 /** Show the tool step, stop a repeating loop, and run the tool for scripted runtimes. */
@@ -113,7 +114,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       name: event.name,
       executionId: event.executionId,
       ...(heldNote && typeof heldNote !== "string" ? heldNote : {}),
-      ...startedAtPayload(reply, event.executionId),
+      ...callTimingPayload(reply, event.executionId),
     },
   });
   await showNarrationStatus(ctx, heldNote);

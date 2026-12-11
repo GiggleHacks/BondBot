@@ -5,11 +5,12 @@ export type LiveMessageUpdate =
   | { type: "tool"; name: string; milestone?: string; call?: StepCallTimes }
   | { type: "tool_finished"; executionId: string; finishedAt: string };
 
-/** A live tool event's call times: its execution id and, from newer servers, when it started. */
+/** A live call event can already carry its finish if completion was published first. */
 export function liveToolCall(payload: Record<string, unknown> | undefined): StepCallTimes {
   return {
     ...(typeof payload?.executionId === "string" ? { id: payload.executionId } : {}),
     ...(typeof payload?.startedAt === "string" ? { startedAt: payload.startedAt } : {}),
+    ...(typeof payload?.finishedAt === "string" ? { finishedAt: payload.finishedAt } : {}),
   };
 }
 

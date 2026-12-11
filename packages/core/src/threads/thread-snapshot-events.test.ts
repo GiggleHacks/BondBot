@@ -19,7 +19,7 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
-  it("keeps timeline milestones and aligned call times in live and rebuilt messages", () => {
+  it.each([false, true])("keeps call times and milestones (finish first: %s)", (finishFirst) => {
     const initial = snapshot([]);
     const startedAt = "2026-12-11T05:30:00.000Z";
     const finishedAt = "2026-12-11T05:33:00.000Z";
@@ -41,14 +41,19 @@ describe("thread event reduction", () => {
       {
         ...base,
         id: "timeline-2",
-        seq: 5,
+        seq: finishFirst ? 6 : 5,
         type: "agent.tool.called",
-        payload: { name: "web_fetch", executionId: "first", startedAt },
+        payload: {
+          name: "web_fetch",
+          executionId: "first",
+          startedAt,
+          ...(finishFirst ? { finishedAt } : {}),
+        },
       },
       {
         ...base,
         id: "timeline-3",
-        seq: 6,
+        seq: finishFirst ? 5 : 6,
         type: "agent.tool.completed",
         payload: { executionId: "first", finishedAt },
       },
@@ -79,6 +84,7 @@ describe("thread event reduction", () => {
         ],
       },
     ];
+    events.sort((a, b) => a.seq - b.seq);
     const live = events.reduce<LiveThreadSnapshot | null>(reduceThreadSnapshot, initial);
     expect(live?.messages.at(-1)?.blocks).toEqual(expected);
     expect(projectMessages(events).at(-1)?.blocks).toEqual(expected);
