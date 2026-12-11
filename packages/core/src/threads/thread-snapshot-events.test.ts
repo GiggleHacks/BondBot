@@ -19,27 +19,69 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
-  it("keeps a timeline milestone in both live and rebuilt messages", () => {
+  it("keeps timeline milestones and aligned call times in live and rebuilt messages", () => {
     const initial = snapshot([]);
-    const event = {
-      id: "timeline-1",
-      seq: 4,
+    const startedAt = "2026-12-11T05:30:00.000Z";
+    const finishedAt = "2026-12-11T05:33:00.000Z";
+    const base = {
       spaceId: "space-1",
       botId: "bot-1",
       threadId: initial.threadId,
       runId: "run-1",
-      createdAt: "2026-12-11T05:30:00.000Z",
-      type: "agent.tool.called" as const,
-      payload: { name: "web_fetch", milestone: "Checking release notes" },
+      createdAt: startedAt,
     };
+    const events: ProductEvent[] = [
+      {
+        ...base,
+        id: "timeline-1",
+        seq: 4,
+        type: "thread.progress",
+        payload: { text: "Thinking" },
+      },
+      {
+        ...base,
+        id: "timeline-2",
+        seq: 5,
+        type: "agent.tool.called",
+        payload: { name: "web_fetch", executionId: "first", startedAt },
+      },
+      {
+        ...base,
+        id: "timeline-3",
+        seq: 6,
+        type: "agent.tool.completed",
+        payload: { executionId: "first", finishedAt },
+      },
+      {
+        ...base,
+        id: "timeline-4",
+        seq: 7,
+        type: "agent.tool.called",
+        payload: {
+          name: "web_fetch",
+          executionId: "second",
+          startedAt: finishedAt,
+          milestone: "Checking release notes",
+        },
+      },
+    ];
     const expected = [
       {
         kind: "steps",
-        steps: [{ label: "Web fetch", count: 1, milestone: "Checking release notes" }],
+        steps: [
+          { label: "Web fetch", count: 1, callTimes: [{ id: "first", startedAt, finishedAt }] },
+          {
+            label: "Web fetch",
+            count: 1,
+            milestone: "Checking release notes",
+            callTimes: [{ id: "second", startedAt: finishedAt }],
+          },
+        ],
       },
     ];
-    expect(reduceThreadSnapshot(initial, event)?.messages.at(-1)?.blocks).toEqual(expected);
-    expect(projectMessages([event]).at(-1)?.blocks).toEqual(expected);
+    const live = events.reduce<LiveThreadSnapshot | null>(reduceThreadSnapshot, initial);
+    expect(live?.messages.at(-1)?.blocks).toEqual(expected);
+    expect(projectMessages(events).at(-1)?.blocks).toEqual(expected);
   });
 
   it("keeps a helper approval answerable and clears its wait when answered", () => {

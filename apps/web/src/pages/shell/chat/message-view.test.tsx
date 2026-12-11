@@ -316,7 +316,8 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
 it("names someone else's message in a muted bubble", () => {
   const { bubble, row } = renderAuthored(authored);
 
-  expect(container.textContent).toBe("AnaBook the table");
+  // The hover rail after the bubble carries the exact time.
+  expect(container.textContent).toMatch(/^AnaBook the table/);
   expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-muted");
   expect(bubble.className).not.toContain("bg-chat-user");

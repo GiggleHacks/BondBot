@@ -10,6 +10,7 @@ import {
   stopsRunHelpers,
   subagentBlockFromPayload,
 } from "../messages/events.js";
+import { liveToolCalled, liveToolFinished } from "../messages/live-tool-events.js";
 import type { ThreadHistory } from "../messages/message-pages.js";
 import {
   mergeThreadHistory,
@@ -318,13 +319,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const { previous, remaining } = takeLiveMessage(prev.messages, liveId);
     const blocks = reduceLiveMessageBlocks(
       previous?.blocks ?? [],
-      event.type === "thread.progress"
-        ? { type: "progress", payload }
-        : {
-            type: "tool",
-            name: String(payload.name ?? ""),
-            milestone: typeof payload.milestone === "string" ? payload.milestone : undefined,
-          },
+      event.type === "thread.progress" ? { type: "progress", payload } : liveToolCalled(payload),
     );
     return {
       ...prev,
@@ -332,7 +327,21 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       messages: [...remaining, liveRow(prev, event, liveId, blocks)],
     };
   }
-  if (event.type === "agent.tool.completed") return advanced();
+  if (event.type === "agent.tool.completed") {
+    const finished = liveToolFinished(payload);
+    const liveId = progressMessageId(event);
+    const live = prev.messages.find((message) => message.id === liveId);
+    if (!finished || !live) return advanced();
+    return {
+      ...prev,
+      cursor,
+      messages: prev.messages.map((message) =>
+        message === live
+          ? { ...message, blocks: reduceLiveMessageBlocks(message.blocks, finished) }
+          : message,
+      ),
+    };
+  }
   if (event.type === "thread.subagent") {
     const block = subagentBlockFromPayload(payload);
     const next = liveRow(prev, event, `subagent:${block.agentId}`, [block]);

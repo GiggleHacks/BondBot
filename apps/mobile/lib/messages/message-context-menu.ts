@@ -19,6 +19,8 @@ export type MessageMenuEntry = {
   title: string;
   symbol?: MessageMenuSymbol;
   displayInline?: boolean;
+  /** Information only, such as the exact time; not an action. */
+  disabled?: boolean;
   subactions?: MessageMenuEntry[];
 };
 

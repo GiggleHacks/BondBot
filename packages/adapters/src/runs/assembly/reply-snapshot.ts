@@ -10,7 +10,12 @@ const ReplySnapshotSchema = z.object({
   messageSegments: z.array(MessageBlock),
   pendingToolNames: z.array(z.string()),
   toolCalls: z.array(
-    z.object({ label: z.string(), executionId: z.string(), tool: z.string().optional() }),
+    z.object({
+      label: z.string(),
+      executionId: z.string(),
+      tool: z.string().optional(),
+      startedAt: z.string().optional(),
+    }),
   ),
   toolOutcomes: z.array(z.tuple([z.string(), z.enum(["succeeded", "failed", "stopped"])])),
   toolStepCalls: z.array(z.tuple([z.string(), ToolStepCallSchema])),
@@ -34,6 +39,7 @@ const ReplySnapshotSchema = z.object({
   steeringResets: z.number().optional(),
   lastSteeringResetAt: z.number().optional(),
   turnStartedAtMs: z.number().optional(),
+  toolFinishedAt: z.array(z.tuple([z.string(), z.string()])).optional(),
 });
 export type ReplySnapshot = z.infer<typeof ReplySnapshotSchema>;
 
@@ -52,6 +58,7 @@ export function snapshotReply(reply: ReplyState): ReplySnapshot {
     pendingToolNames: reply.pendingToolNames,
     toolCalls: reply.toolCalls,
     toolOutcomes: [...reply.toolOutcomes],
+    toolFinishedAt: [...reply.toolFinishedAt],
     toolStepCalls: [...reply.toolStepCalls],
     keptResultChars: reply.keptResultChars,
     ...(shot && {
@@ -97,9 +104,17 @@ export function restoreReply(reply: ReplyState, saved: unknown, runId: string): 
     );
     return;
   }
-  const { latestScreenshot, toolOutcomes, toolStepCalls, version: _, ...rest } = parsed.data;
+  const {
+    latestScreenshot,
+    toolOutcomes,
+    toolFinishedAt,
+    toolStepCalls,
+    version: _,
+    ...rest
+  } = parsed.data;
   Object.assign(reply, rest);
   reply.toolOutcomes = new Map(toolOutcomes);
+  reply.toolFinishedAt = new Map(toolFinishedAt);
   reply.toolStepCalls = new Map(toolStepCalls);
   const mimeType = latestScreenshot && storedImageMimeType(latestScreenshot.mimeType);
   if (latestScreenshot && mimeType)
