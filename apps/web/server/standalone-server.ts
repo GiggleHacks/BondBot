@@ -17,7 +17,11 @@ import { forwardsToApi, hostAllowed } from "./api-proxy.js";
 import { appendForwardedFor } from "./forwarded-for.js";
 import { CONTENT_TYPES } from "./missing-asset.js";
 import type { Middleware } from "./preview-middleware.js";
-import { attachPreviewMiddleware, webServerSettings } from "./preview-middleware.js";
+import {
+  attachHostStats,
+  attachPreviewMiddleware,
+  webServerSettings,
+} from "./preview-middleware.js";
 import { novncRequestPath } from "./screen-proxy.js";
 
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding"]);
@@ -213,6 +217,7 @@ export function createWebServer(root: string, env: NodeJS.ProcessEnv): http.Serv
     }
     forwardUpgrade(settings.api, req, socket, head);
   });
+  attachHostStats(host, settings);
   const afterFallback = attachPreviewMiddleware(host, settings, {
     root,
     outDir: dist,

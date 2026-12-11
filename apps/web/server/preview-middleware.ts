@@ -695,7 +695,7 @@ async function readHostStats() {
 export function attachHostStats(server: WebServerHost, settings: WebServerSettings): void {
   server.middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";
-    if (pathname !== "/host-stats") return next();
+    if (pathname !== "/rpc/host-stats") return next();
     const cookie = typeof req.headers.cookie === "string" ? req.headers.cookie : "";
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
@@ -716,7 +716,6 @@ export function attachPreviewMiddleware(
   site: { root: string; outDir: string; assetsDir: string; assetsUrl: string },
 ): () => void {
   const { middlewares } = server;
-  attachHostStats(server, settings);
   middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";
     if (pathname !== COMPUTER_SCREEN_RUNTIME_PATH) res.setHeader("x-frame-options", "SAMEORIGIN");

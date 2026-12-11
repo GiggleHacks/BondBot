@@ -110,6 +110,25 @@ describe("standalone web server", () => {
     expect((await get(port, "/", { host: "evil.example" })).status).toBe(403);
   });
 
+  it("serves host stats before the RPC proxy and requires a live session", async () => {
+    const port = await start((req, res) => {
+      const live =
+        req.url === "/api/auth/get-session" && req.headers.cookie === "test.session_token=live";
+      res.end(JSON.stringify(live ? { session: { id: "test" } } : null));
+    });
+
+    for (const headers of [{}, { cookie: "test.session_token=expired" }]) {
+      const denied = await get(port, "/rpc/host-stats", headers);
+      expect(denied.status).toBe(401);
+      expect(denied.headers["cache-control"]).toBe("no-store");
+    }
+    const stats = await get(port, "/rpc/host-stats?probe=1", { cookie: "test.session_token=live" });
+    expect(stats.status).toBe(200);
+    expect(stats.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(stats.body)).toMatchObject({ ramTotal: expect.any(Number) });
+    expect(apiRequests).toEqual(["/api/auth/get-session", "/api/auth/get-session"]);
+  });
+
   it("forwards API requests with the hop it saw", async () => {
     const port = await start();
 

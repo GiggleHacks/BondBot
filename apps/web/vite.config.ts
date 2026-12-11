@@ -115,6 +115,7 @@ export default defineConfig(({ command, mode }) => {
           attachNovncProxy(server, settings);
         },
         configurePreviewServer(server) {
+          attachHostStats(server, settings);
           proxyHosts = server.config.preview.allowedHosts;
           const { config } = server;
           const outDir = path.resolve(config.root, config.build.outDir);

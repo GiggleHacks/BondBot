@@ -107,7 +107,7 @@
     // Older iOS has no AbortSignal.timeout; the request then simply has no time limit.
     const signal =
       typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(5000) : undefined;
-    fetch("/host-stats", { cache: "no-store", signal: signal })
+    fetch("/rpc/host-stats", { cache: "no-store", signal: signal })
       .then((r) => {
         connection(r.ok ? Math.round(performance.now() - sent) : null);
         return r.ok ? r.json() : null;

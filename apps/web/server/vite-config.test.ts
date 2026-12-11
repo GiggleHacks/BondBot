@@ -114,6 +114,10 @@ describe("vite.config", () => {
     cleanup.push(() => server.close());
     const { port } = server.httpServer.address() as AddressInfo;
 
+    const stats = await fetch(`http://127.0.0.1:${port}/rpc/host-stats`);
+    expect(stats.status).toBe(401);
+    expect(await stats.json()).toEqual({ error: "Unauthorized" });
+
     await expect(upgrade(port, "app.example.test")).resolves.toBe(101);
     await expect(upgrade(port, "a.team.example.test:443")).resolves.toBe(101);
     await expect(upgrade(port, "preview.example.test")).resolves.toBe(101);
@@ -134,6 +138,10 @@ describe("vite.config", () => {
     cleanup.push(() => server.close());
     await server.listen();
     const { port } = server.httpServer!.address() as AddressInfo;
+
+    const stats = await fetch(`http://127.0.0.1:${port}/rpc/host-stats`);
+    expect(stats.status).toBe(401);
+    expect(await stats.json()).toEqual({ error: "Unauthorized" });
 
     await expect(upgrade(port, "app.example.test")).resolves.toBe(101);
     await expect(upgrade(port, "dev.example.test")).resolves.toBe(101);
