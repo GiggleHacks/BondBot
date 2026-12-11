@@ -133,6 +133,7 @@ export function projectMessages(
       live.blocks = reduceLiveMessageBlocks(live.blocks, {
         type: "tool",
         name: String(payload.name ?? ""),
+        milestone: typeof payload.milestone === "string" ? payload.milestone : undefined,
       });
       live.meta = {
         ...live.meta,
@@ -341,7 +342,7 @@ function clampRunFailure(message: string): string {
 
 export type LiveMessageUpdate =
   | { type: "progress"; payload: Record<string, unknown> | undefined }
-  | { type: "tool"; name: string };
+  | { type: "tool"; name: string; milestone?: string };
 
 export function reduceLiveMessageBlocks(
   current: readonly MessageBlock[],
@@ -360,11 +361,15 @@ export function reduceLiveMessageBlocks(
   // A reset drops the text streamed so far (it will not be in the reply) and keeps the steps,
   // including tools still waiting on that text to finish its sentence.
   let blocks = current;
-  if (update.type === "progress" && update.payload?.reset === true) {
-    const waiting = current.at(-1)?.kind === "progress" ? current.at(-1) : undefined;
+  const milestone = update.type === "tool" ? update.milestone : undefined;
+  if (milestone || (update.type === "progress" && update.payload?.reset === true)) {
+    const waiting = current.at(-1);
     blocks = current.filter((block) => block.kind !== "text" && block.kind !== "progress");
     for (const name of waiting?.kind === "progress" ? (waiting.pendingToolNames ?? []) : []) {
       blocks = appendToolCallSegment(blocks, name);
+    }
+    if (update.type === "tool" && milestone) {
+      return appendToolCallSegment(blocks, update.name, milestone);
     }
   }
   const tail = blocks.at(-1);
@@ -539,13 +544,17 @@ export function withToolHistory(
   );
 }
 
-export function appendToolStep(steps: readonly ToolStep[], toolName: string): ToolStep[] {
+export function appendToolStep(
+  steps: readonly ToolStep[],
+  toolName: string,
+  milestone?: string,
+): ToolStep[] {
   const label = humanizeToolName(toolName);
   const last = steps.at(-1);
-  if (last && last.label === label) {
+  if (!milestone && last && last.label === label) {
     return [...steps.slice(0, -1), { ...last, count: last.count + 1 }];
   }
-  return [...steps, { label, count: 1 }];
+  return [...steps, { label, count: 1, ...(milestone ? { milestone } : {}) }];
 }
 
 /** Puts a note on the newest step, splitting it off a run of the same step so it stays in order. */
@@ -633,10 +642,11 @@ export function appendTextSegment(segments: readonly MessageBlock[], text: strin
 export function appendToolCallSegment(
   segments: readonly MessageBlock[],
   toolName: string,
+  milestone?: string,
 ): MessageBlock[] {
   const last = segments.at(-1);
   const priorSteps = last?.kind === "steps" ? last.steps : [];
-  const steps = appendToolStep(priorSteps, toolName);
+  const steps = appendToolStep(priorSteps, toolName, milestone);
   if (last?.kind === "steps") {
     return [...segments.slice(0, -1), { kind: "steps", steps }];
   }

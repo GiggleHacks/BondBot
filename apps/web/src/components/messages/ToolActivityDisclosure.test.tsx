@@ -27,7 +27,7 @@ function markup(props: {
   live: boolean;
   stepCount: number;
   durationMs?: number;
-  steps?: Array<{ label: string; count: number }>;
+  steps?: Array<{ label: string; count: number; milestone?: string }>;
 }) {
   return renderToStaticMarkup(
     <ToolActivityDisclosure
@@ -238,4 +238,27 @@ describe("ToolOnlyNarration", () => {
     expect(visibleText(html)).toContain("Done 3 tools 12s");
     expect(html).not.toMatch(OPEN_TRIGGER);
   });
+});
+
+it("interleaves progress while preserving the themed action markup", () => {
+  const steps = [
+    { label: "Shell", count: 2 },
+    { label: "Web fetch", count: 1, outcomes: { failed: 1 } },
+  ];
+  const fragment = (rows: typeof steps) => {
+    const container = document.createElement("div");
+    container.innerHTML = markup({ live: true, stepCount: 3, steps: rows });
+    return container;
+  };
+  const before = fragment(steps);
+  const after = fragment(
+    steps.map((step, i) => (i === 1 ? { ...step, milestone: "Checking release notes" } : step)),
+  );
+  const milestone = after.querySelector("[data-testid=run-progress-milestone]");
+  expect(milestone?.textContent).toBe("Checking release notes");
+  expect(milestone?.previousElementSibling?.getAttribute("data-tool-kind")).toBe("shell");
+  expect(milestone?.nextElementSibling?.getAttribute("data-tool-kind")).toBe("web");
+  expect([...after.querySelectorAll("[data-tool-kind]")].map((node) => node.outerHTML)).toEqual(
+    [...before.querySelectorAll("[data-tool-kind]")].map((node) => node.outerHTML),
+  );
 });

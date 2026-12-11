@@ -827,6 +827,39 @@ describe("notes that can't be posted as messages", () => {
     });
   });
 
+  it("publishes standalone public milestones only as timeline entries", async () => {
+    const { finalizeRun, append, messages } = await runTurn("Done.", false, [
+      "**Checking migration history**",
+      "**Writing the failing test**",
+    ]);
+    const labels = ["Checking migration history", "Writing the failing test"];
+    expect(sentTexts(messages)).toEqual([]);
+    expect(finalText(finalizeRun)).toBe("Done.");
+    expect(
+      progress(append)
+        .filter((event) => event.type === "agent.tool.called")
+        .map((event) => (event.payload as { milestone?: string }).milestone),
+    ).toEqual(labels);
+    expect(
+      JSON.stringify(progress(append).filter((event) => event.type === "thread.progress")),
+    ).not.toMatch(/Checking migration history|Writing the failing test/);
+    expect(
+      finalizeRun.mock.calls[0]![0].blocks.flatMap((block) =>
+        block.kind === "steps" ? block.steps.map((step) => step.milestone) : [],
+      ),
+    ).toEqual(labels);
+  });
+
+  it("keeps standalone bold text in the final reply when no tool follows it", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "**All clear**" },
+        { type: "done", text: "" },
+      ],
+    });
+    expect(finalText(finalizeRun)).toBe("**All clear**");
+  });
+
   it("keeps the last note as the reply when nothing comes after the last step", async () => {
     const { finalizeRun } = await runTurn("", false);
     expect(finalText(finalizeRun)).toBe("I will check that.");

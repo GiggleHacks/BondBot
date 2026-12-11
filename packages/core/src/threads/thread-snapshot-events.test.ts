@@ -19,6 +19,29 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
+  it("keeps a timeline milestone in both live and rebuilt messages", () => {
+    const initial = snapshot([]);
+    const event = {
+      id: "timeline-1",
+      seq: 4,
+      spaceId: "space-1",
+      botId: "bot-1",
+      threadId: initial.threadId,
+      runId: "run-1",
+      createdAt: "2026-12-11T05:30:00.000Z",
+      type: "agent.tool.called" as const,
+      payload: { name: "web_fetch", milestone: "Checking release notes" },
+    };
+    const expected = [
+      {
+        kind: "steps",
+        steps: [{ label: "Web fetch", count: 1, milestone: "Checking release notes" }],
+      },
+    ];
+    expect(reduceThreadSnapshot(initial, event)?.messages.at(-1)?.blocks).toEqual(expected);
+    expect(projectMessages([event]).at(-1)?.blocks).toEqual(expected);
+  });
+
   it("keeps a helper approval answerable and clears its wait when answered", () => {
     const initial = snapshot([]);
     const created = reduceThreadSnapshot(initial, {

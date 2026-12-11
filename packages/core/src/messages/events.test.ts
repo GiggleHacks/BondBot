@@ -1342,3 +1342,28 @@ describe("runFailureError emoji limit", () => {
     expect(() => encodeURIComponent(error ?? "")).not.toThrow();
   });
 });
+
+describe("run progress timeline", () => {
+  it("inserts a milestone before the latest call without duplicating the draft or reasoning", () => {
+    let blocks: MessageBlock[] = [{ kind: "reasoning", reasoning: "Other reasoning" }];
+    for (const update of [
+      { type: "tool", name: "shell" },
+      { type: "progress", payload: { text: "**Writing the failing test**" } },
+      { type: "tool", name: "shell", milestone: "Writing the failing test" },
+      { type: "tool", name: "web_fetch" },
+    ] as const) {
+      blocks = reduceLiveMessageBlocks(blocks, update);
+    }
+    expect(blocks).toEqual([
+      { kind: "reasoning", reasoning: "Other reasoning" },
+      {
+        kind: "steps",
+        steps: [
+          { label: "Shell", count: 1 },
+          { label: "Shell", count: 1, milestone: "Writing the failing test" },
+          { label: "Web fetch", count: 1 },
+        ],
+      },
+    ]);
+  });
+});

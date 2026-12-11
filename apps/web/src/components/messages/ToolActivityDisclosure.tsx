@@ -43,6 +43,20 @@ export function ToolSteps({
         const isCurrent = index === currentIndex;
         return (
           <Fragment key={index}>
+            {step.milestone ? (
+              <div
+                className="flex min-w-0 items-baseline gap-2 py-1 text-body-sm font-medium text-foreground"
+                data-testid="run-progress-milestone"
+              >
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 self-center rounded-full bg-muted-foreground"
+                />
+                <span dir="auto" className="min-w-0 break-words">
+                  {step.milestone}
+                </span>
+              </div>
+            ) : null}
             {step.note ? (
               <div className="py-1 text-body-sm text-foreground/75" data-testid="tool-step-note">
                 <ChatMarkdown>{step.note}</ChatMarkdown>

@@ -320,7 +320,11 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       previous?.blocks ?? [],
       event.type === "thread.progress"
         ? { type: "progress", payload }
-        : { type: "tool", name: String(payload.name ?? "") },
+        : {
+            type: "tool",
+            name: String(payload.name ?? ""),
+            milestone: typeof payload.milestone === "string" ? payload.milestone : undefined,
+          },
     );
     return {
       ...prev,

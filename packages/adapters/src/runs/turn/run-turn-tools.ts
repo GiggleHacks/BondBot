@@ -78,16 +78,16 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   // client must see that text before the tool call it describes.
   await flushProgress(ctx);
   // The call a paused turn resumes on already shows as a step in the reply it saved.
-  if (!reply.toolCalls.some((call) => call.executionId === event.executionId))
-    showToolStep(ctx, event);
+  const newTool = !reply.toolCalls.some((call) => call.executionId === event.executionId);
+  if (newTool) showToolStep(ctx, event);
   // Text before ask_user stays pending: the run pauses next, and the question needs it.
   const heldNote =
     event.name === "message_user" || event.name === "ask_user"
       ? undefined
-      : await publishMidTurnNarration(ctx);
+      : await publishMidTurnNarration(ctx, { timelineStep: newTool });
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
-  if (!heldNote) reply.narrationStatusShowing = false;
+  if (typeof heldNote !== "string") reply.narrationStatusShowing = false;
   reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;
@@ -97,7 +97,11 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     botId: bot.id,
     type: "agent.tool.called",
     runId,
-    payload: { name: event.name, executionId: event.executionId },
+    payload: {
+      name: event.name,
+      executionId: event.executionId,
+      ...(heldNote && typeof heldNote !== "string" ? heldNote : {}),
+    },
   });
   await showNarrationStatus(ctx, heldNote);
   tryFlushPendingTools(reply);

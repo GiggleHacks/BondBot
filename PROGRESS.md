@@ -1,0 +1,11 @@
+
+## 2026-12-10 — Run progress timeline
+
+- Implemented design 03 in the existing web/Electron tool disclosure. Explicit public milestones appear before their associated tool calls live and in saved replies. They do not become chat messages; provider reasoning is not a source for milestones. The tool activity setting still controls the disclosure. Native mobile is unchanged.
+- Kept existing action-row markup, tool categories, failure indicators, palette selectors and theme tokens intact. Tests compare the themed tool row markup with and without a milestone, and cover live event ordering, replay, and final reply text.
+- Verification: 510 focused tests passed. Biome (changed source files), `git diff --check`, and contracts/core/adapters typechecks passed. The web typecheck reported Markdown dependency type mismatches in unchanged `markdown-math.ts`. Browser E2E and prompt evals were not run. No deployment.
+
+## 2026-12-10 — Branch deployment preparation
+
+- Rechecked the deployment diff: 443 tests across the disclosure, executor, message events, and snapshot replay suites passed; Biome passed for all 13 changed source files, and `git diff --check` was clean.
+- No schema, migration, Compose, or theme changes. Deploy by building the shared app image from this branch and verifying the running API, web, worker, and supervisor use it.
