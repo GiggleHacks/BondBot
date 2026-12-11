@@ -32,11 +32,9 @@ function markup(props: {
   return renderToStaticMarkup(
     <ToolActivityDisclosure
       live={props.live}
-      stepCount={props.stepCount}
       durationMs={props.durationMs}
-    >
-      <ToolSteps steps={props.steps ?? [{ label: "Shell", count: props.stepCount }]} />
-    </ToolActivityDisclosure>,
+      steps={props.steps ?? [{ label: "Shell", count: props.stepCount }]}
+    />,
   );
 }
 
@@ -50,13 +48,7 @@ function mountCard() {
   const container = document.createElement("div");
   const root = createRoot(container);
   const render = (live: boolean, stepCount = 2) =>
-    flushSync(() =>
-      root.render(
-        <ToolActivityDisclosure live={live} stepCount={stepCount}>
-          <ToolSteps steps={stepsOf(stepCount)} />
-        </ToolActivityDisclosure>,
-      ),
-    );
+    flushSync(() => root.render(<ToolActivityDisclosure live={live} steps={stepsOf(stepCount)} />));
   const details = () => container.querySelector("button[aria-expanded]");
   const summary = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
   return { render, details, summary, unmount: () => root.unmount() };
@@ -190,7 +182,7 @@ describe("ToolSteps", () => {
 describe("StandaloneToolActivity", () => {
   it("renders as a plain line, not a chat bubble", () => {
     const html = renderToStaticMarkup(
-      <StandaloneToolActivity live={false} steps={stepsOf(2)} stepCount={2} durationMs={4000} />,
+      <StandaloneToolActivity live={false} steps={stepsOf(2)} durationMs={4000} />,
     );
     expect(html).toContain('data-testid="tool-activity-line"');
     expect(visibleText(html)).toContain("Done 2 tools 4s");
@@ -200,13 +192,11 @@ describe("StandaloneToolActivity", () => {
 
   it("is open with a windowed list while live, and lists every step once done", () => {
     const steps = stepsOf(9);
-    const live = renderToStaticMarkup(<StandaloneToolActivity live steps={steps} stepCount={9} />);
+    const live = renderToStaticMarkup(<StandaloneToolActivity live steps={steps} />);
     expect(live).toMatch(OPEN_TRIGGER);
     expect(live).toContain("+3 earlier steps");
 
-    const done = renderToStaticMarkup(
-      <StandaloneToolActivity live={false} steps={steps} stepCount={9} />,
-    );
+    const done = renderToStaticMarkup(<StandaloneToolActivity live={false} steps={steps} />);
     expect(done).not.toMatch(OPEN_TRIGGER);
     expect(done).not.toContain("earlier");
     for (let i = 0; i < 9; i++) expect(done).toContain(`step-${i}<`);
