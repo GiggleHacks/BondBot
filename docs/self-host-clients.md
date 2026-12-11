@@ -76,8 +76,9 @@ address for the same install, list it in
 ## Connect the desktop app through Cloudflare Access
 
 The desktop app supports Cloudflare Access in front of the web UI when its startup probe,
-`POST /rpc/health`, reaches BondBot without a Cloudflare sign-in. A policy that challenges
-all paths, including the probe, is not supported. BondBot still enforces its own authentication.
+`POST /rpc/health`, and native desktop API and device WebSocket requests reach BondBot
+without an interactive Cloudflare sign-in. A policy that challenges every path is not supported.
+BondBot still enforces its own authentication.
 
 Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
 on the computer running the desktop app. In **Existing instance**, enter your server’s HTTPS

@@ -7,6 +7,7 @@ import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
+import { isCloudflareAccessChallenge } from "../auth/cloudflare-access.js";
 import {
   mcpLoopbackRefusalFrom,
   mcpOAuthCallbackFrom,
@@ -563,6 +564,7 @@ export function createWindow(url: string, partition: string | null, options?: { 
   return { loaded, win };
 }
 type AccessSignIn = {
+  previousToken?: string;
   signIn: (origin: string) => Promise<string>;
   useToken: (token: string) => void;
 };
@@ -584,13 +586,11 @@ function requestDocument(url: string, token?: string) {
       request.abort();
     };
     request.once("redirect", (status, _method, _destination, responseHeaders) => {
-      const challenge = responseHeaders["www-authenticate"] ?? [];
-      finish(
-        status,
-        challenge.some((value) => /^Cloudflare-Access(?:\s|$)/i.test(value)),
-      );
+      finish(status, isCloudflareAccessChallenge(responseHeaders));
     });
-    request.once("response", (response) => finish(response.statusCode, false));
+    request.once("response", (response) =>
+      finish(response.statusCode, isCloudflareAccessChallenge(response.headers)),
+    );
     request.once("error", (error) => {
       clearTimeout(timeout);
       reject(error);
@@ -606,7 +606,7 @@ export async function probeDocument(
   // Test/dev harnesses may load data: or file: documents; only probe real servers.
   if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
   try {
-    let response = await requestDocument(url);
+    let response = await requestDocument(url, access?.previousToken);
     if (access && url.startsWith("https://") && response.challenged) {
       try {
         const token = await access.signIn(new URL(url).origin);
