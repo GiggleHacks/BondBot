@@ -283,7 +283,13 @@ describe("bondbot-update-service", () => {
         return { ok: true, stdout: "", output: "" };
       }
       if (cmd === "git" && args[0] === "rev-parse") {
-        return { ok: true, stdout: "fedcba9876\n", output: "" };
+        return {
+          ok: true,
+          stdout: args.includes("FETCH_HEAD")
+            ? `${"7".repeat(40)}\n${"7".repeat(40)}\n`
+            : `${"5".repeat(40)}\n`,
+          output: "",
+        };
       }
       return { ok: true, stdout: "ok", output: "ok" };
     });
@@ -302,13 +308,85 @@ describe("bondbot-update-service", () => {
       expect(progress.phase).toBe("succeeded");
       expect(progress.progress).toBe(100);
       expect(progress.restartRequired).toBe(true);
+      expect(progress.targetCommit).toBe("7".repeat(10));
     });
+  });
+
+  it.each([
+    { before: "5", after: "5", fetched: "7", succeeds: false },
+    { before: "5", after: "6", fetched: "7", succeeds: false },
+    { before: "7", after: "7", fetched: "7", succeeds: true },
+  ])(
+    "verifies the pulled commit ($before -> $after, fetched $fetched)",
+    async ({ before, after, fetched, succeeds }) => {
+      const repoDir = makeRepoCheckout();
+      const deps = makeDeps();
+      const run = vi.fn(async (cmd: string, args: string[]) => {
+        if (cmd === "git" && args[0] === "rev-parse") {
+          return {
+            ok: true,
+            stdout: args.includes("FETCH_HEAD")
+              ? `${after.repeat(40)}\n${fetched.repeat(40)}\n`
+              : `${before.repeat(40)}\n`,
+            output: "",
+          };
+        }
+        return { ok: true, stdout: "", output: "" };
+      });
+
+      await applyBondbotUpdate(deps, actor, undefined, { run, startDir: repoDir });
+
+      await vi.waitFor(async () => {
+        const progress = await getBondbotUpdateProgress(deps, actor, { startDir: repoDir });
+        expect(progress.phase).toBe(succeeds ? "succeeded" : "failed");
+        if (!succeeds) {
+          expect(progress.error).toContain("Git pull did not update HEAD to the fetched commit");
+          expect(progress.restartRequired).toBe(false);
+        }
+      });
+      expect(run.mock.calls.some(([cmd]) => cmd === "pnpm")).toBe(succeeds);
+    },
+  );
+
+  it.each(["before", "after"])("stops when reading commits %s pulling fails", async (step) => {
+    const repoDir = makeRepoCheckout();
+    const deps = makeDeps();
+    const run = vi.fn(async (cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") {
+        const fails = args.includes("FETCH_HEAD") === (step === "after");
+        return {
+          ok: !fails,
+          stdout: fails ? "" : "5".repeat(40),
+          output: fails ? "fatal: cannot resolve commit" : "",
+        };
+      }
+      return { ok: true, stdout: "", output: "" };
+    });
+
+    await applyBondbotUpdate(deps, actor, undefined, { run, startDir: repoDir });
+
+    await vi.waitFor(async () => {
+      const progress = await getBondbotUpdateProgress(deps, actor, { startDir: repoDir });
+      expect(progress.phase).toBe("failed");
+      expect(progress.logTail).toBe("fatal: cannot resolve commit");
+    });
+    expect(run.mock.calls.some(([cmd]) => cmd === "pnpm")).toBe(false);
+    expect(run.mock.calls.some(([, args]) => args[0] === "pull")).toBe(step === "after");
   });
 
   it("keeps a failed build's long output within the progress shape", async () => {
     const repoDir = makeRepoCheckout();
     const deps = makeDeps();
     const run = vi.fn(async (cmd: string, args: string[]) => {
+      if (cmd === "git" && args[0] === "rev-parse") {
+        return {
+          ok: true,
+          stdout: args.includes("FETCH_HEAD")
+            ? `${"7".repeat(40)}\n${"7".repeat(40)}\n`
+            : "5".repeat(40),
+          output: "",
+        };
+      }
       if (cmd === "pnpm" && args[0] === "build") {
         return { ok: false, stdout: "", output: "error TS2339\n".repeat(800) };
       }
