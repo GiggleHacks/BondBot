@@ -29,7 +29,7 @@ const SOURCE_DIR_NAME = ".bondbot-source";
 const LAST_RUN_FILE = ".bondbot-update-last.json";
 const CLONE_TIMEOUT_MS = 300_000;
 const BUILD_TIMEOUT_MS = 1_800_000;
-const MIGRATE_TIMEOUT_MS = 300_000;
+const MIGRATE_TIMEOUT_MS = 600_000;
 const RECREATE_TIMEOUT_MS = 900_000;
 const GITHUB_CHECK_TIMEOUT_MS = 10_000;
 const DEFAULT_BONDBOT_AUTO_UPDATE_MINUTES = 15;
@@ -386,6 +386,8 @@ export function mountBondbotRoutes(
           "run",
           "--rm",
           "--no-deps",
+          "--pull",
+          "never",
           "migrate",
         ];
         const migrateResult = await deps.run("docker", migrateArgs, {
