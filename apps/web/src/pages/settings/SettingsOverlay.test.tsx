@@ -398,9 +398,9 @@ it("offers Computers once the account has a cloud computer, with its size and pa
   cloudComputerSize.current = true;
   const some = await render({ section: "computer" });
   try {
-    expect(some.container.querySelector('[data-testid="settings-nav-computer"]')?.textContent).toBe(
-      "Computers",
-    );
+    const computersNav = some.container.querySelectorAll('[data-testid="settings-nav-computer"]');
+    expect(computersNav).toHaveLength(1);
+    expect(computersNav[0]?.textContent).toBe("Computers");
     expect(some.container.querySelector('[data-testid="cloud-computers"]')).not.toBeNull();
     expect(some.container.querySelector('[data-testid="computer-devices"]')).not.toBeNull();
   } finally {
