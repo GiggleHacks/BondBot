@@ -131,6 +131,9 @@ jobs:
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
         run: pnpm test:e2e -- --shard="$SHARD"
+      - name: Stop Postgres
+        if: always() && env.CI_POSTGRES_CONTAINER != ''
+        run: docker stop "$CI_POSTGRES_CONTAINER"
       - name: Upload shard results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -184,6 +187,9 @@ jobs:
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_WORKERS: ${{ matrix.workers }}
         run: pnpm test:e2e -- --spec="${{ matrix.spec }}.spec.ts"
+      - name: Stop Postgres
+        if: always() && env.CI_POSTGRES_CONTAINER != ''
+        run: docker stop "$CI_POSTGRES_CONTAINER"
       - name: Upload heavy results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
