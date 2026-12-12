@@ -57,7 +57,7 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
     composer.getByRole("combobox", { name: /^Message/ }),
     composer.getByRole("button", { name: "Attach file" }),
     picker,
-    composer.getByRole("button", { name: "Hold to talk" }),
+    composer.getByRole("button", { name: "Record voice note", exact: true }),
     composer.getByRole("button", { name: "Send", exact: true }),
   ];
   const boxes = await Promise.all(
