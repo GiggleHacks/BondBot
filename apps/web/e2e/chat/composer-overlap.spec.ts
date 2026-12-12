@@ -39,7 +39,7 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
     }),
   );
   const settings = await openUserSettings(page);
-  await settings.getByTestId("composer-model-picker-toggle").click();
+  await expect(settings.getByTestId("composer-model-picker-toggle")).toBeChecked();
   await page.goto(`/app/${botId}`);
   await openBotPanel(page);
   const composer = page.getByTestId("composer-bar");
