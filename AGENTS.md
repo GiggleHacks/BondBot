@@ -48,7 +48,7 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 
 These rules are for BondBot, this fork of Rakazo. Where they differ from the rules above, they win.
 
-- Pull requests go to `main` on `GiggleHacks/BondBot`. Never commit or push to `main` directly. Work on a feature branch, and delete it once its PR is merged or closed.
+- Pull requests go to `main` on `GiggleHax/BondBot`. Never commit or push to `main` directly. Work on a feature branch, and delete it once its PR is merged or closed.
 - Never hardcode a hostname, IP address or private network name in tracked files, docs and examples included. Read it from an env var set in an untracked `.env` file (or a CI variable), and commit only a `.env.example` with the value left empty.
 - One PR may batch up to 5 or 6 small features. A large feature gets a PR of its own.
 - Request a Copilot review on every PR (`gh pr edit <number> --add-reviewer @copilot`). The repository does not request one by itself.

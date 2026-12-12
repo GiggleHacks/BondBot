@@ -477,6 +477,10 @@ test("shared page contents jump below the header and copy fallback", async ({
   );
   await captureScreenshot(outside, testInfo, "page-public-contents-copy-fallback");
   await outside.setViewportSize({ width: 320, height: 120 });
+  // The copy prompt can fill a short viewport. Scroll the outer shell before the nested page.
+  await outside.mouse.move(160, 60);
+  await outside.mouse.wheel(0, 120);
+  await expect(outside.getByTitle(title, { exact: true })).toBeInViewport();
   await target.scrollIntoViewIfNeeded();
   await expect(target).toBeInViewport();
   await captureScreenshot(outside, testInfo, "page-public-short-viewport");

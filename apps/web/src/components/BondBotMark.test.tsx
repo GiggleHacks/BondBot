@@ -23,7 +23,7 @@ const baseAvailability = {
   latestCommit: "2222222",
   updateAvailable: true,
   changelogSummary: "- Added one-click BondBot updater",
-  repoUrl: "https://github.com/GiggleHacks/BondBot",
+  repoUrl: "https://github.com/GiggleHax/BondBot",
   branch: "main",
   checkedAt: "2026-11-27T00:00:00.000Z",
   checkError: null,

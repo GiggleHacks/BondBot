@@ -17,7 +17,7 @@ log="${STUB_DOCKER_LOG:?}"
 printf 'docker %s\n' "$*" >> "$log"
 if [[ "${1:-}" == image && "${2:-}" == inspect ]]; then
   case "${!#}" in
-    ghcr.io/gigglehacks/bondbot/*) echo https://github.com/elie222/rakazo ;;
+    ghcr.io/gigglehax/bondbot/*) echo https://github.com/elie222/rakazo ;;
     registry.example.com:5000/rakazo-fork/*) echo https://github.com/example/rakazo-fork ;;
     missing:*) echo "No such image" >&2; exit 1 ;;
     *) echo ;;
@@ -32,8 +32,8 @@ for a in "$@"; do
     config)
       if [[ " $* " == *" --images "* ]]; then
         printf '%s\n' \
-          ghcr.io/gigglehacks/bondbot/app:edge \
-          ghcr.io/gigglehacks/bondbot/computer:edge \
+          ghcr.io/gigglehax/bondbot/app:edge \
+          ghcr.io/gigglehax/bondbot/computer:edge \
           'postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5' \
           registry.example.com:5000/rakazo-fork/app:edge \
           missing:1

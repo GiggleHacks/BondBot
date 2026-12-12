@@ -11,8 +11,8 @@ import { resolveUpdaterConfig } from "./updater-logic.js";
 
 const older = "1".repeat(40);
 const newer = "2".repeat(40);
-const appImage = "ghcr.io/gigglehacks/bondbot/app";
-const computerImage = "ghcr.io/gigglehacks/bondbot/computer";
+const appImage = "ghcr.io/gigglehax/bondbot/app";
+const computerImage = "ghcr.io/gigglehax/bondbot/computer";
 const cachePrefix = `cached-${createHash("sha256").update("cache-test").digest("hex").slice(0, 16)}-`;
 const cachedOlder = `${cachePrefix}${"1".repeat(64)}`;
 const cachedNewer = `${cachePrefix}${"2".repeat(64)}`;

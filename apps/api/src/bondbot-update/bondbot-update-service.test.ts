@@ -168,7 +168,7 @@ describe("bondbot-update-service", () => {
       if (target.includes("elie222/rakazo/releases/latest")) {
         return new Response(JSON.stringify({ tag_name: "v99.0.0" }), { status: 200 });
       }
-      const match = /repos\/GiggleHacks\/BondBot\/compare\/(upstreams\d+)\.\.\./.exec(target);
+      const match = /repos\/GiggleHax\/BondBot\/compare\/(upstreams\d+)\.\.\./.exec(target);
       if (match) {
         const index = Number(match[1]!.replace("upstreams", ""));
         // Indexes >= 37 are already merged into BondBot.

@@ -36,7 +36,7 @@ services:
       secrets:
         condition: service_completed_successfully
   computer:
-    image: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehacks/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
+    image: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehax/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
     pull_policy: missing
     command:
       - "true"
@@ -95,7 +95,7 @@ services:
       timeout: 5s
       retries: 10
   supervisor:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     command:
       - pnpm
@@ -115,7 +115,7 @@ services:
       SUPERVISOR_HOST: 0.0.0.0
       SUPERVISOR_PORT: "7091"
       DOCKER_SOCKET: /var/run/docker.sock
-      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehacks/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
+      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehax/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
       RAKAZO_COMPUTER_SUDO: ${RAKAZO_COMPUTER_SUDO:-false}
       RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
       RAKAZO_COMPUTER_SWAP: ${RAKAZO_COMPUTER_SWAP:-0}
@@ -177,7 +177,7 @@ services:
   vpn:
     profiles:
       - vpn
-    image: ${RAKAZO_VPN_IMAGE:-ghcr.io/gigglehacks/bondbot/vpn}:${RAKAZO_VPN_IMAGE_TAG:-latest}
+    image: ${RAKAZO_VPN_IMAGE:-ghcr.io/gigglehax/bondbot/vpn}:${RAKAZO_VPN_IMAGE_TAG:-latest}
     restart: unless-stopped
     network_mode: host
     cap_add:
@@ -190,7 +190,7 @@ services:
       - /var/run/rakazo-vpn:/var/run/rakazo-vpn
       - vpn-data:/data
   migrate:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     working_dir: /app/apps/api
     command:
       - pnpm
@@ -219,7 +219,7 @@ services:
     volumes:
       - secrets-migrate:/run/rakazo-secrets:ro
   api:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     working_dir: /app/apps/api
     command:
@@ -711,7 +711,7 @@ services:
       - /run/rakazo-secrets/start
       - docker-entrypoint.sh
   worker:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     working_dir: /app/apps/worker
     command:
@@ -1139,7 +1139,7 @@ services:
       - /run/rakazo-secrets/start
       - docker-entrypoint.sh
   web:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     working_dir: /app/apps/web
     command:

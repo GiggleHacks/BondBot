@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { Bot, Routine } from "@rakazo/contracts";
+import { UI_APPEARANCE_STORAGE_KEY } from "@rakazo/ui-tokens";
 import {
   activeBotId,
   captureScreenshot,
@@ -262,9 +263,20 @@ test("a routine owner can turn on item tracking", async ({ page }, testInfo) => 
   await expect(setting).not.toBeChecked();
   await setting.click();
   await expect(setting).toBeChecked();
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  const root = page.locator("html");
+  for (const theme of ["dark", "abyss"] as const) {
+    // Apply the saved appearance through its storage listener without reloading the open editor.
+    await page.evaluate(
+      ({ key, theme }) => {
+        localStorage.setItem(key, theme);
+        window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+      },
+      { key: UI_APPEARANCE_STORAGE_KEY, theme },
+    );
+    await expect(root).toHaveAttribute("data-theme", "dark");
+    if (theme === "dark") await expect(root).not.toHaveAttribute("data-palette");
+    else await expect(root).toHaveAttribute("data-palette", theme);
+    await expect(setting).toBeChecked();
     await captureScreenshot(page, testInfo, `routine-remember-items-${theme}`);
   }
   await page.keyboard.press("Escape");
@@ -554,7 +566,6 @@ function localSchedule(iso: string, timezone: string) {
 }
 
 test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page }, testInfo) => {
-  await page.emulateMedia({ colorScheme: "light" });
   const stamp = Date.now();
   await signup(page, `routine-walkthrough-${stamp}@rakazo.test`, "password12", "Routine Watch");
   await completeOnboarding(page);
@@ -563,7 +574,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await openBotPanel(page);
   await expect(page.getByTestId("routine-create-button")).toBeVisible();
   await expect(page.getByText(/Booting up .* computer/)).toBeHidden();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await captureScreenshot(page, testInfo, "routine-watch-01-routines-list");
   await page.getByTestId("routine-create-button").click();
   await page.locator("label:has-text('Name') input").fill("Inbox watch");

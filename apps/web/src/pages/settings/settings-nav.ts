@@ -112,9 +112,6 @@ export function useSettingsNavItems(available: {
           },
         ]
       : []),
-    ...(available.computer
-      ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
-      : []),
     ...(available.vpn
       ? [
           {

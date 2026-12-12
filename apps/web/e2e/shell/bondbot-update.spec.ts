@@ -23,7 +23,7 @@ const availability = {
   latestCommit: null,
   updateAvailable: true,
   changelogSummary: null,
-  repoUrl: "https://github.com/GiggleHacks/BondBot",
+  repoUrl: "https://github.com/GiggleHax/BondBot",
   branch: "main",
   checkedAt: null,
   checkError: null,

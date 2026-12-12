@@ -12,12 +12,13 @@ test("draws every character set in each pose and picks one from the style grid",
   for (const theme of ["dark", "light"]) {
     await page.goto(`/e2e/fixtures/pixel-avatars.html?theme=${theme}`);
     const sets = page.getByRole("region", { name: "Character sets" });
+    const avatars = sets.locator(".rakazo-character-avatar");
+    const avatarCount = CHARACTER_BOT_AVATAR_SETS.length * 4;
+    await expect(avatars).toHaveCount(avatarCount);
+    // The clip rectangle in <defs> is not drawn. Check the visible art inside each pose.
     await expect(
-      sets.locator(".rakazo-character-avatar path, .rakazo-character-avatar rect").first(),
-    ).toBeVisible();
-    await expect(sets.locator(".rakazo-character-avatar")).toHaveCount(
-      CHARACTER_BOT_AVATAR_SETS.length * 4,
-    );
+      avatars.filter({ has: page.locator(".char-pose :is(path, rect, circle, ellipse):visible") }),
+    ).toHaveCount(avatarCount);
     // At 24px+ full sets animate unless reduced motion is active; working avatars expose data-working.
     await expect(
       sets.locator('.rakazo-character-avatar[data-motion="true"][data-working="true"]'),

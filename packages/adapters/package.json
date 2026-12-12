@@ -24,7 +24,7 @@
     "@alicloud/ecd20200930": "5.6.1",
     "@alicloud/openapi-core": "1.0.9",
     "@aws-sdk/client-kms": "3.1164.0",
-    "@aws-sdk/client-s3": "3.1164.0",
+    "@aws-sdk/client-s3": "3.1188.0",
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
     "@boatdev/sdk": "1.13.0",
@@ -95,7 +95,7 @@
     "@types/ws": "8.18.2",
     "fast-check": "4.10.2",
     "shell-quote": "1.12.0",
-    "typescript": "7.0.2",
+    "typescript": "6.0.3",
     "vitest": "5.1.0"
   }
 }

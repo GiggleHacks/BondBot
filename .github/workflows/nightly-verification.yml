@@ -48,6 +48,9 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/web-performance.json
         run: pnpm perf:web-chat --label=nightly --sizes=100 --samples=7 --warmups=2 --database-url "$CI_POSTGRES_URL" --out "$REPORT"
+      - name: Stop Postgres
+        if: always() && env.CI_POSTGRES_CONTAINER != ''
+        run: docker stop "$CI_POSTGRES_CONTAINER"
       - name: Check budgets
         env:
           REPORT: ${{ runner.temp }}/web-performance.json

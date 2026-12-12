@@ -127,6 +127,7 @@ class ChangedAreasTests(unittest.TestCase):
             (".github/actions/setup-workspace/action.yml", expect(*AREAS)),
             (".github/scripts/restore-postgres-image.sh", expect(*AREAS)),
             (".github/actions/start-postgres/action.yml", expect(*AREAS)),
+            (".github/scripts/with-e2e-ports.sh", expect(*AREAS)),
         ]
         for path, expected in cases:
             with self.subTest(path=path):
