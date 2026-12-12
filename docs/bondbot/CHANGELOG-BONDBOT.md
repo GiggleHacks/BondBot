@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.31.0 / 1.33.0 (2026-12-12)  Desktop Access Sign-In & Mobile Computer Controls
+
+- **Desktop** — Sign in to a server protected by Cloudflare Access through your system browser, including with a passkey. [Setup guide](../self-host-clients.md#connect-the-desktop-app-through-cloudflare-access)
+- **Mobile** — Bot computer controls stay at the edge of the screen. Zoom, scrolling, and extra keys are available under **More controls**.
+- **Web** — Chat action buttons fit on narrow screens, and expanded single-tool cards show one timestamp. Settings shows one **Computers** entry.
+- **Self-host** — Source updates verify that the checkout matches the fetched commit. Database migrations use the image built for that update and have up to ten minutes to finish.
+- **Self-host upgrade** — BondBot moved to `GiggleHax/BondBot`. Update any custom Git remotes or container image overrides pointing to the old organization. The new image namespace is `ghcr.io/gigglehax/bondbot`.
+
 ## v0.30.0 / 1.32.0 (2026-12-11)  Sparse Chat Timestamps
 
 - **Chat timestamps**: tool activity shows wall-clock times at useful boundaries, and expanded activity shows start times for long calls. The clocks stay consistent when you reopen the chat.
