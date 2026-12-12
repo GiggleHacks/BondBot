@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import type { Artifact, ArtifactWithContent } from "@rakazo/contracts";
 import {
+  activeBotId,
   captureScreenshot,
   completeOnboarding,
-  isAttachmentUpload,
+  rpc,
   signup,
-  uploadedAttachmentText,
 } from "../helpers/helpers";
 
 test("large pasted text can stay inline or use the normal file upload", async ({
@@ -56,13 +57,17 @@ test("large pasted text can stay inline or use the normal file upload", async ({
   await expect(page.getByRole("button", { name: "Remove pasted-text.txt" })).toBeVisible();
   await captureScreenshot(page, testInfo, "02-pasted-text-attachment");
 
-  const uploaded = page.waitForResponse((response) => isAttachmentUpload(response.request()));
   await composer.press("Enter");
-  const upload = await uploaded;
-  expect(
-    decodeURIComponent((await upload.request().allHeaders())["x-rakazo-file-name"] ?? ""),
-  ).toBe("pasted-text.txt");
-  expect(await uploadedAttachmentText(page, upload)).toBe(log);
+  await expect(
+    page.getByRole("button", { name: "Preview pasted-text.txt", exact: true }),
+  ).toBeVisible();
+  const artifacts = await rpc<Artifact[]>(page, "artifacts/list", { botId: activeBotId(page) });
+  const artifact = artifacts.find((item) => item.name === "pasted-text.txt");
+  expect(artifact?.mimeType).toBe("text/plain");
+  const stored = await rpc<ArtifactWithContent>(page, "artifacts/getById", {
+    artifactId: artifact!.id,
+  });
+  expect(stored.contentBase64).toBe(Buffer.from(log).toString("base64"));
   await expect(page.getByRole("button", { name: "Remove pasted-text.txt" })).toHaveCount(0);
 
   await paste(log);

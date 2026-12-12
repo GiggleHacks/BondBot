@@ -333,7 +333,8 @@ jobs:
         # The exact version the shards ran, so the blob format matches.
         run: |
           version="$(jq -r '.devDependencies["@playwright/test"]' package.json)"
-          npx --yes --package="@playwright/test@$version" playwright merge-reports --reporter html "$GITHUB_WORKSPACE/blob-report"
+          npx --yes --package="@playwright/test@$version" playwright merge-reports \
+            --config playwright.merge.config.mjs --reporter html "$GITHUB_WORKSPACE/blob-report"
       - name: Record Playwright result
         if: ${{ !cancelled() && inputs.upload_artifacts }}
         env:
