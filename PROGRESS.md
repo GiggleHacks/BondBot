@@ -32,6 +32,11 @@
 - Reproduced all five regression assertions before fixing them; 408 focused tests, changed-file Biome, diff checks, and core and mobile typechecks passed. Full lint and repository checks still report baseline issues. Direct adapter and web typechecks report errors in unchanged Stripe and Markdown code. Browser and native E2E were not rerun; the separate single-call duplicate clock is unchanged.
 - Bumped web and desktop to 0.30.0 and API to 1.32.0; added release notes. No deployment.
 
+## 2026-12-11 — Card action rail clock on narrow screens
+
+- Below the `md` breakpoint the transcript pads 1rem, so a card frame leaves 144px beside it, and a rail with the clock and three actions needs 146px. That rail made the chat scroll 2px sideways at 720px. Card rails with three or more actions now hide the clock below `md`; the exact time stays in More. Bubbles and two-action rails keep their clock.
+- Reproduced on `main` at `d54478ee`. Chromium `transcript-width.spec.ts` passes against a local gallery build. At 720px, the secret and product card rails show three actions with no clock. The MCP approval rail keeps its clock. At 1024 and 1440px every rail shows its clock, with no overflow. 36 focused unit tests, changed-file Biome, and `git diff --check` passed. The web typecheck reports the same Markdown dependency errors as clean `main`. Nothing was pushed or deployed.
+
 ## 2026-12-11 — Single tool call duplicate clock
 
 - An expanded single tool call no longer repeats the header clock on its row when both show the same time. Distinct row clocks, multicall clocks, the three-minute threshold, collapse/expand, and reply clocks are unchanged.
