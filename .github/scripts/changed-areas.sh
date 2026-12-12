@@ -52,7 +52,7 @@ while IFS= read -r file; do
     *) all_packages=true ;;
   esac
   case "$file" in
-    .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml | .depot/workflows/* | .github/actions/setup-workspace/* | .github/actions/start-postgres/* | .github/scripts/changed-areas.sh | .github/scripts/restore-postgres-image.sh | pnpm-lock.yaml | package.json)
+    .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml | .depot/workflows/* | .github/actions/setup-workspace/* | .github/actions/start-postgres/* | .github/scripts/changed-areas.sh | .github/scripts/restore-postgres-image.sh | .github/scripts/with-e2e-ports.sh | pnpm-lock.yaml | package.json)
       native=true
       compose=true
       www=true

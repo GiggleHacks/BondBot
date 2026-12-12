@@ -130,7 +130,7 @@ jobs:
           SHARD: ${{ matrix.shard }}/6
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
-        run: pnpm test:e2e -- --shard="$SHARD"
+        run: bash .github/scripts/with-e2e-ports.sh pnpm test:e2e -- --shard="$SHARD"
       - name: Stop Postgres
         if: always() && env.CI_POSTGRES_CONTAINER != ''
         run: docker stop "$CI_POSTGRES_CONTAINER"
@@ -186,7 +186,7 @@ jobs:
         env:
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_WORKERS: ${{ matrix.workers }}
-        run: pnpm test:e2e -- --spec="${{ matrix.spec }}.spec.ts"
+        run: bash .github/scripts/with-e2e-ports.sh pnpm test:e2e -- --spec="${{ matrix.spec }}.spec.ts"
       - name: Stop Postgres
         if: always() && env.CI_POSTGRES_CONTAINER != ''
         run: docker stop "$CI_POSTGRES_CONTAINER"
