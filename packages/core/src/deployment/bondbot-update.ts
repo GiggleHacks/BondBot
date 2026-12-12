@@ -1,5 +1,5 @@
 /** Public GitHub repository and branch that BondBot deployments track. */
-export const BONDBOT_GITHUB_OWNER = "GiggleHacks";
+export const BONDBOT_GITHUB_OWNER = "GiggleHax";
 export const BONDBOT_GITHUB_REPO = "BondBot";
 export const BONDBOT_GITHUB_BRANCH = "main";
 export const BONDBOT_REPO_URL = `https://github.com/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}`;

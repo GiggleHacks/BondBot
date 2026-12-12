@@ -21,7 +21,7 @@ import { fetchHostVpnStatus, vpnSocketPath } from "./vpn-manager.js";
 export function resolveDefaultVpnImage(env: NodeJS.ProcessEnv = process.env): string {
   const image = env.RAKAZO_VPN_IMAGE?.trim();
   if (!image) return "rakazo-vpn:local";
-  // Preserve explicit tag or digest (e.g. ghcr.io/gigglehacks/bondbot/vpn:latest or @sha256:...).
+  // Preserve explicit tag or digest (e.g. ghcr.io/GiggleHax/bondbot/vpn:latest or @sha256:...).
   const lastSlash = image.lastIndexOf("/");
   if (image.includes("@") || image.indexOf(":", lastSlash + 1) !== -1) {
     return image;

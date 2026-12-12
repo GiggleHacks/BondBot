@@ -50,7 +50,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.26.1 / 1.28.1 (2026-12-07)  Strict Upstream Rakazo Tracking & Working Notice Dismiss
 
-- **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHacks/BondBot` so stale base constants can no longer cause false warnings.
+- **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHax/BondBot` so stale base constants can no longer cause false warnings.
 - **Working notice dismissal**: fixed `BondBotUpdatePopover` so clicking **Dismiss** hides the `Rakazo base` warning section and closes the popover instead of leaving the warning visible on screen.
 
 ## v0.26.0 / 1.28.0 (2026-12-06)  Upstream Rakazo Base Update, Security Hardening & Fleet Fixes
@@ -412,7 +412,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.4.0 / 1.9.0 (2026-11-27)
 
-- In-app BondBot update indicator: checks `GiggleHacks/BondBot` `main` on GitHub and shows a crisp red notification dot on `BONDBOT` in the sidebar (and mobile navigation button) for workspace owners/admins when a newer version is available.
+- In-app BondBot update indicator: checks `GiggleHax/BondBot` `main` on GitHub and shows a crisp red notification dot on `BONDBOT` in the sidebar (and mobile navigation button) for workspace owners/admins when a newer version is available.
 - Clickable update popover with version comparison (`vCurrent -> vNext`), changelog notes, optional `Skip` per version, and 1-click update with an animated progress bar (`Checking GitHub` -> `Downloading` -> `Building` -> `Migrating` -> `Restarting` -> auto-reload).
 - Works across both Docker Compose deployments (via the `updater` sidecar `/bondbot/status` and `/bondbot/apply` endpoints) and local git checkouts (`git pull --ff-only`, `pnpm install`, `pnpm build`).
 

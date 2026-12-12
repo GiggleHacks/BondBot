@@ -38,7 +38,7 @@ export const serverRpc = {
     check: oc.input(ServerUpdateRequestSchema).output(ServerUpdateCheckSchema),
     apply: oc.input(ServerUpdateRequestSchema).output(ServerUpdateRunSchema),
   },
-  /** Self-update checks and 1-click apply against GiggleHacks/BondBot on GitHub. */
+  /** Self-update checks and 1-click apply against GiggleHax/BondBot on GitHub. */
   bondbotUpdate: {
     status: oc.input(BondbotUpdateCheckRequestSchema).output(BondbotUpdateAvailabilitySchema),
     apply: oc.input(BondbotUpdateApplyRequestSchema).output(BondbotUpdateJobSchema),
