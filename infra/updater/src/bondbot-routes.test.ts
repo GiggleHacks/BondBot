@@ -79,6 +79,16 @@ describe("updater BondBot routes", () => {
     expect(buildCall?.args).toContain("rakazo-voice:local");
     expect(buildCall?.args).toContain("GIT_SHA=abcdef1234-v040");
 
+    const migrateCall = calls.find((c) => c.command === "docker" && c.args.at(-1) === "migrate");
+    expect(migrateCall?.args.slice(-6)).toEqual([
+      "run",
+      "--rm",
+      "--no-deps",
+      "--pull",
+      "never",
+      "migrate",
+    ]);
+
     const upCall = calls.find((c) => c.command === "docker" && c.args.includes("up"));
     expect(upCall?.args).toContain("api");
     expect(upCall?.args).toContain("worker");

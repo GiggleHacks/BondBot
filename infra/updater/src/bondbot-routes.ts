@@ -386,6 +386,8 @@ export function mountBondbotRoutes(
           "run",
           "--rm",
           "--no-deps",
+          "--pull",
+          "never",
           "migrate",
         ];
         const migrateResult = await deps.run("docker", migrateArgs, {
