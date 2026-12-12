@@ -9,6 +9,7 @@ import {
 } from "../helpers/helpers";
 
 const model = "e2e-long-model-name-for-composer-layout";
+const modelLabel = "E2e Long Model Name For Composer Layout";
 
 test("the composer fits between open sidebars", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1500, height: 700 });
@@ -46,7 +47,7 @@ test("the composer fits between open sidebars", async ({ page }, testInfo) => {
   const picker = composer.getByRole("button", { name: /^Model/ });
   await picker.click();
   await page.getByRole("option", { name: model }).click({ timeout: 10_000 });
-  await expect(picker).toContainText(model);
+  await expect(picker).toContainText(modelLabel);
   await page.setViewportSize({ width: 1000, height: 700 });
   await expect(page.getByTestId("bots-sidebar")).toHaveCSS("width", "316px");
   await expect(page.getByTestId("side-panel")).toHaveCSS("width", "364px");
