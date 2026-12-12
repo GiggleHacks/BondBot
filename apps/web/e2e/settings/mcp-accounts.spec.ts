@@ -3,6 +3,7 @@ import type { McpServer } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
+  openIntegrations,
   openIntegrationsAdd,
   signup,
 } from "../helpers/helpers";
@@ -60,7 +61,7 @@ test("lists a server's accounts under it and adds one", async ({ page }, testInf
   await stub("mcp/servers/list", servers);
   await stub("mcp/assignments/all", []);
 
-  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrations(page);
   await openIntegrationsAdd(page, "Manage MCP servers");
   const rows = page.getByTestId("mcp-server");
   await expect(rows).toHaveCount(3);
